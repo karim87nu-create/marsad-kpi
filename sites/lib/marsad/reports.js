@@ -8,6 +8,7 @@ import { parseJson } from './order-match.js';
 import { apexReportCancelOwner } from './cancels.js';
 import { branchName } from './cs.js';
 import { setupComplaintPerformance } from './complaint-performance.js';
+import { reclassifySales } from './sales-platform.js';
 import { BRANCHES as TALABAT_BRANCHES } from './stock.js';
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
@@ -152,7 +153,7 @@ function setup(app) {
         if (!branches.has(name)) branches.set(name, { name, sales: [], offers: { talabat: 0, site: 0 } });
         return branches.get(name);
       };
-      for (const sale of full?.sales || []) {
+      for (const sale of await reclassifySales(db, full, day)) {
         const pay = String(sale.pay || '').trim();
         const payment = { cash: 'Cash', visa: 'Visa', ledge: 'Ledge' }[pay.toLowerCase()];
         branch(sale.branch).sales.push({

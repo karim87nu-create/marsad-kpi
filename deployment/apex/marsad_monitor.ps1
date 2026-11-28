@@ -960,6 +960,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
 
   $list = New-Object System.Collections.ArrayList
   $schedCheck = New-Object System.Collections.ArrayList
+  $salesRefs = @{}
   foreach($r in $orders.Rows){
     $entry = $null
     if (-not ($r.SendDate -is [DBNull])) { $entry = [datetime]$r.SendDate } else { $entry = ParseT $r.TimeIn $day }
@@ -975,6 +976,11 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
       Loc = $(if ($script:Locations) { $script:Locations[[int](N $r.o_LocationNo)] } else { $null })
       Customer = CustomerOf $r
       Note = (CleanNote (S $r.Remarks))
+    }
+    if ($o.Kind -eq 'Hotline' -and $entry) {
+      # Only explicit customer-name tags; bare numbers and phone numbers are not platform identifiers.
+      $refs = @([regex]::Matches(((S $r.NameTxt) + ' ' + (S $r.NameTxt2) + ' ' + (S $r.NameTxt3)), '#\s*([0-9]{3,12})(?![0-9])') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+      if ($refs.Count -eq 1) { $salesRefs[$o.No] = $refs[0] }
     }
     $o | Add-Member -NotePropertyName Disp -NotePropertyValue $(if ($o.Sn -ne $null) { $o.Sn } else { $o.No })
     $o.WaitMin = $(if ($o.Out) { Mins $o.Entry $o.Out } else { Mins $o.Entry $now })
@@ -1269,6 +1275,11 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
   # Sales: per branch, platform, payment and service type (officer orders not included).
   $salesList = @($list | Group-Object { "$($_.Branch)|$($_.Kind)|$($_.Pay)|$($_.Trans)" } | ForEach-Object {
     $f = $_.Group[0]; [ordered]@{ branch = BName $f.Branch; kind = $f.Kind; pay = $f.Pay; trans = $f.Trans; orders = $_.Count; sales = SumOf $_.Group 'Amt'; discounts = SumOf $_.Group 'Disc' } })
+  # Per-order evidence for reports only, with no customer fields.
+  $salesReview = @($list | Where-Object { $salesRefs.ContainsKey($_.No) } | ForEach-Object {
+    [ordered]@{ no = $_.No; branch = BName $_.Branch; pay = $_.Pay; trans = $_.Trans; sales = R2 $_.Amt; discounts = R2 $_.Disc
+      ref = $salesRefs[$_.No]; at = [int64]([DateTimeOffset]$_.Entry).ToUnixTimeMilliseconds() }
+  })
   $officerOut = [ordered]@{ orders = $officer.Count; sales = SumOf $officer 'Amt'
     byBranch = @($officer | Group-Object Branch | ForEach-Object { [ordered]@{ branch = BName $_.Name; orders = $_.Count; sales = SumOf $_.Group 'Amt' } }) }
   $dlines = @{}; $dtags = @{}
@@ -1396,7 +1407,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     # Kept small on purpose: the push must stay fast (11-11: a full list of every order made it time out).
     book = @($list | Where-Object { $_.Kind -eq 'Hotline' -and $_.Trans -eq 'Delivery' -and $_.Entry -and $_.Phone.Length -ge 7 } | ForEach-Object { ,@($_.No, [int64]([DateTimeOffset]$_.Entry).ToUnixTimeSeconds(), [int][math]::Round($_.Amt), (PhKey $_.Phone)) })
     branches = @($branchesOut); open = @($openList); staff = @($staff); hours = $hours
-    cancels = @($cancelList); cancelNotes = @($script:cxNotes); issues = @($issues); lateOut = @($lateOut); online = @($onlineList); sales = @($salesList); officer = $officerOut; tagColumns = $script:tagCols; details = $details; fixes = @(Get-Fixes $day $now); branchStatus = $script:branchStatus; users = @($script:Users.Values | Where-Object { $_ } | Sort-Object -Unique); alerts = @(@($pending) + $(if ($script:ServerFollow) { @($script:follow) } else { @() }))
+    cancels = @($cancelList); cancelNotes = @($script:cxNotes); issues = @($issues); lateOut = @($lateOut); online = @($onlineList); sales = @($salesList); salesReview = @($salesReview); officer = $officerOut; tagColumns = $script:tagCols; details = $details; fixes = @(Get-Fixes $day $now); branchStatus = $script:branchStatus; users = @($script:Users.Values | Where-Object { $_ } | Sort-Object -Unique); alerts = @(@($pending) + $(if ($script:ServerFollow) { @($script:follow) } else { @() }))
   }
 }
 
