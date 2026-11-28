@@ -21,13 +21,16 @@ window.MarsadOrders = function MarsadOrders(ctx) {
 
   // ---------- data ----------
   const cache = new Map();
-  async function dayOf(day, force) {
-    const hit = cache.get(day), fresh = day === cairoToday() ? 15000 : 600000;
-    if (!force && hit && Date.now() - hit.at < fresh) return hit.value;
-    const value = await api('/api/orders/live?day=' + day);
-    cache.set(day, { at: Date.now(), value });
-    if (cache.size > 40) cache.delete(cache.keys().next().value);
-    return value;
+  async function periodSnapshots(from, to, force) {
+    const key = from + ':' + to, hit = cache.get(key);
+    const fresh = to === cairoToday() ? 15000 : 600000;
+    if (!force && hit && Date.now() - hit.at < fresh) return hit.request;
+    const request = api('/api/orders/period?from=' + from + '&to=' + to, { timeout: 120000 });
+    const entry = { request, at: Date.now() };
+    cache.set(key, entry);
+    if (cache.size > 12) cache.delete(cache.keys().next().value);
+    try { return await request; }
+    catch (error) { if (cache.get(key) === entry) cache.delete(key); throw error; }
   }
   // Apex user names shown as the employee's Marsad name (الإدارة ← توحيد الأسماء); staff rows of one person merge.
   function named(d, map) {
@@ -48,8 +51,11 @@ window.MarsadOrders = function MarsadOrders(ctx) {
   async function period(force = false) {
     const days = dayList(state.day, state.to);
     if (days.length > 31) throw Error('تقارير الفروع لحد 31 يوم في المرة');
-    const got = await Promise.all(days.map(d => dayOf(d, force)));
-    const m = { days, missing: [], linked: got.some(g => g.linked), lastPush: got[0]?.lastPush, receivedAt: null, totals: { orders: 0, sales: 0, kinds: {}, outCount: 0, outLate: 0, cancels: 0, cancelSales: 0, discounts: 0, issues: 0, open: 0, late: 0 },
+    if (!days.length) throw Error('اختار فترة صحيحة');
+    const range = await periodSnapshots(days[0], days.at(-1), force);
+    const byDay = new Map(range.days.map(day => [day.day, day]));
+    const got = days.map(day => ({ ...byDay.get(day), apexNames: range.apexNames }));
+    const m = { days, missing: [], linked: range.linked, lastPush: range.lastPush, receivedAt: null, totals: { orders: 0, sales: 0, kinds: {}, outCount: 0, outLate: 0, cancels: 0, cancelSales: 0, discounts: 0, issues: 0, open: 0, late: 0 },
       branches: new Map(), staff: new Map(), cancels: [], issues: [], lateOut: [], hours: new Map(), hasLateOut: false, settings: { late: 30, veryLate: 45 }, sales: new Map(), officer: { orders: 0, sales: 0 } };
     let outSum = 0;
     got.forEach((g, i) => {

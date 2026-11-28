@@ -121,7 +121,8 @@ window.MarsadPerformance = function ({ api, h, $, kpi, state, table, exportSheet
     ];
     const results = {}, failed = [];
     let remaining = sources.length;
-    await Promise.all(sources.map(async ([key, label, path]) => {
+    for (const [key, label, path] of sources) {
+      if (pending !== request || state.day !== start || state.to !== end) return;
       try { results[key] = await api(path + query, { timeout: 120000 }); }
       catch (error) { results[key] = null; failed.push(label + ' (' + error.message + ')'); }
       remaining--;
@@ -140,7 +141,7 @@ window.MarsadPerformance = function ({ api, h, $, kpi, state, table, exportSheet
       }
       for (const panel of document.querySelectorAll('#view-performance [data-performance-result]')) panel.hidden = false;
       redraw();
-    }));
+    }
   }
   $('performanceBranch').onchange = redraw;
   $('performanceExport').onclick = () => {
