@@ -79,27 +79,48 @@ window.MarsadInsights = function MarsadInsights(ctx) {
   }
 
   // ---------- المبيعات ----------
+  const salesMoney = v => v == null ? '—' : Number(v).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج';
+  const cents = n => Math.round(n * 100) / 100;
   let sales = null;
   async function renderSales() {
-    const [m, off] = await Promise.all([OR.period(), api('/api/orders/officer').catch(() => ({ values: [] }))]);
-    const rows = m.sales || [], has = rows.length > 0;
-    $('salesNote').textContent = !m.linked ? 'مرصد الأوردرات مش متربط لسه.' : !has && m.receivedAt ? 'المبيعات بالتفصيل بتظهر مع نسخة سكريبت الكاشير الجديدة (بتشتغل لوحدها خلال دقايق).' : 'من Apex · أوردرات الأوفيسر مش داخلة في أي إجمالي' + (m.officer.orders ? ' (' + m.officer.orders + ' أوردر أوفيسر بـ ' + money(m.officer.sales) + ')' : '');
-    const f = { branch: $('salesBranch').value, kind: $('salesKind').value, pay: $('salesPay').value };
-    const fill = (id, vals) => { const sel = $(id), v = sel.value; sel.replaceChildren(h('option', { value: '', textContent: sel.dataset.all }), ...vals.map(x => h('option', { value: x, textContent: x || '—' }))); sel.value = vals.includes(v) ? v : ''; };
+    const [{ days }, off] = await Promise.all([
+      api('/api/reports/sales?from=' + state.day + '&to=' + state.to),
+      api('/api/orders/officer').catch(() => ({ values: [] })),
+    ]);
+    const grouped = new Map();
+    for (const day of days) for (const branch of day.branches) for (const sale of branch.sales) {
+      const key = JSON.stringify([branch.name, sale.kind, sale.pay, sale.apexPay, sale.trans]);
+      const row = grouped.get(key) || { ...sale, branch: branch.name, orders: 0, sales: 0, discounts: 0 };
+      row.orders += sale.orders;
+      row.sales = cents(row.sales + sale.sales);
+      row.discounts = row.discounts == null || sale.discounts == null ? null : cents(row.discounts + sale.discounts);
+      grouped.set(key, row);
+    }
+    const rows = [...grouped.values()];
+    const notes = ['من Apex · الأوفيسر خارج إجمالي المبيعات'];
+    if (days.some(d => !d.linked)) notes.push('بيانات Apex ناقصة لبعض الأيام');
+    if (days.some(d => d.summaryOnly)) notes.push('بعض الأيام فيها إجماليات بدون تفاصيل المنصة أو الدفع');
+    $('salesNote').textContent = notes.join(' · ');
+    const fill = (id, vals) => { const sel = $(id), v = sel.value; sel.replaceChildren(h('option', { value: '', textContent: sel.dataset.all }), ...vals.map(x => h('option', { value: x, textContent: x }))); sel.value = vals.includes(v) ? v : ''; };
     fill('salesBranch', [...new Set(rows.map(r => r.branch))].sort()); fill('salesKind', [...new Set(rows.map(r => r.kind))]); fill('salesPay', [...new Set(rows.map(r => r.pay))].sort());
+    const f = { branch: $('salesBranch').value, kind: $('salesKind').value, pay: $('salesPay').value };
     const list = rows.filter(r => (!f.branch || r.branch === f.branch) && (!f.kind || r.kind === f.kind) && (!f.pay || r.pay === f.pay));
     sales = list;
-    const sum = (l, k) => l.reduce((n, r) => n + (Number(r[k]) || 0), 0), o = sum(list, 'orders'), s = sum(list, 'sales'), dsc = sum(list, 'discounts');
-    $('salesCards').replaceChildren(kpi('الأوردرات', o, 'info'), kpi('المبيعات', money(s)), kpi('الخصومات', money(dsc), dsc ? 'warn' : ''), kpi('الصافي', money(s - dsc), 'good'), kpi('متوسط الفاتورة', o ? money(s / o) : '—'),
-      kpi('أوفيسر (مش محسوب)', m.officer.orders || 0, '', m.officer.orders ? money(m.officer.sales) : ''));
+    const sum = (l, k) => l.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+    const o = sum(list, 'orders'), s = cents(sum(list, 'sales'));
+    const dsc = list.some(r => r.discounts == null) ? null : cents(sum(list, 'discounts'));
+    const officer = days.map(d => d.officer).filter(Boolean);
+    $('salesCards').replaceChildren(kpi('الأوردرات', o, 'info'), kpi('قبل الخصم', salesMoney(dsc == null ? null : s + dsc)),
+      kpi('الخصومات', salesMoney(dsc), dsc ? 'warn' : ''), kpi('صافي المبيعات بعد الخصم', salesMoney(s), 'good'),
+      kpi('متوسط الفاتورة', salesMoney(o ? s / o : null)), kpi('أوفيسر (مش محسوب)', sum(officer, 'orders'), '', salesMoney(sum(officer, 'sales'))));
     // Pivot: rows × columns of sales, with totals.
     const pivot = (box, rowKey, colKey, title) => {
       const rk = [...new Set(list.map(r => r[rowKey]))].sort(), ck = [...new Set(list.map(r => r[colKey]))].sort();
       const cellOf = (a, b) => list.filter(r => r[rowKey] === a && r[colKey] === b);
       const data = rk.map(a => ({ name: a, cols: Object.fromEntries(ck.map(b => [b, cellOf(a, b)])), all: list.filter(r => r[rowKey] === a) }));
       data.push({ name: 'الإجمالي', cols: Object.fromEntries(ck.map(b => [b, list.filter(r => r[colKey] === b)])), all: list, total: true });
-      table(box, [{ title, get: x => x.name, cls: x => x.total ? 'total' : '' }, ...ck.map(b => ({ title: b || '—', get: x => Math.round(sum(x.cols[b], 'sales')), show: x => sum(x.cols[b], 'orders') ? money(sum(x.cols[b], 'sales')) + ' · ' + sum(x.cols[b], 'orders') : '—', type: 'number', cls: x => x.total ? 'total' : '' })),
-        { title: 'الإجمالي', get: x => Math.round(sum(x.all, 'sales')), show: x => money(sum(x.all, 'sales')) + ' · ' + sum(x.all, 'orders'), type: 'number', cls: () => 'total' }], data, { empty: 'مفيش مبيعات' });
+      table(box, [{ title, get: x => x.name, cls: x => x.total ? 'total' : '' }, ...ck.map(b => ({ title: b || '—', get: x => cents(sum(x.cols[b], 'sales')), show: x => sum(x.cols[b], 'orders') ? salesMoney(sum(x.cols[b], 'sales')) + ' · ' + sum(x.cols[b], 'orders') : '—', type: 'number', cls: x => x.total ? 'total' : '' })),
+        { title: 'الإجمالي', get: x => cents(sum(x.all, 'sales')), show: x => salesMoney(sum(x.all, 'sales')) + ' · ' + sum(x.all, 'orders'), type: 'number', cls: () => 'total' }], data, { empty: 'مفيش مبيعات' });
       return data;
     };
     pivot('salesByKind', 'branch', 'kind', 'الفرع');
@@ -107,13 +128,17 @@ window.MarsadInsights = function MarsadInsights(ctx) {
     pivot('salesByTrans', 'branch', 'trans', 'الفرع');
     table('salesDetail', salesColumns, list, { empty: 'مفيش مبيعات' });
     // Which values are officer (admin): every payment / service / platform value seen, with a switch.
-    const seen = [...new Set([...rows.flatMap(r => [r.pay, r.trans]), ...off.values])].filter(Boolean).sort();
+    const seen = [...new Set([...rows.flatMap(r => [r.apexPay, r.trans]), ...off.values])].filter(Boolean).sort();
     $('officerPanel').hidden = !isAdmin();
     $('officerValues').replaceChildren(...seen.map(v => { const c = h('input', { type: 'checkbox', checked: off.values.includes(v) }); c.onchange = async () => { const vals = c.checked ? [...off.values, v] : off.values.filter(x => x !== v); await api('/api/orders/officer', { method: 'PUT', body: { values: vals } }); OR.clear(); renderSales().catch(ctx.showError); }; return h('label', { className: 'chipcheck' }, c, ' ' + v); }));
   }
-  const salesColumns = [{ title: 'الفرع', get: r => r.branch }, { title: 'المنصة', get: r => r.kind }, { title: 'طريقة الدفع', get: r => r.pay || '—' }, { title: 'نوع الخدمة', get: r => r.trans || '—' },
-    { title: 'الأوردرات', get: r => r.orders, type: 'number' }, { title: 'المبيعات', get: r => Math.round(r.sales), show: r => money(r.sales), type: 'number' }, { title: 'الخصومات', get: r => Math.round(r.discounts || 0), show: r => money(r.discounts), type: 'number' },
-    { title: 'الصافي', get: r => Math.round(r.sales - (r.discounts || 0)), show: r => money(r.sales - (r.discounts || 0)), type: 'number' }, { title: 'متوسط الفاتورة', get: r => r.orders ? Math.round(r.sales / r.orders) : null, type: 'number' }];
+  const salesColumns = [{ title: 'الفرع', get: r => r.branch }, { title: 'المنصة', get: r => r.kind },
+    { title: 'طريقة الدفع', get: r => r.pay }, { title: 'الدفع في Apex', get: r => r.apexPay || '—' }, { title: 'نوع الخدمة', get: r => r.trans || '—' },
+    { title: 'الأوردرات', get: r => r.orders, type: 'number' },
+    { title: 'قبل الخصم', get: r => r.discounts == null ? null : cents(r.sales + r.discounts), show: r => salesMoney(r.discounts == null ? null : r.sales + r.discounts), type: 'number' },
+    { title: 'الخصومات', get: r => r.discounts, show: r => salesMoney(r.discounts), type: 'number' },
+    { title: 'صافي المبيعات بعد الخصم', get: r => r.sales, show: r => salesMoney(r.sales), type: 'number' },
+    { title: 'متوسط الفاتورة', get: r => r.orders ? cents(r.sales / r.orders) : null, type: 'number' }];
   for (const id of ['salesBranch', 'salesKind', 'salesPay']) $(id).onchange = () => renderSales().catch(ctx.showError);
 
   // ---------- ملف الفرع ----------

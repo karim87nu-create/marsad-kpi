@@ -137,6 +137,55 @@ function setup(app) {
     for (const row of closures) dates.get(row.day).closedAt[talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet })] = row.started_at;
     return { days: [...dates.values()], ratingSnapshots, list: list.sort((a, b) => b.day.localeCompare(a.day) || (b.at || '').localeCompare(a.at || '')), platformTotals };
   });
+  app.route('GET', '/api/reports/sales', async ctx => {
+    await app.requireAdmin(ctx);
+    const today = businessDay(ctx.now), from = String(ctx.query.from || ''), to = String(ctx.query.to || '');
+    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
+    const snapshots = await db.prepare('SELECT day, data, received_at FROM orders_days WHERE day BETWEEN ? AND ?').all(from, to);
+    const byDay = new Map(snapshots.map(row => [row.day, row]));
+    const days = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      const row = byDay.get(day), full = parseJson(row?.data, null);
+      const branches = new Map();
+      const branch = name => {
+        name = String(name || '').trim() || 'فرع غير معروف';
+        if (!branches.has(name)) branches.set(name, { name, sales: [], offers: { talabat: 0, site: 0 } });
+        return branches.get(name);
+      };
+      for (const sale of full?.sales || []) {
+        const pay = String(sale.pay || '').trim();
+        const payment = { cash: 'Cash', visa: 'Visa', ledge: 'Ledge' }[pay.toLowerCase()];
+        branch(sale.branch).sales.push({
+          kind: String(sale.kind || '').trim() || 'منصة غير محددة',
+          pay: typeof payment === 'string' ? payment : 'دفع غير مؤكد',
+          apexPay: pay, trans: sale.trans || '', orders: Number(sale.orders) || 0,
+          sales: r2(sale.sales), discounts: r2(sale.discounts),
+        });
+      }
+      let summaryOnly = false;
+      for (const b of full?.branches || []) {
+        const group = branch(b.name);
+        if (group.sales.length || (!b.orders && !b.sales)) continue;
+        summaryOnly = true;
+        group.sales.push({ kind: 'منصة غير محددة', pay: 'دفع غير مؤكد', apexPay: '', trans: '', orders: Number(b.orders) || 0,
+          sales: r2(b.sales), discounts: b.discounts == null ? null : r2(b.discounts) });
+      }
+      if (!branches.size && (full?.totals?.orders || full?.totals?.sales)) {
+        summaryOnly = true;
+        const t = full.totals;
+        branch('').sales.push({ kind: 'منصة غير محددة', pay: 'دفع غير مؤكد', apexPay: '', trans: '', orders: Number(t.orders) || 0,
+          sales: r2(t.sales), discounts: t.discounts == null ? null : r2(t.discounts) });
+      }
+      for (const o of full?.online || []) {
+        const items = (o.items || []).filter(Boolean);
+        if (o.kind === 'طلبات') branch(o.branch).offers.talabat += items.filter(i => /عرض/.test(i.name) && /طلبات/.test(i.name)).reduce((n, i) => n + (Number(i.qty) || 0), 0);
+        if (o.kind === 'الموقع' && items.some(i => /عرض/.test(i.name) || /موقع/.test(i.name))) branch(o.branch).offers.site++;
+      }
+      days.push({ day, linked: !!full, summaryOnly, receivedAt: row?.received_at || null, branches: [...branches.values()], officer: full?.officer || null });
+    }
+    return { days };
+  });
+
   app.route('GET', '/api/reports/days', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), to = validDate(String(ctx.query.to || '')) ? ctx.query.to : addDays(today, -1);

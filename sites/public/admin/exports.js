@@ -51,68 +51,100 @@ window.MarsadExports = function MarsadExports(ctx) {
     return list.some(d => !d.calls) ? 'فيه أيام سجل المكالمات بتاعها لسه مااتسحبش من أرابيكس' : '';
   }
 
-  // ---------- 2. مبيعات الفروع (هوت لاين، طلبات، وفرها، لينك، موقعنا) ----------
-  function salesBlocks(list) {
-    return BRANCHES.map(b => {
-      // Each day's amount rounded on its own, so the period equals the sum of the days' sheets.
-      const per = list.map(d => d.branches.filter(x => branchOf(x.name) === b).flatMap(x => x.sales));
-      const pick = f => ({ amount: sum(per, s => Math.round(sum(s.filter(f), x => x.sales))), orders: sum(per, s => sum(s.filter(f), x => x.orders)) });
-      const off = list.flatMap(d => d.branches.filter(x => branchOf(x.name) === b));
-      return { b,
-        // Karim's sheet: the Hotline «كاش» is everything not Visa (the payment link included; «لينك» shows it again below).
-        hotCash: pick(x => x.kind === 'Hotline' && x.pay !== 'Visa'), hotVisa: pick(x => x.kind === 'Hotline' && x.pay === 'Visa'),
-        talCash: pick(x => x.kind === 'طلبات' && x.pay === 'Cash'), talPaid: pick(x => x.kind === 'طلبات' && x.pay !== 'Cash'),
-        waf: pick(x => x.kind === 'وفرها'), link: pick(x => x.kind === 'Hotline' && x.pay === 'Ledge'),
-        siteCash: pick(x => x.kind === 'الموقع' && x.pay === 'Cash'), sitePaid: pick(x => x.kind === 'الموقع' && x.pay !== 'Cash'),
-        offTal: sum(off, x => x.offers.talabat), offSite: sum(off, x => x.offers.site) };
+  // ---------- 2. مبيعات الفروع ----------
+  const SALES_CHANNELS = [
+    { kind: 'Hotline', label: 'الهوت لاين', style: 'blue', payments: [['Cash', 'كاش'], ['Visa', 'فيزا'], ['Ledge', 'لينك'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
+    { kind: 'طلبات', label: 'طلبات', style: 'orange', payments: [['Cash', 'كاش'], ['paid', 'مدفوع'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
+    { kind: 'وفرها', label: 'وفرها', style: 'lavender' },
+    { kind: 'الموقع', label: 'موقعنا', style: 'lavender', payments: [['Cash', 'كاش'], ['paid', 'مدفوع'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
+  ];
+
+  function salesSheet(list, branches, channels, title, sub, daySheets) {
+    const width = branches.length * 3, rows = [], merges = [], C = X().col;
+    const addRow = () => { rows.push(Array(width).fill(null)); return rows.length; };
+    const put = (r, c, v) => { rows[r - 1][c] = v; };
+    const heading = (r, c, v, s) => put(r, c, { v, s, b: true });
+    const value = (r, c, v, s, t) => put(r, c, daySheets
+      ? F(daySheets.map(n => q(n) + '!' + C(c) + r).join('+'), v, { s, t, b: true }) : { v, s, t });
+    const metric = (l, k) => k === 'sales' ? round(sum(l, x => x.sales)) : sum(l, x => x.orders);
+    const formula = (r, c, refs, v, s, t) => put(r, c, F(t === 'dec' ? 'ROUND(' + refs.join('+') + ',2)' : refs.join('+'), v, { s, t, b: true }));
+    for (const label of [title, sub]) {
+      const r = addRow();
+      heading(r, 0, label, 'sub'); merges.push(merge(r, 0, r, width - 1));
+    }
+    addRow(); addRow();
+    const byBranch = branches.map(b => list.flatMap(d => d.branches.filter(x => x.name === b).flatMap(x => x.sales)));
+    branches.forEach((b, i) => {
+      const c = i * 3;
+      heading(3, c, b, 'yellow'); merges.push(merge(3, c, 3, c + 2));
+      heading(4, c, 'البند', 'head'); heading(4, c + 1, 'الصافي بعد الخصم', 'head'); heading(4, c + 2, 'عدد الأوردرات', 'head');
     });
-  }
-  // The layout (rows fixed): 5 كاش 6 فيزا 7 الاجمالي | 8 اطلب كاش 9 اطلب مدفوع 10 اجمالي اطلب | 12 وفرها 13 لينك 14 موقعنا كاش
-  // 15 موقعنا مدفوع 16 اجمالي موقعنا | 19 الاجمالي | 22 العروض | 25 الاجمالي العام. Each branch: label, amount, orders.
-  // The values are the Marsad's (or, on the period's sheet, the sum of the same cell on each day's sheet); totals formulas.
-  const SALES_INPUT = { 5: 'hotCash', 6: 'hotVisa', 8: 'talCash', 9: 'talPaid', 12: 'waf', 13: 'link', 14: 'siteCash', 15: 'sitePaid' };
-  function salesSheet(list, title, sub, daySheets) {
-    const bl = salesBlocks(list), W = 9, rows = Array.from({ length: 25 }, () => Array(W).fill(null)), merges = [];
-    const C = X().col, put = (r, c, v) => { rows[r - 1][c] = v; };
-    const val = (r, c, v, s) => daySheets ? F(daySheets.map(n => q(n) + '!' + C(c) + r).join('+'), v, { s, b: true }) : { v, s, b: true };
-    put(1, 0, { v: title, s: 'sub', b: true, big: true }); merges.push('A1:I1');
-    put(2, 0, { v: sub, s: 'sub', b: true, big: true }); merges.push('A2:I2');
-    const LAB = { 5: ['كاش', 'blue'], 6: ['فيزا', 'blue'], 7: ['الاجمالي', 'blue'], 8: ['اطلب كاش', 'orange'], 9: ['اطلب مدفوع', 'orange'], 10: ['اجمالي اطلب', 'orange'],
-      12: ['وفرها مدفوع', 'lavender'], 13: ['لينك', 'sub'], 14: ['موقعنا كاش', 'lavender'], 15: ['موقعنا مدفوع', 'lavender'], 16: ['اجمالي موقعنا', 'lavender'] };
-    const SUMS = { 7: [5, 6], 10: [8, 9], 16: [14, 15] };
-    const got = {};
-    bl.forEach((x, i) => {
-      const c0 = i * 3, A = c0 + 1, O = c0 + 2;
-      put(3, c0, { v: 'فرع ' + x.b.name, s: 'yellow', b: true }); merges.push(merge(3, c0, 3, c0 + 2));
-      put(4, c0, { v: 'الهوت لاين', s: 'blue', b: true }); put(4, A, { v: 'المبلغ', s: 'blue', b: true }); put(4, O, { v: 'عدد الاوردرات', s: 'blue', b: true });
-      const g = got[i] = {};
-      for (const [r, [lab, st]] of Object.entries(LAB)) {
-        put(+r, c0, { v: lab, s: st, b: true });
-        if (SALES_INPUT[r]) { const k = SALES_INPUT[r]; g[r] = x[k]; put(+r, A, val(+r, A, x[k].amount, st)); put(+r, O, val(+r, O, x[k].orders, st)); }
-      }
-      for (const [r, [a, b]] of Object.entries(SUMS)) { g[r] = { amount: g[a].amount + g[b].amount, orders: g[a].orders + g[b].orders };
-        const st = LAB[r][1]; put(+r, A, F(C(A) + a + '+' + C(A) + b, g[r].amount, { s: st, b: true })); put(+r, O, F(C(O) + a + '+' + C(O) + b, g[r].orders, { s: st, b: true })); }
-      // The branch total: Hotline + Talabat + Wafarha + our website (the link is inside the Hotline cash).
-      g.all = { amount: g[7].amount + g[10].amount + g[12].amount + g[16].amount, orders: g[7].orders + g[10].orders + g[12].orders + g[16].orders };
-      put(18, c0, { v: 'الاجمالي', s: 'blue', b: true }); put(19, c0, { v: null, s: 'blue' }); merges.push(merge(18, c0, 19, c0));
-      put(18, A, { v: 'المبلغ', s: 'blue', b: true }); put(18, O, { v: 'عدد الاوردرات', s: 'blue', b: true });
-      put(19, A, F([7, 10, 12, 16].map(r => C(A) + r).join('+'), g.all.amount, { s: 'blue', b: true })); put(19, O, F([7, 10, 12, 16].map(r => C(O) + r).join('+'), g.all.orders, { s: 'blue', b: true }));
+    const totalRows = [];
+    for (const channel of channels) {
+      const sales = byBranch.map(l => l.filter(x => x.kind === channel.kind));
+      const payments = channel.payments || [];
+      const inputs = payments.map(() => addRow());
+      const total = addRow(); totalRows.push(total);
+      branches.forEach((_, i) => {
+        const c = i * 3, l = sales[i], style = channel.style;
+        payments.forEach(([pay, label], j) => {
+          const r = inputs[j];
+          const filtered = l.filter(x => pay === 'paid' ? ['Visa', 'Ledge'].includes(x.pay) : x.pay === pay);
+          heading(r, c, channel.label + ' · ' + label, style);
+          value(r, c + 1, metric(filtered, 'sales'), style, 'dec');
+          value(r, c + 2, metric(filtered, 'orders'), style, 'num');
+        });
+        heading(total, c, channel.label + (payments.length ? ' · الإجمالي' : ''), style);
+        for (const [offset, key, type] of [[1, 'sales', 'dec'], [2, 'orders', 'num']]) {
+          if (inputs.length) formula(total, c + offset, inputs.map(r => C(c + offset) + r), metric(l, key), style, type);
+          else value(total, c + offset, metric(l, key), style, type);
+        }
+      });
+    }
+    const total = addRow();
+    branches.forEach((_, i) => {
+      const c = i * 3;
+      heading(total, c, 'إجمالي الفرع', 'head');
+      formula(total, c + 1, totalRows.map(r => C(c + 1) + r), metric(byBranch[i], 'sales'), 'head', 'dec');
+      formula(total, c + 2, totalRows.map(r => C(c + 2) + r), metric(byBranch[i], 'orders'), 'head', 'num');
     });
-    for (const r of [11, 17]) for (let i = 0; i < W; i++) put(r, i, { v: null, s: 'gray' });
-    put(21, 3, { v: 'عدد عروض طلبات', s: 'gray', b: true }); put(21, 4, { v: 'عدد عروض الموقع', s: 'gray', b: true });
-    put(22, 3, val(22, 3, sum(bl, x => x.offTal), 'gray')); put(22, 4, val(22, 4, sum(bl, x => x.offSite), 'gray'));
-    const all = k => sum([0, 1, 2], i => got[i].all[k]), hot = k => sum([0, 1, 2], i => got[i][7][k]);
-    put(24, 0, { v: 'الاجمالي', s: 'gray', b: true, big: true }); put(25, 0, { v: null, s: 'gray' }); merges.push('A24:B25');
-    put(24, 2, { v: 'المبلغ', s: 'gray', b: true }); put(25, 2, F('B19+E19+H19', all('amount'), { b: true })); merges.push('C24:D24', 'C25:D25');
-    put(24, 4, { v: 'عدد الاوردرات', s: 'gray', b: true }); put(25, 4, F('C19+F19+I19', all('orders'), { b: true })); merges.push('E24:F24', 'E25:F25');
-    put(24, 6, { v: 'هوت لاين فقط', s: 'gray', b: true }); put(25, 6, F('C7+F7+I7', hot('orders'), { b: true }));
-    put(24, 7, { v: 'مبلغ الاوردرات الهوت لاين', s: 'gray', b: true }); put(25, 7, F('B7+E7+H7', hot('amount'), { b: true })); merges.push('H24:I24', 'H25:I25');
-    return { widths: Array(W).fill(14), rows, merges };
+    const all = addRow(), allSales = byBranch.flat();
+    heading(all, 0, 'الإجمالي العام', 'gray');
+    formula(all, 1, branches.map((_, i) => C(i * 3 + 1) + total), metric(allSales, 'sales'), 'gray', 'dec');
+    formula(all, 2, branches.map((_, i) => C(i * 3 + 2) + total), metric(allSales, 'orders'), 'gray', 'num');
+    const hotline = addRow();
+    heading(hotline, 0, 'إجمالي الهوت لاين', 'blue');
+    formula(hotline, 1, branches.map((_, i) => C(i * 3 + 1) + totalRows[0]), metric(allSales.filter(x => x.kind === 'Hotline'), 'sales'), 'blue', 'dec');
+    formula(hotline, 2, branches.map((_, i) => C(i * 3 + 2) + totalRows[0]), metric(allSales.filter(x => x.kind === 'Hotline'), 'orders'), 'blue', 'num');
+    for (const [key, label] of [['talabat', 'عدد عروض طلبات'], ['site', 'عدد عروض الموقع']]) {
+      const r = addRow();
+      heading(r, 0, label, 'gray');
+      value(r, 1, sum(list.flatMap(d => d.branches), b => b.offers[key]), 'gray', 'num');
+    }
+    const notes = [];
+    if (list.some(d => !d.linked)) notes.push('بيانات Apex ناقصة لبعض الأيام');
+    if (list.some(d => d.summaryOnly)) notes.push('بعض الأيام فيها إجماليات فقط، مدرجة تحت منصة غير محددة');
+    for (const note of notes) {
+      const r = addRow();
+      heading(r, 0, note, 'amber'); merges.push(merge(r, 0, r, width - 1));
+    }
+    return { widths: branches.flatMap(() => [29, 17, 14]), rows, merges };
   }
+
   async function sales() {
-    const list = await days(), one = list.length === 1;
-    const sheets = [{ name: one ? WEEKDAY(list[0].day) : 'إجمالي الفترة', ...salesSheet(list, one ? WEEKDAY(list[0].day) : 'إجمالي الفترة', label(), one ? null : list.map(d => d.day)) }];
-    if (!one) for (const d of list) sheets.push({ name: d.day, ...salesSheet([d], WEEKDAY(d.day), dmy(d.day), null) });
+    const { days: list } = await api('/api/reports/sales?from=' + state.day + '&to=' + state.to, { timeout: 120000 });
+    if (!list.length) throw Error('مفيش أيام في الفترة المختارة');
+    const names = [...new Set(list.flatMap(d => d.branches.map(b => b.name)))];
+    const branches = [...BRANCHES.flatMap(b => {
+      const matches = names.filter(n => branchOf(n) === b);
+      return matches.length ? matches : [b.name];
+    }), ...names.filter(n => !branchOf(n))];
+    const kinds = [...new Set(list.flatMap(d => d.branches.flatMap(b => b.sales.map(x => x.kind))))];
+    const channels = [...SALES_CHANNELS, ...kinds.filter(k => !SALES_CHANNELS.some(c => c.kind === k))
+      .map(kind => ({ kind, label: kind, style: 'sub' }))];
+    const one = list.length === 1, title = one ? WEEKDAY(list[0].day) : 'إجمالي الفترة';
+    const sheets = [{ name: title, ...salesSheet(list, branches, channels, title, label(), one ? null : list.map(d => d.day)) }];
+    if (!one) for (const d of list) sheets.push({ name: d.day, ...salesSheet([d], branches, channels, WEEKDAY(d.day), dmy(d.day), null) });
     X().grid('مبيعات الفروع ' + fileLabel(), sheets);
     return list.some(d => !d.linked) ? 'فيه أيام Apex بتاعها مش عند المرصد' : '';
   }
