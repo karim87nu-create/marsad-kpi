@@ -3,6 +3,16 @@
     "arabicss-kpi@eldahan.local": {
       "updates": [
         {
+          "version": "3.1.66",
+          "update_link": "https://karim87nu-create.github.io/marsad-kpi/releases/arabicss-kpi-3.1.66.xpi",
+          "update_hash": "sha256:8244f74dae66624df526c8e415765a0ff48c7da6747c63f2627c92cbff94b267",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "142.0"
+            }
+          }
+        },
+        {
           "version": "3.1.65",
           "update_link": "https://karim87nu-create.github.io/marsad-kpi/releases/arabicss-kpi-3.1.65.xpi",
           "update_hash": "sha256:2f1155639ee3d60aa67c674c64f5021a70ae00aa294780e604ad207ef41a5958",
