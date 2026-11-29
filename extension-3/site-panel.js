@@ -55,7 +55,22 @@
     // A full exact name is stronger than a longer entry with the same initial words.
     if (exact.length === 1 && wanted.split(' ').length >= 3) return exact[0].option;
     const prefix = branchSuffix ? wanted.replace(branchSuffix, '') : wanted;
-    const matches = options.filter(e => e.name === wanted || e.name === prefix || e.name.startsWith(prefix + ' '));
+    const parts = prefix.split(' ').filter(Boolean);
+    // Use only this board's live choices. An abbreviated name may omit middle names,
+    // but every supplied word must match in order, starting with the first name.
+    // Count all possible choices before selecting; never learn identity from order history.
+    const matches = options.filter(e => {
+      if (e.name === wanted || e.name === prefix || e.name.startsWith(prefix + ' ')) return true;
+      const full = e.name.split(' ');
+      if (parts.length < 2 || full[0] !== parts[0]) return false;
+      let next = 1;
+      for (const part of parts.slice(1)) {
+        next = full.indexOf(part, next);
+        if (next < 0) return false;
+        next++;
+      }
+      return true;
+    });
     return matches.length === 1 ? matches[0].option : null;
   }
   const isEditing = except => (document.activeElement !== except && document.activeElement?.matches('select,input,textarea,[contenteditable="true"]')) ||

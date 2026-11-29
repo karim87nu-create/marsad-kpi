@@ -89,6 +89,8 @@ test('branch panel selects only a unique Apex pilot and submits through the webs
       return actions;
     } finally { w.close(); }
   };
+  assert.deepEqual(await run(['عبدالله ربيع ذكي عثمان'], 'عبدالله ذكي'), ['prepare', 'ready', 'dispatch', 'عبدالله ربيع ذكي عثمان']);
+  assert.deepEqual(await run(['عامر محمد خميس حسن', 'عامر علي خميس'], 'عامر خميس'), ['prepare', 'ready', 'dispatch']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد محمد - 01000000002']), ['prepare', 'ready', 'dispatch', 'زياد على - 01000000001']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد علي - 01000000002']), ['prepare', 'ready', 'dispatch']);
   assert.deepEqual(await run(['زياد محمد - 01000000002']), ['prepare', 'ready', 'dispatch']);
