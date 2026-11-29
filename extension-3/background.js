@@ -557,9 +557,8 @@ function siteBoardKey(url) {
   } catch {}
   return null;
 }
-let openingSiteBoards, siteBoardsOpened = false;
+let openingSiteBoards;
 function ensureSiteBoards() {
-  if (siteBoardsOpened) return Promise.resolve();
   if (openingSiteBoards) return openingSiteBoards;
   openingSiteBoards = (async () => {
     const monitor = await store.get(TALABAT, null);
@@ -577,7 +576,7 @@ function ensureSiteBoards() {
       if (existing.has(key)) continue;
       await browser.tabs.create({ url: SITE_ORIGIN + path, active: false, windowId });
     }
-    siteBoardsOpened = true;
+    // Recheck actual tabs on the next central-panel update: a branch may have been closed.
   })().finally(() => { openingSiteBoards = null; });
   return openingSiteBoards;
 }
