@@ -984,9 +984,13 @@ function setup(app) {
     if (!app.learn || !locationNo) return;
     if (Object.values(PICKUP_AREAS).some(x => x.no === Number(locationNo))) return;   // a «استلام» area teaches nothing about an area (11-15)
     const d = parseJson((await db.prepare('SELECT data FROM match_profiles WHERE source = ? AND ref = ?').get(source, ref))?.data, {});
-    const area = customerOf(source, d).area;
+    const customer = customerOf(source, d), area = customer.area;
     if (area && normArabic(area)) {
       const evidence = source === 'talabat' ? String(ref) : 'site:' + ref;
+      // Karim 11-30 (option 3): what the customer wrote and the Apex area the employee chose, kept so address rules can be built
+      // from real orders (the list is read at /api/transfer/area-log).
+      const address = String(customer.address || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (address) await app.learn.record('transfer:area-address', normArabic(area).slice(0, 120), String(locationNo) + '|' + address, evidence).catch(() => {});
       await app.learn.record('transfer:area', normArabic(area).slice(0, 120), String(locationNo), evidence).catch(() => {});
       if (confirmed) await app.learn.record('transfer:area-confirmed', normArabic(area).slice(0, 120), String(locationNo), evidence).catch(() => {});
     }
@@ -1282,6 +1286,13 @@ function setup(app) {
     await app.audit('transfer_auto', null, { actor: me.name, source, ref, payment, branch: b.branchNo, location: b.locationNo, items: b.items, automatic: true }).catch(() => {});
     return { ok: true };
   };
+
+  app.route('GET', '/api/transfer/area-log', async ctx => {
+    await app.requireAdmin(ctx);
+    const rows = await db.prepare("SELECT a, b, ref, at FROM learned WHERE kind = 'transfer:area-address' ORDER BY at DESC LIMIT 400").all();
+    const names = new Map((await locationsFor(businessDay(ctx.now)).catch(() => [])).map(l => [String(l.no), l.name]));
+    return { rows: rows.map(r => { const i = r.b.indexOf('|'), no = r.b.slice(0, i); return { area: r.a, locationNo: Number(no), location: names.get(no) || null, address: r.b.slice(i + 1), order: r.ref, at: new Date(r.at).toISOString() }; }) };
+  });
 
   app.route('POST', '/api/transfer/job', async ctx => {
     const me = await who(ctx);

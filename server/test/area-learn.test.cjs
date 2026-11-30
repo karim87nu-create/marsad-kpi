@@ -42,3 +42,12 @@ test('transfer: the Apex area chosen for a Talabat area is suggested for the nex
     assert.equal(q.orders.find(o => o.ref === '3977900023').areaGuess, undefined, 'another area');
   } finally { await t.close(); }
 });
+
+test('11-30: the area log lists what the customer wrote and the Apex area chosen', async () => {
+  const { start } = require('./helpers.cjs'); const t = await start();
+  try {
+    await t.app.learn.record('transfer:area-address', 'مصر الجديده', '34|شارع الحجاز ميدان المحكمة', 'site:1');
+    const admin = await t.admin(); const r = await admin('GET', '/api/transfer/area-log');
+    assert.equal(r.status, 200); assert.equal(r.body.rows[0].area, 'مصر الجديده'); assert.equal(r.body.rows[0].locationNo, 34); assert.equal(r.body.rows[0].address, 'شارع الحجاز ميدان المحكمة');
+  } finally { await t.close(); }
+});
