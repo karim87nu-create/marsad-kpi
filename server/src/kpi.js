@@ -136,8 +136,22 @@ function setup(app) {
     const to = validDate(String(ctx.query.to || '')) ? ctx.query.to : today;
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to || to > today) fail(400, 'اختار فترة صحيحة');
-    return build(from, to, ctx);
+    return cachedBuild(from, to, ctx);
   });
+  // Karim 11-30 (admin errors, «ضغط مؤقت»): one page asks for the same period's numbers several times and each ask worked out
+  // two periods from scratch (14-16 s on the live server). Asks for the same period share one answer for a short while per copy
+  // (45 s for a period that includes today, 3 minutes for finished days); a failed build is never kept.
+  const kpiCache = new Map();
+  function cachedBuild(from, to, ctx) {
+    const key = from + '|' + to, ttl = to >= businessDay(ctx.now) ? 45000 : 180000, hit = kpiCache.get(key);
+    if (hit && ctx.now - hit.at < ttl) return hit.p;
+    const p = build(from, to, ctx);
+    kpiCache.set(key, { at: ctx.now, p });
+    p.catch(() => kpiCache.delete(key));
+    if (kpiCache.size > 20) kpiCache.delete(kpiCache.keys().next().value);
+    return p;
+  }
+  app.kpiForget = () => kpiCache.clear();
 
   // Karim 11-11 «يظهر للموظفين عادي»: each employee sees their own numbers and where they stand, on the transfer page.
   const good = (k, v) => { const t = TARGETS[k]; if (!t || v == null) return null; return !(t.max != null && v > t.max) && !(t.min != null && v < t.min); };
