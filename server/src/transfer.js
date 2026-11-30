@@ -1290,7 +1290,7 @@ function setup(app) {
     const row = await orderRow(source, ref);
     if (!row) fail(404, 'الأوردر مش موجود');
     const dueDay = orderDay(row);
-    const latest = ['claim', 'entered', 'auto'].includes(b.action) ? await assertNotAlreadyOnApex(source, ref, dueDay, ctx.now, b.action === 'claim' ? { recentMs: 120000 } : {}) : null;
+    const latest = ['claim', 'entered', 'auto'].includes(b.action) ? await assertNotAlreadyOnApex(source, ref, dueDay, ctx.now, { recentMs: b.action === 'claim' ? 120000 : 60000 }) : null;
     const payment = ['cash', 'paid'].includes(b.payment) ? b.payment : null, note = b.note ? String(b.note).slice(0, 300) : null;
     const cur = await db.prepare('SELECT * FROM transfer_jobs WHERE source = ? AND ref = ?').get(source, ref);
     // Whose order it is: the one who claimed it (10 minutes), entered it, or sent it to the writer. A failed or preview-only
