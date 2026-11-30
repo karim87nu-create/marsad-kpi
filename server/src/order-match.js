@@ -100,6 +100,10 @@ export function resolveOrders(rows, apex, { manual = new Map(), branchOk = () =>
       // Otherwise: the #code in the right branch and time, or the same phone with matching basket and amount.
       const fullEvidence = identifier || (withinTime && branch !== false && (tagExact || (identity && money != null && money < .15 && item?.ok !== false && (item?.ok === true || tagPart))));
       const strong = !conflict && fullEvidence;
+      // Contradictory nearby orders are not duplicate candidates just because time/value are close.
+      // Retain conflicts with positive identity/basket evidence for human review (never auto-link them).
+      const supportsReview = exact || tagPart || phone === true || name >= .5 || address >= .5 || item?.ok === true;
+      if (conflict && !supportsReview) continue;
       const score = (exact ? 100 : 0) + (tagPart ? 30 : 0) + (phone === true ? 42 : phone === false ? -70 : 0) +
         (name ?? 0) * 16 + (address ?? 0) * 18 + (item ? item.ok ? 32 : -24 : 0) +
         (branch === true ? 8 : branch === false ? -25 : 0) + (money == null ? 0 : Math.max(-20, 12 - money * 70)) + Math.max(0, 8 - Math.abs(gap) / 60000 / 5);
