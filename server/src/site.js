@@ -130,6 +130,8 @@ const SITE_DRIVER_NAMES = new Map([
   ['nasr-city', new Map([['رامي', 'رامي رمضان إبراهيم عبدالجليل']])],
   ['madinaty-craft-zone', new Map([['عمرو وعلي مدنتي', 'عمرو علي محمود احمد']])],
 ]);
+// Paid website orders are loaded on Apex under the generic «موقعنا…» pilot (Karim 30-11); the real driver is picked on the website, so there is nothing to copy.
+const GENERIC_SITE_PILOT = /^موقعنا(?: |$)/;
 const siteCancelled = (status, label) => /cancel|failed|refund/i.test(status) || /ملغ|اتلغ/.test(label);
 const siteDelivered = (stage, status, label) => stage >= 4 || /(?:^|-)(?:complete|completed|delivered)$/i.test(status) || /تم التوصيل|تم التسليم/.test(label);
 
@@ -200,7 +202,7 @@ function setup(app) {
         // The platform and Apex may display different wall-clock times. Validate their own chronology and the exact link.
         if (cancelled.has(String(a.no)) || !Number.isFinite(out) || out > now + 60000 ||
           out < Number(o.createdAt) * 1000 - 3 * 3600000 || (Number.isFinite(entered) && out < entered) ||
-          !/\p{L}/u.test(driver) || driver.length > 80) continue;
+          !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver)) continue;
         const apexNo = String(a.no);
         apexUses.set(apexNo, (apexUses.get(apexNo) || 0) + 1);
         dispatch.push({ orderId: id, driver, apexNo });
