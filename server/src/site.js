@@ -130,8 +130,8 @@ const SITE_DRIVER_NAMES = new Map([
   ['nasr-city', new Map([['رامي', 'رامي رمضان إبراهيم عبدالجليل']])],
   ['madinaty-craft-zone', new Map([['عمرو وعلي مدنتي', 'عمرو علي محمود احمد']])],
 ]);
-// Paid website orders are loaded on Apex under the generic «موقعنا…» pilot (Karim 30-11); the real driver is picked on the website, so there is nothing to copy.
-const GENERIC_SITE_PILOT = /^موقعنا(?: |$)/;
+// Paid website orders are loaded on Apex under generic «موقعنا…» / «فيزا…» / «استلام…» pilots (Karim 30-11): not a person, so there is nothing to copy.
+const GENERIC_SITE_PILOT = /^(?:موقعنا|فيزا|استلام)(?: |$)/;
 const siteCancelled = (status, label) => /cancel|failed|refund/i.test(status) || /ملغ|اتلغ/.test(label);
 const siteDelivered = (stage, status, label) => stage >= 4 || /(?:^|-)(?:complete|completed|delivered)$/i.test(status) || /تم التوصيل|تم التسليم/.test(label);
 
@@ -784,6 +784,27 @@ function setup(app) {
       orders: rows.map(o => ({ id: o.id, status: o.status, fulfillment: o.fulfillment, excluded: EXCLUDED.has(o.status), scheduled: !!o.scheduled, branch: o.branch, driver: o.driver, dispatchActor: o.dispatch_actor || null,
         total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
       rules: { prep: TUNE.sitePrepMin, delivery: DELIVERY_MIN, transfer: TUNE.siteTransferMin }, serverNow: iso(ctx.now) };
+  });
+  // Admin: today's website orders whose Apex pilot is a real name that differs from the website driver (nothing is changed).
+  app.route('GET', '/api/site/pilot-diff', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = validDate(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);
+    const snaps = (await db.prepare('SELECT data FROM orders_days WHERE day = ?').all(day)).map(r => parseJson(r.data, {}));
+    const names = app.apexNameMap ? await app.apexNameMap() : {};
+    const rows = await db.prepare('SELECT id, branch, driver FROM site_orders WHERE day = ?').all(day);
+    const site = new Map(rows.map(r => [String(r.id), r]));
+    const seen = new Set(), out = [];
+    for (const a of snaps.flatMap(d => [...(d?.online || []), ...(d?.lateOut || [])]).filter(a => a.kind === 'الموقع' && a.pilot)) {
+      if (seen.has(String(a.no))) continue;
+      seen.add(String(a.no));
+      const pilot = String(names[a.pilot] || a.pilot).trim();
+      const o = site.get(westernDigits(a.tag).trim().replace(/^#/, ''));
+      if (!o || GENERIC_SITE_PILOT.test(pilot)) continue;
+      const p = normalizeDriver(pilot).split(' ').filter(Boolean), d = normalizeDriver(o.driver).split(' ').filter(Boolean);
+      if (d.length && p.every(w => d.includes(w))) continue;
+      out.push({ siteId: o.id, branch: o.branch, apexPilot: pilot, siteDriver: o.driver || null, state: d.length ? 'مختلف' : 'الموقع فاضي' });
+    }
+    return { day, count: out.length, orders: out };
   });
   app.siteSync = sync;
   // The transfer page's manual refresh asks for a fresh site snapshot without admin credentials.
