@@ -59,10 +59,15 @@ function setup(app) {
       for (const row of active) for (const f of JSON.parse(row.facts)) if (sourceOf(f.kind) === scope) out.push({ ...f, ref: row.ref, at: row.at });
       return out;
     }
-    const predicate = kind ? 'kind = ? AND ' : scope ? "kind >= 'match-v2:' AND kind < 'match-v2;' AND substr(kind, -length(?) - 1) = ':' || ? AND " : '';
-    const legacy = await db.prepare("SELECT kind, a, b, ref, value, at FROM learned WHERE " + predicate +
-      "NOT EXISTS (SELECT 1 FROM learning_evidence e WHERE e.ref = learned.ref AND learned.kind LIKE 'match-v2:%:' || e.source)")
-      .all(...(kind ? [kind] : scope ? [scope, scope] : []));
+    // Evidence rows only replace match-v2 facts. Any other kind is read plain (11-30: the NOT EXISTS probe on every row
+    // of a big kind read 24,000-80,000 rows per page); once the old match-v2 facts are copied, the all-kinds read leaves them out.
+    const matchKind = kind?.startsWith('match-v2:');
+    const done = !kind && !scope && await legacyMigrated();
+    const where = kind ? 'kind = ?' + (matchKind ? " AND NOT EXISTS (SELECT 1 FROM learning_evidence e WHERE e.ref = learned.ref AND learned.kind LIKE 'match-v2:%:' || e.source)" : '')
+      : scope ? "kind >= 'match-v2:' AND kind < 'match-v2;' AND substr(kind, -length(?) - 1) = ':' || ? AND NOT EXISTS (SELECT 1 FROM learning_evidence e WHERE e.ref = learned.ref AND learned.kind LIKE 'match-v2:%:' || e.source)"
+      : done ? "(kind < 'match-v2:' OR kind >= 'match-v2;')"
+      : "NOT EXISTS (SELECT 1 FROM learning_evidence e WHERE e.ref = learned.ref AND learned.kind LIKE 'match-v2:%:' || e.source)";
+    const legacy = await db.prepare('SELECT kind, a, b, ref, value, at FROM learned WHERE ' + where).all(...(kind ? [kind] : scope ? [scope, scope] : []));
     if (kind) return legacy;
     const active = await db.prepare('SELECT source, ref, facts, at FROM learning_evidence' + (scope ? ' WHERE source = ?' : '')).all(...(scope ? [scope] : []));
     for (const row of active) for (const f of JSON.parse(row.facts)) {
