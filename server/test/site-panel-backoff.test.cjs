@@ -116,3 +116,30 @@ test('a WordPress nonce rejection reloads immediately and does not loop across f
   p.list(); p.advance(5000);
   assert.equal(p.reloads, 0);
 });
+
+test('branch board: «فتحت الطلب» is pressed alone; a pickup loaded on Apex goes open, ready, confirm', async () => {
+  const { JSDOM } = require('jsdom');
+  const run = async (orders, dispatch, html) => {
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://eldahan.com.eg/eldahan-branch-board/?branch=tagamoa-cloud' });
+    const { window: w } = dom, actions = [];
+    try {
+      w.setInterval = () => {};
+      w.MARSAD = { VERSION: 'test' };
+      w.browser = { runtime: { getURL: x => '/' + x, sendMessage: async () => ({ ok: true, dispatch }) } };
+      const b = a => w.document.querySelector(`[data-action="${a}"]`);
+      b('prepare').onclick = () => { actions.push('open'); b('prepare').disabled = true; b('ready-pickup').disabled = false; };
+      b('ready-pickup').onclick = () => { actions.push('ready'); b('ready-pickup').disabled = true; if (b('confirm-delivery')) b('confirm-delivery').disabled = false; };
+      b('confirm-delivery').onclick = () => actions.push('confirm');
+      b('dispatch').onclick = () => actions.push('dispatch-pressed');
+      w.eval(src);
+      w.dispatchEvent(new w.MessageEvent('message', { source: w, data: { __marsadSite: 1, data: { orders } } }));
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return actions;
+    } finally { w.close(); }
+  };
+  const html = `<button data-order="9" data-action="prepare">o</button><button data-order="9" data-action="ready-pickup" disabled>r</button>
+    <button data-order="9" data-action="dispatch" disabled>d</button><button data-order="9" data-action="confirm-delivery" disabled>c</button>`;
+  assert.deepEqual(await run([{ id: 9, stage: 0, status: 'processing' }], [], html), ['open'], 'only open, no ready/dispatch');
+  assert.deepEqual(await run([{ id: 9, stage: 1, status: 'processing' }], [], html.replace('data-action="prepare"', 'data-action="prepare" disabled')), [], 'already opened');
+  assert.deepEqual(await run([{ id: 9, stage: 0, status: 'processing' }], [{ orderId: 9, pickup: true }], html), ['open', 'ready', 'confirm']);
+});

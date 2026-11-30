@@ -225,7 +225,8 @@ async function siteMessage(m, sender) {
   // Only the central panel may be told to send an order to a branch, and only to the panel's own branch keys.
   const assign = m.board === 'central' && Array.isArray(d.assign) ? d.assign.filter(a => Number.isInteger(a?.orderId) && /^[a-z0-9-]{2,40}$/.test(a?.branchId || '')).slice(0, 20) : [];
   const dispatch = dispatchFromApex && Array.isArray(d.dispatch) ? d.dispatch.filter(a =>
-    Number.isSafeInteger(a?.orderId) && a.orderId > 0 && typeof a.driver === 'string' && a.driver.length <= 80).slice(0, 20) : [];
+    Number.isSafeInteger(a?.orderId) && a.orderId > 0 && (a.pickup === true || typeof a.driver === 'string' && a.driver.length <= 80))
+    .map(a => a.pickup === true ? { orderId: a.orderId, pickup: true } : { orderId: a.orderId, driver: a.driver }).slice(0, 20) : [];
   return { ok: true, assign, dispatch, ...(d.dispatchEventAck === true ? { dispatchEventAck: true } : {}) };
 }
 browser.tabs.onRemoved.addListener(id => {

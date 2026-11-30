@@ -196,6 +196,48 @@
       dispatching = false;
     }
   };
+  // Karim 30-11: the extension presses «فتحت الطلب» itself as soon as an order is on the branch board. «تم تجهيز الطلب» and
+  // «خروج للتوصيل» stay with the employee, or with the Apex loading below. Never while someone is typing or choosing.
+  const openTries = new Map();
+  const autoOpen = async () => {
+    if (board !== 'branch' || dispatching || isEditing()) return;
+    const started = operatorActions;
+    for (const [id, o] of currentOrders) {
+      if ((Number(o.stage) || 0) >= 1 || /cancel|refund|failed|deliver(?:ed|ing)/i.test(o.status || '')) continue;
+      if (Date.now() - (openTries.get(id) || 0) < 30000) continue;
+      const b = document.querySelector('button[data-order="' + id + '"][data-action="prepare"]');
+      if (!b || b.disabled) continue;
+      if (started !== operatorActions || isEditing()) return;
+      openTries.set(id, Date.now());
+      b.click();
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  };
+  // A pickup order loaded on Apex as «استلام فرع»: open, ready, then «تأكيد استلام العميل». Only the buttons that are enabled.
+  const pickupOrder = async ({ orderId }) => {
+    if (dispatching || isEditing() || Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
+    const button = action => {
+      const b = document.querySelector('button[data-order="' + orderId + '"][data-action="' + action + '"]');
+      return b && !b.disabled ? b : null;
+    };
+    const waitFor = async lookup => {
+      for (let i = 0; i < 40; i++) { const v = lookup(); if (v) return v; await new Promise(resolve => setTimeout(resolve, 200)); }
+      return null;
+    };
+    const started = operatorActions;
+    dispatching = true;
+    dispatchTries.set(orderId, Date.now());
+    try {
+      const o = currentOrders.get(orderId);
+      if (!o || Number(o.stage) >= 3 || /cancel|refund|failed/i.test(o.status || '')) return;
+      if (button('prepare')) { button('prepare').click(); if (!await waitFor(() => button('ready-pickup'))) return; }
+      if (started !== operatorActions || isEditing()) return;
+      if (button('ready-pickup')) { button('ready-pickup').click(); if (!await waitFor(() => button('confirm-delivery'))) return; }
+      if (started !== operatorActions || isEditing()) return;
+      const confirm = button('confirm-delivery');
+      if (confirm) confirm.click();
+    } finally { dispatching = false; }
+  };
   window.addEventListener('message', e => {
     if (e.source !== window || !e.data || e.data.__marsadSite !== 1 || !Array.isArray(e.data.data?.orders)) return;
     seenAt = Date.now();
@@ -203,6 +245,7 @@
     currentOrders = new Map(orders.map(o => [Number(o.id), o]));
     const now = Date.now();
     sendEvents();
+    setTimeout(() => autoOpen().catch(() => {}), 800);
     const key = JSON.stringify(orders.map(o => [o.id, o.stage, o.status, o.branchId, o.lastActionAt, o.driver?.name || o.driver || null, o.total]));
     // Every change at once; the same picture again at most once a minute (so delivered = gone from the board stays fresh).
     if (key === last && now - lastAt < 60000) return;
@@ -216,8 +259,9 @@
         if (board === 'central' && Array.isArray(r.assign)) r.assign.forEach(a => assign(a, orders));
         if (board !== 'branch' || !Array.isArray(r.dispatch)) return;
         for (const a of r.dispatch) {
-          if (navigator.locks) await navigator.locks.request('marsad-site-dispatch-' + a.orderId, { ifAvailable: true }, lock => lock && dispatchOrder(a));
-          else await dispatchOrder(a);
+          const run = a.pickup === true ? pickupOrder : dispatchOrder;
+          if (navigator.locks) await navigator.locks.request('marsad-site-dispatch-' + a.orderId, { ifAvailable: true }, lock => lock && run(a));
+          else await run(a);
         }
       }).catch(forget);
   });

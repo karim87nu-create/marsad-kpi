@@ -374,3 +374,20 @@ test('dispatch evidence survives a separate branch request and confirms from the
     assert.deepEqual(result.map(o => o.dispatchActor), ['extension', 'branch', null, null]);
   } finally { await t.close(); }
 });
+
+test('a website pickup loaded on Apex as «استلام فرع» is returned as a pickup step, other pilots are not', { timeout: 5000 }, async () => {
+  const now = cairoToUtc(2026, 11, 30, 21, 0, 0), day = '2026-11-30';
+  const t = await start({ at: now });
+  try {
+    const db = t.app.db.raw, admin = await t.admin();
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const order = (id, extra = {}) => ({ id, status: 'app-preparing', stage: 1, fulfillment: 'pickup',
+      createdAt: (now - 600000) / 1000, branchId: 'tagamoa-cloud', branchName: 'التجمع الخامس', ...extra });
+    const apex = (no, tag, pilot) => ({ no, tag, kind: 'الموقع', branch: 'التجمع', pilot, out: new Date(now - 60000).toISOString() });
+    const snapshot = { online: [apex(808001, '32001', 'استلام فرع'), apex(808002, '32002', 'زياد علي'), apex(808003, '32003', 'استلام فرع')], lateOut: [] };
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?, ?, ?)').run(day, JSON.stringify(snapshot), now);
+    const r = await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': token },
+      body: { board: 'branch', dispatchFromApex: true, orders: [order(32001), order(32002), order(32003, { stage: 4, status: 'app-picked-up' })] } });
+    assert.deepEqual(r.body.dispatch, [{ orderId: 32001, pickup: true }]);
+  } finally { await t.close(); }
+});

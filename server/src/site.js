@@ -131,6 +131,8 @@ const SITE_DRIVER_NAMES = new Map([
   ['madinaty-craft-zone', new Map([['عمرو وعلي مدنتي', 'عمرو علي محمود احمد']])],
 ]);
 // Paid website orders are loaded on Apex under generic «موقعنا…» / «فيزا…» / «استلام…» pilots (Karim 30-11): not a person, so there is nothing to copy.
+// Karim 30-11: a website pickup order loaded on Apex under «استلام فرع…» = the customer collected it.
+const PICKUP_PILOT = /^استلام(?: |$)/;
 const GENERIC_SITE_PILOT = /^(?:موقعنا|فيزا|استلام)(?: |$)/;
 const siteCancelled = (status, label) => /cancel|failed|refund/i.test(status) || /ملغ|اتلغ/.test(label);
 const siteDelivered = (stage, status, label) => stage >= 4 || /(?:^|-)(?:complete|completed|delivered)$/i.test(status) || /تم التوصيل|تم التسليم/.test(label);
@@ -160,8 +162,9 @@ function setup(app) {
   };
   async function dispatchFromApex(orders, now) {
     const open = orders.filter(o => Number.isSafeInteger(Number(o?.id)) && Number(o.id) > 0 && Number(o.createdAt) > 1e9 &&
-      Object.hasOwn(APEX_BRANCH_LABELS, o.branchId) && /^delivery$/i.test(String(o.fulfillment || '').trim()) &&
-      !textOf(o.driver).trim() && (Number(o.stage) || 0) < 3 &&
+      Object.hasOwn(APEX_BRANCH_LABELS, o.branchId) &&
+      (/^delivery$/i.test(String(o.fulfillment || '').trim()) ? !textOf(o.driver).trim() && (Number(o.stage) || 0) < 3
+        : /^pickup$/i.test(String(o.fulfillment || '').trim()) && (Number(o.stage) || 0) < 4) &&
       !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
     if (!open.length) return [];
     const day = businessDay(now);
@@ -199,16 +202,17 @@ function setup(app) {
         const pilot = a.out && a.pilot ? a.pilot : departure?.pilot;
         const pilotName = String(names[pilot] || pilot || '').trim();
         const driver = SITE_DRIVER_NAMES.get(o.branchId)?.get(pilotName.replace(/\s+/g, ' ').replace(/ى/g, 'ي')) || pilotName;
+        const pickup = /^pickup$/i.test(String(o.fulfillment || '').trim());
         // The platform and Apex may display different wall-clock times. Validate their own chronology and the exact link.
         if (cancelled.has(String(a.no)) || !Number.isFinite(out) || out > now + 60000 ||
           out < Number(o.createdAt) * 1000 - 3 * 3600000 || (Number.isFinite(entered) && out < entered) ||
-          !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver)) continue;
+          (pickup ? !PICKUP_PILOT.test(pilotName) : !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver))) continue;
         const apexNo = String(a.no);
         apexUses.set(apexNo, (apexUses.get(apexNo) || 0) + 1);
-        dispatch.push({ orderId: id, driver, apexNo });
+        dispatch.push({ orderId: id, driver: pickup ? null : driver, pickup, apexNo });
       }
     }
-    return dispatch.filter(a => apexUses.get(a.apexNo) === 1).map(({ orderId, driver }) => ({ orderId, driver }));
+    return dispatch.filter(a => apexUses.get(a.apexNo) === 1).map(({ orderId, driver, pickup }) => pickup ? { orderId, pickup: true } : { orderId, driver });
   }
 
   async function writeBatches(writes) {
