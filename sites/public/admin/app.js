@@ -31,8 +31,21 @@
   // ---------- server ----------
   let token = sessionStorage.getItem(TOKEN) || '', who = null, offset = 0;
   const serverNow = () => Date.now() + offset;
+  // 11-30: «قاعدة البيانات عليها ضغط مؤقت» (D1 overloaded) came back on a dozen pages at once, because one page opens ten requests together.
+  // The page now keeps at most 4 requests in flight and asks a read again (after 1.5 s, then 3 s) when the database says it is busy.
+  let inFlight = 0; const waiting = [];
+  const slot = async () => { if (inFlight >= 4) await new Promise(r => waiting.push(r)); inFlight++; };
+  const freeSlot = () => { inFlight--; waiting.shift()?.(); };
+  async function fetchApi(url, init) {
+    for (let n = 0; ; n++) {
+      await slot();
+      let r; try { r = await fetch(url, init); } finally { freeSlot(); }
+      if (r.status !== 503 || init.method !== 'GET' || n >= 2) return r;
+      await new Promise(ok => setTimeout(ok, 1500 * (n + 1)));
+    }
+  }
   async function api(path, { method = 'GET', body, timeout } = {}) {
-    const r = await fetch(API + path, { method, cache: 'no-store', signal: timeout ? AbortSignal.timeout(timeout) : undefined, headers: { 'x-admin-password': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetchApi(API + path, { method, cache: 'no-store', signal: timeout ? AbortSignal.timeout(timeout) : undefined, headers: { 'x-admin-password': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) { logout('انتهى الدخول؛ ادخل تاني'); throw Error('انتهى الدخول'); }
     if (!r.ok) throw Error(d.error || 'تعذر الاتصال بالسيرفر');

@@ -377,6 +377,15 @@ async function migrate(db) {
   }
 }
 
+// 11-30: D1 sometimes answers «overloaded / too many resources» to a single read; a read can safely be asked again (writes never are).
+const D1_BUSY = /D1.{0,40}(?:overload|too many resources)/i;
+async function readAgain(run) {
+  for (let n = 0; ; n++) {
+    try { return await run(); }
+    catch (e) { if (n >= 2 || !D1_BUSY.test([e?.message, e?.cause?.message].filter(Boolean).join(' '))) throw e; await new Promise(ok => setTimeout(ok, 250 * (n + 1))); }
+  }
+}
+
 function d1Adapter(d1) {
   const st = (sql, p) => d1.prepare(sql).bind(...norm(p));
   // Karim 09-11, «D1 DB is overloaded»: how many rows each statement reads in this copy of the server (D1's own count),
@@ -391,8 +400,8 @@ function d1Adapter(d1) {
   return {
     kind: 'd1',
     prepare: sql => ({
-      all: async (...p) => { const r = await st(sql, p).all(); note(sql, r.meta); return r.results; },
-      get: async (...p) => { note(sql, null); return (await st(sql, p).first()) ?? undefined; },   // first() gives no row count
+      all: async (...p) => { const r = await readAgain(() => st(sql, p).all()); note(sql, r.meta); return r.results; },
+      get: async (...p) => { note(sql, null); return (await readAgain(() => st(sql, p).first())) ?? undefined; },   // first() gives no row count
       run: async (...p) => { const r = await st(sql, p).run(); note(sql, r.meta); return { changes: r.meta?.changes ?? 0, lastInsertRowid: Number(r.meta?.last_row_id ?? 0) }; },
       bind: (...p) => ({ sql, params: norm(p) }),
     }),
