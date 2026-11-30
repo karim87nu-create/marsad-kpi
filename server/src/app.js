@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken } from './securi
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-11-27.1';
+const BUILD = '2026-11-29.1';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -118,7 +118,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     const t0 = Date.now(), snap = db.snapshot ? db.snapshot() : null;
     const route = routes.get(request.method + ' ' + url.pathname);
     if (!route) return send(404, { error: 'not_found' });
-    let response;
+    let response, busyDatabase = false;
     try {
       await app.init();
       for (const fn of beforeRequest) await fn(now(), request);
@@ -146,18 +146,17 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     } catch (e) {
       if (e instanceof HttpError) response = send(e.status, { error: e.code, ...(e.extra || {}) });
       else {
-        console.error(new Date().toISOString(), request.method, url.pathname, e);
+        console.error(new Date().toISOString(), request.method, url.pathname, e?.message, e);
         // Karim 07-11: the cashier PC got «500» for days and nobody could see why. The last errors of this server
         // (time, path, the error's own first words; no request data, no secrets) are readable at /api/health/errors.
         recentErrors.unshift({ at: new Date(now()).toISOString(), path: request.method + ' ' + url.pathname, error: String(e?.message || e).replace(/\s+/g, ' ').slice(0, 200) });
         recentErrors.length = Math.min(recentErrors.length, 30);
-        const busyQueue = request.method === 'GET' && url.pathname === '/api/transfer/queue' &&
-          /D1.{0,40}(?:overload|too many resources)/i.test([e?.message, e?.cause?.message].filter(Boolean).join(' '));
-        response = busyQueue ? send(503, { error: 'قاعدة البيانات عليها ضغط مؤقت' }) : send(500, { error: 'server_error' });
+        busyDatabase = /D1.{0,40}(?:overload|too many resources)/i.test([e?.message, e?.cause?.message].filter(Boolean).join(' '));
+        response = busyDatabase ? send(503, { error: 'قاعدة البيانات عليها ضغط مؤقت' }) : send(500, { error: 'server_error' });
       }
     }
     const took = Date.now() - t0;
-    if (took >= 1500 && url.pathname.startsWith('/api/') && !config.shadow) {
+    if (took >= 1500 && !busyDatabase && url.pathname.startsWith('/api/') && !config.shadow) {
       const entry = { at: new Date(now()).toISOString(), path: request.method + ' ' + url.pathname, status: response.status, seconds: Math.round(took / 100) / 10, top: db.diffTop ? db.diffTop(snap, 4) : [] };
       waitUntil((async () => {
         try {
@@ -171,7 +170,9 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     // On Cloudflare's free plan a request has little work allowed (Karim 11-19): the big pushes do no background work
     // of their own; the many small requests (the extension, the writer) carry it.
     const heavy = config.lightBackground && /^\/api\/(orders\/push|apex-stock|migrate\/|archive\/|backup|talabat\/push|history)/.test(url.pathname);
-    if (!config.shadow && !heavy) for (const fn of afterRequest) { try { const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
+    const reportRead = request.method === 'GET' &&
+      /^\/api\/(?:reports\/|orders\/period$|kpi$|auto-transfer\/report$)/.test(url.pathname);
+    if (!config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { try { const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
     return response;
   };
   return app;

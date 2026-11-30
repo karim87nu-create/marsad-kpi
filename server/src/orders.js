@@ -2,8 +2,9 @@ import { apexAlertText, apexReceipt } from './order-identifiers.js';
 // مرصد الأوردرات: the monitor on the restaurant PC reads Apex (read-only) and pushes a summary of the
 // operating day here every few seconds. The admin page shows it; its alerts go out through the appropriate
 // department group, including replies when an alert changes state (each kind can be switched off from the Telegram settings).
-import { businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
+import { addDays, businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
 import { sha256, randomToken } from './security.js';
+import { parseJson } from './order-match.js';
 import { entrySignature } from './reviews.js';
 
 const KINDS = ['ordersLate', 'ordersCancel', 'ordersComment', 'ordersDiscount', 'ordersEntry', 'ordersEntryLate', 'ordersStale'];
@@ -326,6 +327,23 @@ function setup(app) {
   });
 
   // ---- the admin page ----
+  app.route('GET', '/api/orders/period', async ctx => {
+    await app.requireAdmin(ctx);
+    const from = String(ctx.query.from || ''), to = String(ctx.query.to || '');
+    if (!validDate(from) || !validDate(to) || from > to || to >= addDays(from, 31)) fail(400, 'اختار فترة لحد 31 يوم');
+    const [rows, last, linked, apexNames] = await Promise.all([
+      db.prepare(`SELECT day, received_at, json_extract(data, '$.settings') AS settings,
+        json_extract(data, '$.totals') AS totals, json_extract(data, '$.branches') AS branches,
+        json_extract(data, '$.staff') AS staff, json_extract(data, '$.cancels') AS cancels,
+        json_extract(data, '$.sales') AS sales, json_extract(data, '$.officer') AS officer,
+        json_extract(data, '$.issues') AS issues, json_extract(data, '$.lateOut') AS lateOut,
+        json_extract(data, '$.hours') AS hours FROM orders_days WHERE day BETWEEN ? AND ? ORDER BY day`).all(from, to),
+      app.ordersSeen(), setting('orders_token_hash'), app.apexNameMap ? app.apexNameMap() : {},
+    ]);
+    return { linked: !!linked, lastPush: iso(last), apexNames, days: rows.map(({ day, received_at, ...fields }) =>
+      ({ day, receivedAt: iso(received_at), data: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, parseJson(value, undefined)])) })) };
+  });
+
   app.route('GET', '/api/orders/live', async ctx => {
     await app.requireAdmin(ctx);
     // day=latest: the day the monitor pushed last (Apex closes its day on its own clock, not at 9 ص).

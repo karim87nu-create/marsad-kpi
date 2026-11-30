@@ -46,26 +46,20 @@ const daysOf = (from, to) => { const out = []; for (let d = from; d <= to && out
 function setup(app) {
   const { db, fail } = app;
 
-  // Branches for one Apex day, from the snapshot (cached until the cashier PC sends a newer one).
-  const dayCache = new Map();
-  async function branchDay(day) {
-    const row = await db.prepare('SELECT data, received_at FROM orders_days WHERE day = ?').get(day);
-    if (!row) return [];
-    const hit = dayCache.get(day);
-    if (hit && hit.at === row.received_at) return hit.rows;
-    const d = parseJson(row.data, {});
+  function branchRows(row) {
+    const d = { sales: parseJson(row.sales, []), branches: parseJson(row.branches, []) };
     const disc = new Map();
     for (const s of d.sales || []) disc.set(s.branch, (disc.get(s.branch) || 0) + (Number(s.discounts) || 0));
     const rows = (d.branches || []).map(b => ({ name: b.name, orders: Number(b.orders) || 0, sales: Number(b.sales) || 0, outCount: Number(b.outCount) || 0,
       outMinutes: (Number(b.avgOut) || 0) * (Number(b.outCount) || 0), outLate: Number(b.outLate) || 0, cancels: Number(b.cancels) || 0, cancelSales: Number(b.cancelSales) || 0,
       discounts: disc.get(b.name) || 0, kinds: b.kinds || {} }));
-    dayCache.set(day, { at: row.received_at, rows });
-    if (dayCache.size > 120) dayCache.delete(dayCache.keys().next().value);
     return rows;
   }
   async function branches(from, to) {
     const by = new Map();
-    for (const day of daysOf(from, to)) for (const b of await branchDay(day)) {
+    const snapshots = await db.prepare(`SELECT json_extract(data, '$.branches') AS branches,
+      json_extract(data, '$.sales') AS sales FROM orders_days WHERE day BETWEEN ? AND ? ORDER BY day`).all(from, to > addDays(from, 92) ? addDays(from, 92) : to);
+    for (const row of snapshots) for (const b of branchRows(row)) {
       const o = by.get(b.name) || { name: b.name, orders: 0, sales: 0, outCount: 0, outMinutes: 0, outLate: 0, cancels: 0, cancelSales: 0, discounts: 0, talabat: 0, hotline: 0, site: 0 };
       for (const k of ['orders', 'sales', 'outCount', 'outMinutes', 'outLate', 'cancels', 'cancelSales', 'discounts']) o[k] += b[k];
       o.talabat += Number(b.kinds['طلبات']) || 0; o.hotline += Number(b.kinds.Hotline) || 0; o.site += Number(b.kinds['الموقع']) || 0;
