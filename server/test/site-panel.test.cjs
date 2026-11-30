@@ -65,6 +65,9 @@ test('website central panel: an order the Marsad wrote on Apex and still without
     assert.deepEqual((await push([o(40001)], 'branch')).body.assign, [], 'never from a branch board');
     db.prepare('INSERT INTO transfer_jobs (source, ref, day, state, at, payload) VALUES (?,?,?,?,?,?)').run('site', '40004', '2026-11-11', 'auto_done', t0, JSON.stringify({ branchNo: 1, db: 'test' }));
     assert.deepEqual((await push([o(40004)])).body.assign, [], 'written on Apex\'s test copy: not sent to a branch');
+    // 11-30: an order an employee entered on Apex by hand (no db marker in its payload) goes to its branch too.
+    db.prepare('INSERT INTO transfer_jobs (source, ref, day, state, at, payload) VALUES (?,?,?,?,?,?)').run('site', '40005', '2026-11-11', 'entered', t0, JSON.stringify({ branchNo: 1 }));
+    assert.deepEqual((await push([o(40005)])).body.assign, [{ orderId: 40005, branchId: 'tagamoa-cloud' }], 'entered by hand: sent to its branch');
   } finally { await t.close(); }
 });
 

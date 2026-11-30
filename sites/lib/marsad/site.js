@@ -398,10 +398,12 @@ function setup(app) {
       const open = list.filter(o => Number.isInteger(Number(o?.id)) && !o.branchId && (Number(o.stage) || 0) < 3 && !/cancel|failed|refund/i.test(String(o.status || '')));
       if (open.length) {
         const ids = open.map(o => String(Number(o.id)));
-        const jobs = await db.prepare(`SELECT ref, payload, result FROM transfer_jobs WHERE source = 'site' AND state = 'auto_done' AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids);
+        const jobs = await db.prepare(`SELECT ref, state, payload, result FROM transfer_jobs WHERE source = 'site' AND state IN ('auto_done', 'entered') AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids);
         for (const j of jobs) {
           let p = {}, r = {}; try { p = JSON.parse(j.payload || '{}'); r = JSON.parse(j.result || '{}') || {}; } catch {}
-          if (p.db !== 'live' || (r.db && r.db !== 'live')) continue;   // written on Apex's test copy: the real order is not on Apex
+          // Karim 11-30: an order an employee entered on Apex by hand («سجلته على Apex») goes to its branch too. Only an automatic write
+          // can have gone to Apex's test copy, so only that one is checked.
+          if (j.state === 'auto_done' && (p.db !== 'live' || (r.db && r.db !== 'live'))) continue;   // written on Apex's test copy: the real order is not on Apex
           const branchId = SITE_BRANCH_OF_APEX[Number(p.branchNo)];
           if (branchId) assign.push({ orderId: Number(j.ref), branchId });
         }
