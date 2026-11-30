@@ -676,9 +676,18 @@ function setup(app) {
   }
   // Reconcile against the current Apex snapshot again at the moment an employee submits an action.
   // The queue can be open in a stale browser tab after Apex has already received the order.
-  async function assertNotAlreadyOnApex(source, ref, day, now) {
+  async function assertNotAlreadyOnApex(source, ref, day, now, { recentMs = 0 } = {}) {
     if (!await sourceCanTransfer(db, source, ref)) fail(409, 'الأوردر اتلغى أو مش موجود — مش هيتحوّل');
-    const base = await baseFor(day, now);
+    // Karim 11-30 «الأوردرات بتتأخر»: «claim» only reserves the order for the employee (nothing is written to Apex), but it waited
+    // for a fresh build of the whole day and failed with 503 after 9 seconds while pushes kept the day dirty. A build of the last
+    // two minutes is enough there; «entered» and «auto» still need the fresh one.
+    let base = null;
+    if (recentMs) {
+      const b = queueCache.get(day);
+      if (b && now - b.at <= recentMs) base = b;
+      else { const r = await db.prepare('SELECT at, data FROM transfer_cache WHERE day = ?').get(day); const d = r && now - r.at <= recentMs ? parseJson(r.data, null) : null; if (d) { queueCache.set(day, d); base = d; } }
+    }
+    if (!base) base = await baseFor(day, now);
     if (!await sourceCanTransfer(db, source, ref)) fail(409, 'الأوردر اتلغى أثناء التحديث — مش هيتحوّل');
     const found = base?.list?.find(o => o.source === source && String(o.ref) === String(ref));
     if (found?.apex) fail(409, 'الأوردر موجود على Apex بالفعل — مش هيتسجل مرة تانية');
@@ -1281,7 +1290,7 @@ function setup(app) {
     const row = await orderRow(source, ref);
     if (!row) fail(404, 'الأوردر مش موجود');
     const dueDay = orderDay(row);
-    const latest = ['claim', 'entered', 'auto'].includes(b.action) ? await assertNotAlreadyOnApex(source, ref, dueDay, ctx.now) : null;
+    const latest = ['claim', 'entered', 'auto'].includes(b.action) ? await assertNotAlreadyOnApex(source, ref, dueDay, ctx.now, b.action === 'claim' ? { recentMs: 120000 } : {}) : null;
     const payment = ['cash', 'paid'].includes(b.payment) ? b.payment : null, note = b.note ? String(b.note).slice(0, 300) : null;
     const cur = await db.prepare('SELECT * FROM transfer_jobs WHERE source = ? AND ref = ?').get(source, ref);
     // Whose order it is: the one who claimed it (10 minutes), entered it, or sent it to the writer. A failed or preview-only

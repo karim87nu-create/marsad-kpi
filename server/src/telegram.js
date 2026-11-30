@@ -250,6 +250,16 @@ function setup(app) {
       AND l.created_at > ? AND NOT EXISTS (SELECT 1 FROM telegram_log r WHERE r.key = 'resolved:' || l.key) ORDER BY l.id LIMIT 500`).all(now - 2 * 86400000);   // 11-11: the whole table was read every check (1 s); a follow-up after 2 days helps no one
     const closedGaps = new Set();
     const closedBreaks = new Set();   // employee:breakStartTime already followed up in this check
+    // 11-30: every open waiting-customer alert read the answered/linked calls from its own entry time to now (13 reads of ~20,000
+    // rows on one push). They are read once, from the oldest entry, and each alert looks in that list.
+    let linkedCalls = null;
+    const linkedFrom = async entry => {
+      if (!linkedCalls) {
+        const from = Math.min(...unresolved.filter(o => o.kind === 'waitSla').map(o => entryOf(o.key)).filter(Number.isFinite)) - 5000;
+        linkedCalls = await db.prepare("SELECT * FROM events WHERE event_type IN ('agentlinked','call_observed') AND occurred_at >= ? AND occurred_at <= ? AND phone IS NOT NULL AND phone != '' ORDER BY occurred_at").all(from, now);
+      }
+      return linkedCalls.filter(e => e.occurred_at >= entry - 5000);
+    };
     for (const old of unresolved) {
       let text = null, silent = false;
       const person = people.get(old.employee_id), current = person?.state;
@@ -298,8 +308,7 @@ function setup(app) {
         // One reply that says how it ended: answered (after how long, by whom) or left without an answer.
         const phone = old.key.split(':')[1], entry = entryOf(old.key);
         const stillWaiting = snapFresh && queueRows.some(r => samePhone(r[9], phone));
-        const linked = await db.prepare("SELECT * FROM events WHERE event_type IN ('agentlinked','call_observed') AND occurred_at >= ? AND occurred_at <= ? AND phone IS NOT NULL AND phone != '' ORDER BY occurred_at").all(entry - 5000, now)
-          .then(list => list.find(e => samePhone(e.phone, phone)));
+        const linked = (await linkedFrom(entry)).find(e => samePhone(e.phone, phone));
         if (linked) {
           const waited = Math.max(0, Math.round((linked.occurred_at - entry) / 1000));
           text = '✅ العميل ' + mask(phone) + ' اترد عليه بعد ' + fmt(waited) + ' انتظار — رد عليه ' + name(linked.employee_id) + ' (تحويلة ' + linked.extension + ') — ' + clock(linked.occurred_at)
