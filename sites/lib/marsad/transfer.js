@@ -32,14 +32,23 @@ const rolledOf = no => {
     const base = String(Number(n) - 1).padStart(7, '0'); if (/سان?دو[يى]?تش/.test(APEX_NAMES[base] || '') && !/كومبو|ملفوف/.test(APEX_NAMES[base])) ROLLED.set(base, n); } }
   return ROLLED.get(String(no));
 };
+// Karim 11-30: the word under the sandwich on Talabat is the dish's note (not an option), so the note is read too.
+// A note or option that says only the bread (رول / ملفوف / بلدي) is what the Apex item already says: it is not repeated as a comment.
+const breadOnly = (t, re) => !String(t).replace(re, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length;
 function rolled(o) {
   const pick = o.apexPick || (o.apex?.length === 1 ? o.apex[0].no : null);
-  const words = [o.name, o.nameShown, o.sizeOption, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).join(' ');
+  const words = [o.name, o.nameShown, o.sizeOption, o.note, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).join(' ');
+  const plainSandwich = pick && /سان?دو[يى]?تش/.test(APEX_NAMES[pick] || '') && !/كومبو|ملفوف/.test(APEX_NAMES[pick] || '');
+  if (plainSandwich && !ROLL_RE.test(words) && /بلدي|baladi/i.test(words)) {   // baladi bread is the plain item: no word added
+    const keep = t => !breadOnly(t, /بلدي|baladi/gi);
+    return { ...o, freeOptions: (o.freeOptions || []).filter(keep), modifiers: (o.modifiers || []).filter(keep), ...(o.note && !keep(o.note) ? { note: null } : {}) };
+  }
   if (!pick || !ROLL_RE.test(words)) return o;
   const to = rolledOf(pick), isRolled = /ملفوف/.test(APEX_NAMES[pick] || '');
   if (!to && !isRolled) return o;   // a combo or not a sandwich: the word stays as a comment
   const no = to || String(pick);
-  return { ...o, apex: [{ no, name: APEX_NAMES[no] || null }], apexPick: no, freeOptions: (o.freeOptions || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0), modifiers: (o.modifiers || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0) };
+  return { ...o, apex: [{ no, name: APEX_NAMES[no] || null }], apexPick: no, freeOptions: (o.freeOptions || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0), modifiers: (o.modifiers || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0),
+    ...(o.note && ROLL_RE.test(o.note) && breadOnly(o.note, ROLL_RE) ? { note: null } : {}) };
 }
 // The Talabat live view can report paid options per dish. Its history can
 // report the same options for the whole line. Reconcile each dish with the

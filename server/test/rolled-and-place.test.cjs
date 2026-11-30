@@ -82,3 +82,14 @@ test('addresses and comments from the day on Apex', async () => {
   assert.equal(st('التجمع الخامس/حي الدبلوماسيين /شارع جمال عبد الناصر'), 'حي الدبلوماسيين، شارع جمال عبد الناصر', 'the website\'s «/» parts, the area once');
   assert.equal(deliveryComment({ items: [{ name: 'صينيه اللمه', freeOptions: ['طحينة | بابا غنوج', 'ثومية'] }], note: 'إضافة خبز | اضافة خبز' }), 'إضافة خبز | اللمه: طحينة/بابا غنوج/ثومية');
 });
+
+// Karim 11-30: on Talabat the word under the sandwich is the item's note.
+test('item note: «رول» → the ملفوف item with no comment; «بلدي» → the plain item with no word; a combo keeps the note', () => {
+  const base = { name: 'ساندوتش كفتة', apex: [{ no: '0104001' }], apexPick: '0104001', freeOptions: [], modifiers: [] };
+  const roll = rolled({ ...base, note: 'رول' });
+  assert.equal(roll.apexPick, '0104002'); assert.ok(!roll.note);
+  const baladi = rolled({ ...base, note: 'بلدي' });
+  assert.equal(baladi.apexPick, '0104001'); assert.ok(!baladi.note);
+  const combo = rolled({ name: 'ساندوتش كفتة كومبو', apex: [{ no: '0104003' }], apexPick: '0104003', freeOptions: [], modifiers: [], note: 'رول' });
+  assert.equal(combo.apexPick, '0104003'); assert.equal(combo.note, 'رول');
+});
