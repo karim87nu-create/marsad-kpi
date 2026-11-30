@@ -67,9 +67,9 @@ test('address: the building once, the landmark to the special mark, not read as 
   const { deliveryAddress, splitAddressLandmark } = await import('../src/delivery-fields.js');
   const a = deliveryAddress('244 الاندلس ١ - التجمع الثالث - امام ماونتن ديونز، القاهرة — مبنى: 244 الاندلس ١ — الدور: 3 — الشقة: 6 — علامة مميزة: امام شقة 6, ماونتن ديونز شارع جانبي خلفي مش الرئيسي', ['التجمع الخامس طلبات']);
   assert.equal(a.floor, '3'); assert.equal(a.flat, '6');
-  assert.equal(a.street, '244 الاندلس ١ - التجمع الثالث - امام ماونتن ديونز');
+  assert.equal(a.street, 'التجمع الثالث، عمارة 244 الاندلس ١، امام ماونتن ديونز');   // Karim 11-30: ChatGPT's split (area first, «عمارة» before the building) is the right one
   assert.match(a.mark, /^امام شقة 6.*مش الرئيسي$/);
-  assert.deepEqual(splitAddressLandmark(a.street), { street: '244 الاندلس ١ - التجمع الثالث', landmark: 'امام ماونتن ديونز' });
+  assert.deepEqual(splitAddressLandmark(a.street), { street: 'التجمع الثالث، عمارة 244 الاندلس ١', landmark: 'امام ماونتن ديونز' });
 });
 
 // Karim 11-19 review of the day's Apex addresses and comments.
