@@ -1496,7 +1496,7 @@ function setup(app) {
   // The writer asks for the next order. A job stays «sending» until the writer answers; it is never handed out
   // twice (the writer also checks Apex for its own marker before writing, so a lost answer cannot double an order).
   let seenWritten = 0;
-  app.route('POST', '/api/apex-writer/next', async ctx => {
+  const apexWriterNext = async ctx => {
     // The writer asks every few seconds: «seen» is written once a minute, not on every ask (fewer database writes).
     await writer(ctx); if (ctx.now - seenWritten > 60000) { seenWritten = ctx.now; await put('apex_writer_seen', ctx.now); }
     const mode = await setting('apex_bridge_mode') || 'shadow';
@@ -1541,6 +1541,16 @@ function setup(app) {
       if (queued.changes) return { mode, job: null };
     }
     return { mode, job: null };
+  };
+  // Karim 12-02 «اوردرات بتتأخر»: when D1 answers «overloaded» to the writer's ask, the writer counted a failure and waited
+  // 10 s × failures (up to 2 minutes) before asking again, so orders sat while the database recovered. «No job now» is the
+  // same as a busy answer for it (a job is only handed out by a write that succeeded), and it asks again in 10 s.
+  app.route('POST', '/api/apex-writer/next', async ctx => {
+    try { return await apexWriterNext(ctx); }
+    catch (e) {
+      if (!/D1.{0,40}(?:overload|too many resources)/i.test([e?.message, e?.cause?.message].filter(Boolean).join(' '))) throw e;
+      return { job: null, busy: true };
+    }
   });
   // Admin: the orders the writer saved with a price difference, and the ones it could not save, for a period.
   // Apex's delivery charge taken off when Talabat delivered for free is how staff enter them too: shown, not counted.
