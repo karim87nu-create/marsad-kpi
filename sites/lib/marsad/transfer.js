@@ -1403,14 +1403,16 @@ function setup(app) {
       const dayFilter = source === 'site'
         ? "((o.scheduled_at IS NULL AND o.day = ?) OR (o.scheduled_at >= ? AND o.scheduled_at < ?))"
         : 'o.day = ?';
-      const rows = await db.prepare(`SELECT p.ref, p.data, n.checked_at, n.phone_hash, o.day, ${source === 'site' ? 'o.scheduled_at' : 'NULL AS scheduled_at'} FROM ${orderTable} o
+      const rows = await db.prepare(`SELECT p.ref, p.data, n.checked_at, n.phone_hash, n.status AS note_status, o.day, ${source === 'site' ? 'o.scheduled_at' : 'NULL AS scheduled_at'} FROM ${orderTable} o
         JOIN match_profiles p ON p.source = ? AND ${join}
         LEFT JOIN apex_customer_notes n ON n.source = p.source AND n.ref = p.ref
         WHERE ${dayFilter} ${terminal} ORDER BY o.id DESC LIMIT 35`).all(...(source === 'site' ? [source, day, dayWindow(day).start, dayWindow(day).end] : [source, day]));
       for (const row of rows) {
         const phone = profilePhone(source, parseJson(row.data, {}));
         if (!phone || sent.has(source + ':' + row.ref)) continue;
-        if (row.phone_hash === sha256(phone) && Number(row.checked_at) >= due) continue;
+        // Karim 12-02 (Talabat #7755 waited 5 minutes): a read that failed (the lookup timed out on a busy Apex) was kept like a good
+        // one, so the card was tried again only 5 minutes later. A failed read is tried again after 30 seconds.
+        if (row.phone_hash === sha256(phone) && Number(row.checked_at) >= (row.note_status === 'error' ? ctx.now - 30000 : due)) continue;
         out.push({ source, ref: row.ref, day: source === 'site' && row.scheduled_at ? businessDay(Number(row.scheduled_at)) : day, phone, last: row.phone_hash === sha256(phone) ? Number(row.checked_at) || 0 : 0 });
       }
     }

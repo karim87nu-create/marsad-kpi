@@ -554,3 +554,29 @@ test('transfer page: the areas are there before the cashier sends the new day', 
     }
   } finally { await t.close(); }
 });
+
+// Karim 12-02 (Talabat #7755 waited 5 minutes for its card): a card read that failed on the cashier PC (the lookup timed out) is
+// asked again after 30 seconds; a good read is left alone for 5 minutes.
+test('card reads: a failed read is asked again after 30 seconds, a good one after 5 minutes', async () => {
+  const t0 = cairoToUtc(2026, 10, 22, 20, 0, 0), at = m => new Date(t0 + m * 60000).toISOString();
+  const t = await start({ at: t0 + 10 * 60000 });
+  try {
+    const admin = await t.admin();
+    const wt = (await admin('POST', '/api/apex-writer', { action: 'token' })).body.token;
+    const w = (path, body) => t.call('POST', path, { body: body || {}, headers: { 'x-apex-writer': wt } });
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const store = 'الدهان، التجمع الخامس - البنفسج';
+    await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes: [{ id: '3977500009', code: '2709', store }] } });
+    await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [{ id: '3977500009', store, status: 'ACCEPTED', placedAt: at(0), total: 300, detail: { receivedAt: at(0), acceptedAt: at(0.5), subtotal: 300,
+      items: [{ qty: 1, name: 'Kofta', price: 300 }], customer: { name: 'Mona', address: 'Street 9', phone: '01000000009' }, bill: [{ k: 'Subtotal', text: 'Subtotal | E£300.00' }, { k: 'Payment method', text: 'Payment method | Cash' }] } }] } });
+    const ask = async () => ((await w('/api/apex-writer/customer-notes/pending')).body.pending || []).filter(x => x.ref === '3977500009');
+    let p = await ask(); assert.equal(p.length, 1, 'never read: asked');
+    await w('/api/apex-writer/customer-notes/result', { results: p.map(x => ({ ...x, status: 'error' })) });
+    assert.equal((await ask()).length, 0, 'just failed: not asked again at once');
+    t.advance(35000);
+    p = await ask(); assert.equal(p.length, 1, 'failed read: asked again after 30 seconds');
+    await w('/api/apex-writer/customer-notes/result', { results: p.map(x => ({ ...x, status: 'none' })) });
+    t.advance(35000);
+    assert.equal((await ask()).length, 0, 'good read: left alone for 5 minutes');
+  } finally { await t.close(); }
+});
