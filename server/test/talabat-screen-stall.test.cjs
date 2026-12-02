@@ -33,3 +33,22 @@ test('talabat: one stopped live screen is named while the others still send', as
     assert.deepEqual(await t.app.talabatScreensStalled(t.app.now()), []);
   } finally { await t.close(); }
 });
+
+// Karim 12-02: Madinaty «واقفة من ١٢ دقيقة» while its orders kept coming — the screen was restarted and sends under a new id.
+test('talabat: a restarted screen (new id, same branch) does not leave its old id named as stopped', async () => {
+  const t0 = cairoToUtc(2026, 11, 14, 16, 50, 0);
+  const t = await start({ at: t0 });
+  try {
+    const admin = await t.admin();
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const push = (id, codes) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes, screen: { id, version: '3.1.67', kind: 'extra', live: codes.length, readCode: codes[0]?.code } } });
+    const md = [{ id: '4720600011', code: '7654', store: 'الدهان, مدينتي - ساوث بارك' }], md2 = [{ id: '4720600012', code: '7655', store: 'الدهان, مدينتي - ساوث بارك' }];
+    const nc = [{ id: '4720600002', code: '1254', store: 'الدهان سيتي ستار مول، مكرم عبيد' }];
+    const r0 = await push('oldmadinaty', md); assert.equal(r0.status, 200, JSON.stringify(r0.body)); await push('nasr0001', nc);
+    t.advance(5 * 60000);
+    await push('nasr0001', nc);
+    assert.deepEqual((await t.app.talabatScreensStalled(t.app.now())).map(x => x.id), ['oldmadinaty'], 'silent: named');
+    await push('newmadinaty', md2);   // restarted: a new id, the same branch
+    assert.deepEqual(await t.app.talabatScreensStalled(t.app.now()), [], 'another screen sends for the same branch: not named');
+  } finally { await t.close(); }
+});

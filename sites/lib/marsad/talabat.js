@@ -482,15 +482,23 @@ function setup(app) {
   // Karim 11-14 «كان فيه ٢٨ طلب مكنوش ظاهرين في التحويلات وظهرو متأخر»: one branch's live screen (#3054…#3063, التجمع,
   // 16:53–17:08) stopped sending while the others went on, and the check only asked «is any screen alive». Each screen that
   // was sending in the last 90 minutes and is silent 4 minutes or more is named, with the branch of the last order it read.
+  // Karim 12-02 (Madinaty «واقفة من ١٢ دقيقة» while its orders kept coming): a screen that was restarted sends under a NEW id, and the
+  // old id stayed named for 90 minutes. A silent screen is not named when another screen sent in the last 4 minutes with orders of the same branch.
   app.talabatScreensStalled = async now => {
     const screens = Object.entries(parseJson(await setting('talabat_screens'), {}));
-    const out = [];
+    const branchOf = async x => {
+      const code = String(x.readCode || '').replace(/\D/g, '');
+      const row = code ? await db.prepare('SELECT store FROM talabat_orders WHERE code = ? AND day >= ? ORDER BY first_seen DESC LIMIT 1').get(code, businessDay(now - 86400000)).catch(() => null) : null;
+      return row?.store ? storeName(row.store) : null;
+    };
+    const out = [], aliveBranches = new Set();
+    for (const [, x] of screens) if (now - Number(x.at || 0) < 4 * 60000 && Number(x.live) > 0) { const b = await branchOf(x); if (b) aliveBranches.add(b); }
     for (const [id, x] of screens) {
       const silent = now - Number(x.at || 0);
       if (!(silent >= 4 * 60000 && silent < 90 * 60000) || !isOperating(now) || (x.kind === 'device' && !(Number(x.live) > 0))) continue;
-      const code = String(x.readCode || '').replace(/\D/g, '');
-      const row = code ? await db.prepare('SELECT store FROM talabat_orders WHERE code = ? AND day >= ? ORDER BY first_seen DESC LIMIT 1').get(code, businessDay(now - 86400000)).catch(() => null) : null;
-      out.push({ id, branch: row?.store ? storeName(row.store) : null, minutes: Math.floor(silent / 60000), since: Number(x.at) });
+      const branch = await branchOf(x);
+      if (branch && aliveBranches.has(branch)) continue;
+      out.push({ id, branch, minutes: Math.floor(silent / 60000), since: Number(x.at) });
     }
     return out;
   };
