@@ -117,7 +117,7 @@ function panelAddress(order) {
     ['علامة مميزة', part(detail.landmark, detail.nearestLandmark, customer.landmark, customer.nearestLandmark)],
   ];
   const text = [main, moreStreet && !main.includes(moreStreet) ? moreStreet : ''].filter(Boolean).join('، ');
-  return [text, ...fields.filter(([label, v]) => v && v !== '0' && !text.includes(label + ': ' + v)).map(([label, v]) => label + ': ' + v)].filter(Boolean).join(' — ');
+  return [text, ...fields.filter(([label, v]) => v && !/^[0٠۰]+$/.test(v) && !text.includes(label + ': ' + v)).map(([label, v]) => label + ': ' + v)].filter(Boolean).join(' — ');
 }
 const SITE_BRANCH_OF_APEX = { 1: 'tagamoa-cloud', 2: 'nasr-city', 3: 'madinaty-craft-zone' };
 const APEX_BRANCH_LABELS = {

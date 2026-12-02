@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { deliveryPhone, deliveryLabel, deliveryAddress, deliveryComment } = require('../src/delivery-fields.js');
+const { deliveryPhone, deliveryLabel, deliveryAddress, deliveryComment, formatDeliveryAddress } = require('../src/delivery-fields.js');
 const { customerOf, phoneKey } = require('../src/order-match.js');
 const { start } = require('./helpers.cjs');
 const { cairoToUtc } = require('../src/time.js');
@@ -182,4 +182,11 @@ test('11-20 #31688: a panel order whose appointment is only in the note is a boo
     const formatted = formatDeliveryAddress(profile.customer.address, { apexArea: 'التجمع الخامس' });
     assert.deepEqual([formatted.main, formatted.floor, formatted.flat, formatted.sign], ['كمبوند ميفيدا، التسعين الجنوبي، شارع 90، عمارة B12', '2', 'A-12', 'أمام شقة ٦']);
   } finally { await t.close(); }
+});
+
+// Karim 12-02: «الشقة: ٠» (Arabic zero) means no flat, like «0»: it must not win over a flat the customer wrote.
+test('address: an Arabic zero in the flat or floor field is no value', () => {
+  const r = formatDeliveryAddress('فيلا ٢١١، عمارة ٢١١، البنفسج ٣، الرحاب — شقة 5 — الدور: الثالث — الشقة: ٠', { apexArea: 'الرحاب' });
+  assert.equal(r.flat, '5'); assert.equal(r.floor, 'الثالث'); assert.equal(r.issue, null);
+  assert.equal(formatDeliveryAddress('فيلا ٢١١، البنفسج ٣، الرحاب — الدور: الثالث — الشقة: ٠', { apexArea: 'الرحاب' }).flat, '');
 });

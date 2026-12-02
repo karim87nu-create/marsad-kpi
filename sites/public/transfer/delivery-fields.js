@@ -154,7 +154,7 @@ export function deliveryAddress(value, zone = '') {
     if (embedded.landmark) pieces.push(embedded.landmark);
   }
   const fieldValue = values => {
-    const ranked = values.filter(x => x.value !== '0').sort((a, b) => b.rank - a.rank);
+    const ranked = values.filter(x => !/^[0٠۰]+$/.test(x.value)).sort((a, b) => b.rank - a.rank);
     const best = ranked[0];
     return { value: best?.value || '', conflict: !!best && ranked.some(x => x.rank === best.rank && key(x.value) !== key(best.value)) };
   };
