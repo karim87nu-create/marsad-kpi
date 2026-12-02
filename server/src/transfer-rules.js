@@ -49,7 +49,9 @@ const COMPOUNDS = [
   ['جاردينيا سيتي', /^(?:جاردينيا|جردينيا|جاردنيا|جاريدينا|gardenia)(?:\s+(?:سيتي|city))?$/],
   ['تاج سلطان', /^(?:تاج|taj|tag)\s*(?:سلطان|sultan)$/],
 ];
-const compoundWords = text => norm(text).replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
+// 12-03: «حي جاردينيا المجاورة ٢» is a neighbourhood of El Shorouk, not the compound «جاردينيا سيتي» (order #7730 was sent to Tagamoa by it).
+const NEIGHBOURHOOD = /(?:^| )(?:ال)?حي (?:جاردينيا|جردينيا|جاردنيا|جاريدينا|gardenia)(?! (?:سيتي|city)(?: |$))/g;
+const compoundWords = text => norm(text).replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim().replace(NEIGHBOURHOOD, ' ').replace(/\s+/g, ' ').trim();
 const compoundPatterns = COMPOUNDS.map(([name, exact]) => ({ name, exact, anywhere: new RegExp('(?:^| )' + exact.source.slice(1, -1) + '(?: |$)') }));
 
 export function compoundArea(address, area, source, branch, locations = []) {

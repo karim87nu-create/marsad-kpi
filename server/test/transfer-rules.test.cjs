@@ -116,6 +116,10 @@ test('Gardenia City and Taj Sultan use the receiving branch area and preserve th
   assert.deepEqual(compoundArea('عمارة 5', 'تاج سلطان', 'site', 1, locations), { no: 332, addAddress: 'تاج سلطان' });
   assert.deepEqual(compoundArea('Building 5, Gardenia City', '', 'site', 2, locations), { no: 410, addAddress: 'جاردينيا سيتي' });
   assert.deepEqual(compoundArea('عمارة 5', 'Tag-Sultan', 'talabat', 2, locations), { no: 412, addAddress: 'تاج سلطان' });
+  // 12-03 (#7730): a Shorouk neighbourhood called «حي جاردينيا» is not the compound.
+  assert.equal(compoundArea('حى جاردينيا المجاوره ٢, 46, القاهره, الشروق - المنطقة الرابعة', '', 'talabat', 3, locations), null);
+  assert.equal(compoundArea('حي جاردينيا المجاورة 2', 'الشروق', 'talabat', 1, locations), null);
+  assert.deepEqual(compoundArea('حي جاردينيا سيتي، عمارة 5', '', 'talabat', 1, locations), { no: 355, addAddress: 'جاردينيا سيتي' });
   assert.deepEqual(compoundArea('عمارة 5', 'تاج سلطان', 'site', 3, locations), { no: null, addAddress: 'تاج سلطان' });
   assert.equal(compoundArea('كمبوند تاج سيتي', '', 'site', 1, locations), null);
   const now = Date.parse('2026-11-21T20:00:00+02:00');
