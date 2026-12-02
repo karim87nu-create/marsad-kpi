@@ -10,13 +10,16 @@ function setup(app) {
   // The same facts are read again and again while orders are matched: kept for a minute per copy of the server,
   // and dropped the moment anything new is learned here.
   const cache = new Map();
-  const forget = () => cache.clear();
+  // 12-03: a plain kind's pairs are counted by the database (one row per pair) instead of reading every fact (14,000 rows) just to count them.
+  const pairCache = new Map();
+  const forget = () => { cache.clear(); pairCache.clear(); };
   // Karim 11-19 «أخطاء السيرفر»: «D1 DB is overloaded» — every new fact used to empty this cache, so the next order read
   // all 17,000 learned rows again (297 reads, 5 million rows in half an hour). New facts now go into the copy in place.
   const TTL = 10 * 60000;   // 11-21: a cold copy reads ~95,000 rows; new facts still go into the copy in place
   const matching = kind => kind?.startsWith('match-v2:');
   const sourceOf = kind => matching(kind) ? kind.split(':').at(-1) : null;
   const touch = (kind, rows, ref) => {
+    pairCache.delete(kind);
     for (const [k, c] of cache) {
       if (k !== '*' && k !== kind && (!sourceOf(kind) || k !== 'source:' + sourceOf(kind))) continue;
       if (ref != null) c.rows = c.rows.filter(r => !(r.ref === ref && r.kind === kind && rows.some(n => n.a === r.a && n.b === r.b)));
@@ -107,6 +110,16 @@ function setup(app) {
     // kind -> Map(a -> Map(b -> evidence count))
     async pairs(kind) {
       const out = new Map();
+      if (kind && !matching(kind) && kind !== 'unknown') {
+        let c = pairCache.get(kind); const now = app.now();
+        if (!c || now - c.at >= TTL) {
+          const rows = await db.prepare('SELECT a, b, COUNT(*) AS n FROM learned WHERE kind = ? GROUP BY a, b').all(kind);
+          c = { at: now, rows }; pairCache.set(kind, c);
+          while (pairCache.size > 20) pairCache.delete(pairCache.keys().next().value);
+        }
+        for (const r of c.rows) { if (!out.has(r.a)) out.set(r.a, new Map()); out.get(r.a).set(r.b, r.n); }
+        return out;
+      }
       for (const r of await currentRows(kind)) {
         if (!out.has(r.a)) out.set(r.a, new Map());
         out.get(r.a).set(r.b, (out.get(r.a).get(r.b) || 0) + 1);
