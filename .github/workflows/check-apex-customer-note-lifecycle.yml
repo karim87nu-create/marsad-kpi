@@ -80,7 +80,7 @@ jobs:
           foreach($required in @(
             "function Sync-CustomerNotes",
             "Open-Db 'shadow'",
-            "WHERE Phone = @phone OR Mobile = @phone",
+            'WHERE Phone IN ($list) OR Mobile IN ($list)',
             "@CardDiscount money",
             "@ConsumeCardNote = 1",
             "CONVERT(nvarchar(1000), Note) COLLATE Latin1_General_BIN2",

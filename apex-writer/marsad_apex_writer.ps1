@@ -981,35 +981,45 @@ SELECT @st AS st;
 
 # Read customer-card notes only; never modify customer records during lookup.
 # Scoped by the server to existing Talabat/website orders and confirmed phone numbers.
-# Customers has no index on Phone/Mobile (checked 07-11: only PK_Customers on CustNo), so each lookup reads the whole
-# table: at most one batch (3 customers) every 30 seconds, to keep Apex light while the branches work.
+# Customers has no index on Phone/Mobile (checked 07-11: only PK_Customers on CustNo), so a lookup reads the whole
+# table. Karim 12-02 (Talabat #7755 waited 5 minutes for its card): one lookup per customer, 3 per 30 seconds and none at
+# all while orders were being written, left new orders waiting at the busy hours. Now ONE read of the table answers every
+# pending customer (up to 25, phones in a list), every 20 seconds, also between orders being written: the same load on Apex
+# as one old lookup, 25 cards instead of 3.
 $script:notesNext = Get-Date
 function Sync-CustomerNotes {
   if ((Get-Date) -lt $script:notesNext) { return }
-  $script:notesNext = (Get-Date).AddSeconds(30)
+  $script:notesNext = (Get-Date).AddSeconds(20)
   $batch = Api '/api/apex-writer/customer-notes/pending' @{}
   if (-not $batch.pending -or @($batch.pending).Count -eq 0) { return }
-  $c = $null; $results = @()
+  $pend = @($batch.pending | Select-Object -First 25)
+  $c = $null; $results = @(); $rows = $null
   try {
     $c = Open-Db 'shadow'
-    foreach($p in @($batch.pending | Select-Object -First 3)){
-      $result = @{ source = [string]$p.source; ref = [string]$p.ref; day = [string]$p.day; phone = [string]$p.phone; status = 'error' }
-      try {
-        $q = $c.CreateCommand(); $q.CommandTimeout = 5
-        $q.CommandText = 'SELECT TOP 1 CustNo, Note FROM dbo.Customers WITH (NOLOCK) WHERE Phone = @phone OR Mobile = @phone ORDER BY CASE WHEN Phone = @phone THEN 0 ELSE 1 END, CustNo DESC'
-        [void]$q.Parameters.AddWithValue('@phone', [string]$p.phone)
-        $rd = $q.ExecuteReader()
-        try {
-          if ($rd.Read()) {
-            $result.status = 'found'
-            $result.custNo = [string]$rd['CustNo']
-            $result.note = $(if ($rd['Note'] -is [DBNull]) { '' } else { [string]$rd['Note'] })
-          } else { $result.status = 'none' }
-        } finally { $rd.Close() }
-      } catch { L ("customer note lookup failed source=$($p.source) ref=$($p.ref) - " + $_.Exception.Message) }
-      $results += $result
-    }
+    $phones = @($pend | ForEach-Object { [string]$_.phone } | Where-Object { $_ } | Select-Object -Unique)
+    $q = $c.CreateCommand(); $q.CommandTimeout = 15
+    $names = @(); $i = 0
+    foreach ($ph in $phones) { $n = '@p' + $i; $names += $n; [void]$q.Parameters.AddWithValue($n, $ph); $i++ }
+    $list = $names -join ','
+    $q.CommandText = "SELECT CustNo, RTRIM(Phone) AS Phone, RTRIM(Mobile) AS Mobile, Note FROM dbo.Customers WITH (NOLOCK) WHERE Phone IN ($list) OR Mobile IN ($list)"
+    $found = @()
+    try {
+      $rd = $q.ExecuteReader()
+      try { while ($rd.Read()) { $found += [pscustomobject]@{ CustNo = [string]$rd['CustNo']; CustNoNum = [decimal]$rd['CustNo']; Phone = $(if ($rd['Phone'] -is [DBNull]) { '' } else { [string]$rd['Phone'] }); Mobile = $(if ($rd['Mobile'] -is [DBNull]) { '' } else { [string]$rd['Mobile'] }); Note = $(if ($rd['Note'] -is [DBNull]) { '' } else { [string]$rd['Note'] }) } } } finally { $rd.Close() }
+      $rows = $found
+    } catch { L ("customer notes lookup failed (" + $pend.Count + " customers) - " + $_.Exception.Message) }
   } finally { if($c) { $c.Close() } }
+  foreach ($p in $pend) {
+    $result = @{ source = [string]$p.source; ref = [string]$p.ref; day = [string]$p.day; phone = [string]$p.phone; status = 'error' }
+    if ($null -ne $rows) {
+      $ph = [string]$p.phone
+      # Same choice as before: a card whose Phone is this number first, then Mobile; the newest customer number first.
+      $hit = @($rows | Where-Object { $_.Phone -eq $ph } | Sort-Object CustNoNum -Descending | Select-Object -First 1)
+      if (-not $hit.Count) { $hit = @($rows | Where-Object { $_.Mobile -eq $ph } | Sort-Object CustNoNum -Descending | Select-Object -First 1) }
+      if ($hit.Count) { $result.status = 'found'; $result.custNo = $hit[0].CustNo; $result.note = $hit[0].Note } else { $result.status = 'none' }
+    }
+    $results += $result
+  }
   if ($results.Count) {
     $ack = Api '/api/apex-writer/customer-notes/result' @{ results = $results }
     L "customer notes checked=$($results.Count) saved=$($ack.updated)"
@@ -1122,6 +1132,8 @@ for (;;) {
       }
       [void](Send-Result $res)
       L ("job " + $job.source + ':' + $job.ref + ' -> ' + ($res | ConvertTo-Json -Compress))
+      # Cards are read between orders too (at most every 20 s, one read of the table), so a new order is not left waiting for its card.
+      try { Sync-CustomerNotes } catch { L "customer notes: $($_.Exception.Message)" }
       continue
     }
     # Never delay actual Apex order writes for extra customer-card note lookups.
