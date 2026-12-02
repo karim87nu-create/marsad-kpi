@@ -95,3 +95,19 @@ test('card note: useful lines for the order comment, staff marks left out', asyn
   assert.deepEqual(u('خصم 15% ع الاوردر القادم. العميل بيحب الشطة'), ['العميل بيحب الشطة']);
   assert.deepEqual(u('بيحب الملوخية من غير ثوم | تم التعديل'), ['بيحب الملوخية من غير ثوم']);
 });
+
+// Karim 12-02 (#7435 the discount was not applied, #7458 the new note after a split): money wording the parser does not know,
+// a second amount in the discount's own line, and staff's words after the discount must never be passed or erased silently.
+test('card notes: unknown money words wait for a person; staff words after the discount stay on the card', async () => {
+  const { parseApexCustomerNote: p } = await import('../src/apex-customer-notes.js');
+  for (const n of ['تخفيض 15% ع الاوردر القادم', 'ديسكاونت 15% الاوردر الجاي', 'كاش باك 50 جنيه ع الاوردر القادم', 'رصيد 100 جنيه',
+    'عليه 15% ع الاوردر القادم', 'خصم 15% و 10 جنيه', 'خصم 15% بحد اقصى 100 جنيه'])
+    assert.equal(p(n).unrecognized, true, n);
+  for (const n of ['خصم 15% ع الاوردر القادم والكومنت يتمسح.', 'خصم 45% كل اوردر 15%', 'خصم 20% لمده 3 اوردرات', 'خصم 30% يتقسم ع اوردرين', 'خصم 50 جنيه ع الاوردر القادم'])
+    assert.equal(p(n).unrecognized, false, n);
+  assert.equal(p('خصم 20% ع الاوردر القادم - العميل بيحب الشطة').next.note, 'العميل بيحب الشطة');
+  assert.equal(p('خصم 20% ع الاوردر القادم، العميل بيحب الشطة').next.note, 'العميل بيحب الشطة');
+  assert.equal(p('خصم 45% كل اوردر 15% - ممنوع الكبدة').next.note, 'خصم 30% كل اوردر 15%. - ممنوع الكبدة');
+  assert.equal(p('خصم 20% يتقسم ع اوردرين - العميل vip').next.note, 'خصم 10% ع الاوردر القادم والكومنت يتمسح. - العميل vip');
+  assert.equal(p('خصم 20% لمده 3 اوردرات، بيحب الشطة').next.note, 'خصم 20% لمده 2 اوردرات. بيحب الشطة');
+});

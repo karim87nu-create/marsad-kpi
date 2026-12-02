@@ -34,7 +34,19 @@ export function parseApexCustomerNote(raw) {
   // sentence is not part of the discount and stays on the card). A piece that only says «ع الاوردر القادم» or
   // «والكومنت يتمسح» belongs to the sentence before it.
   const rawSections = [], pieces = [];
-  for (const line of text.split(/[\n؛;|]+/))
+  // Karim 12-02 (#7435: «خصم 20% ع الاوردر القادم - العميل بيحب الشطة» left the card as «-»): what staff wrote after the
+  // discount, behind a spaced dash or a comma, is its own piece, so it stays on the card when the discount is taken out.
+  // Never cut where the rest is a gift or a continuation («و…»).
+  const apart = line => {
+    const parts = line.split(/\s+[-–—]\s+|\s*[،,]\s*/).map(x => x.trim()).filter(Boolean), out = [];
+    for (const part of parts) {
+      const prev = out[out.length - 1];
+      if (prev && !(/(?:خصم|discount)[^،,]*\d/i.test(sayNumbers(prev)) && !GIFT_WORDS.test(' ' + part) && !/^و/.test(part))) out[out.length - 1] = prev + ' - ' + part;
+      else out.push(part);
+    }
+    return out.map((x, i) => i && /^(?:ال)?(?:كومنت|تعليق)/.test(x) ? x : x);
+  };
+  for (const line of text.split(/[\n؛;|]+/).flatMap(apart))
     for (const piece of line.split(/(?<!\d)\.+(?=\s*[^\s\d.])/).map(x => x.replace(/^[\s.]+/, '').trim()).filter(Boolean)) {
       if (rawSections.length && !normArabic(sayNumbers(piece)).replace(FILLER, ' ').replace(/\s+/g, '').length) { rawSections[rawSections.length - 1] += '. ' + piece; pieces[pieces.length - 1].push(piece); }
       else { rawSections.push(piece); pieces.push([piece]); }
@@ -90,7 +102,16 @@ export function parseApexCustomerNote(raw) {
       : 'خصم ' + Math.round((total - each) * 100) / 100 + unit + ' يتقسمو ع ' + (left === 2 ? 'اوردرين' : left + ' اوردرات') + ' والكومنت يتمسح.';
     next = { sentence, section: d.text };
   }
-  const financeUnrecognized = /(?:خصم|discount|هدية|هديه|مجاني|مجانا|يستحق|صنف|اصناف|أصناف|كوبون|(?:له|ليها|ليه)\s+\d+|(?:إضافة|اضافه)\s+(?:طبق|صنف|وجبة|وجبه))/i.test(other.join(' '));
+  // Karim 12-02 (#7435: the discount was not applied): money words other than «خصم» (تخفيض, ديسكاونت, كاش باك, رصيد), any
+  // amount with its unit left in the other lines, and a second amount inside the discount's own line («و 10 جنيه»,
+  // «بحد أقصى 100 جنيه») are never passed silently: the order waits for a person.
+  const MONEY_UNIT = /\d+(?:\.\d+)?\s*(?:%|٪|جنيه|جنية|ج\b|egp|pounds?)|(?:%|٪)\s*\d/i;
+  const extraMoney = !eachM && rawSections.some((sec, i) => {
+    if (!kinds[i]) return false;
+    const t2 = sayNumbers(sec), m = /(?:خصم|discount)\s*(?:بنسبة|نسبة|قدرها|بقيمة|بمبلغ|قيمة|مبلغ|of|:)?\s*\d{1,6}(?:\.\d+)?\s*(?:%|٪|في\s*المية|بالمية|percent|جنيه|ج|جم|egp|pounds)?/i.exec(t2);
+    return !!m && MONEY_UNIT.test(t2.slice(m.index + m[0].length));
+  });
+  const financeUnrecognized = extraMoney || /(?:خصم|discount|تخفيض|ديسك[او]*نت|كاش\s*باك|cash\s*back|رصيد|استرداد|هدية|هديه|مجاني|مجانا|يستحق|صنف|اصناف|أصناف|كوبون|(?:له|ليها|ليه)\s+\d+|(?:إضافة|اضافه)\s+(?:طبق|صنف|وجبة|وجبه))/i.test(other.join(' ')) || other.some(x => MONEY_UNIT.test(sayNumbers(x)));
   // A one-order discount/gift written next to something else about the customer: after the order only the
   // discount/gift sentence goes; the rest stays on the card as it was written.
   if (!next && !split && !permanent && !financeUnrecognized && other.length && directives.length && (oneTime || directives.some(d => d.kind === 'item')))
@@ -107,7 +128,7 @@ export function parseApexCustomerNote(raw) {
         if (at >= 0) out = out.slice(0, at) + (x === used && k === 0 ? '\u0000' : '') + out.slice(at + piece.length);
       });
     });
-    out = out.replace(/(\s*[.|؛;\n]\s*)(?:[.|؛;\n]\s*)+/g, '$1').replace(/^[\s.|؛;]+|[\s|؛;]+$/g, '').replace(/\u0000\.*/, next.sentence).trim();
+    out = out.replace(/(\s*[.|؛;\n]\s*)(?:[.|؛;\n]\s*)+/g, '$1').replace(/^[\s.|؛;،,\-–—]+|[\s|؛;،,\-–—]+$/g, '').replace(/\u0000\.*/, next.sentence).replace(/\.\s*[،,]\s*/g, '. ').replace(/^\s*[،,\-–—]\s*/, '').trim();
     next.note = out;
   }
   return { text, directives, other, oneTime: next ? !permanent : (oneTime || directives.some(d => d.kind === 'item')) && !permanent && !split && other.length === 0, permanent, requiresReview: directives.length > 0 || oneTime || financeUnrecognized, unrecognized: financeUnrecognized || (split && !next) || (oneTime && permanent), next };
