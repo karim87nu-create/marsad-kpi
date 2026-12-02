@@ -345,8 +345,16 @@ export function deliveryComment(order) {
 // money and change stay in the comment (Karim 11-15 «موضوع الفكه ده وباقي الفلوس سيبك منو»);
 // the rest — the food — stays the order's comment.
 const DELIVERY_NOTE = /(?:اتصل|اتصال|كلم|كلمني|رن|رنه|رنة|مكالم|موبايل|تليفون|الرقم|رقم\s*تاني|واتس|الباب|الجرس|جرس|انتركوم|الانتركوم|البواب|بواب|الامن|الأمن|سكيوريتي|security|البوابه|البوابة|بوابه|بوابة|gate|door|call|intercom|ring|العماره|العمارة|عماره|برج|الدور|الشقه|الشقة|اسانسير|الاسانسير|مصعد|سلم|ينزل|انزل|هنزل|نازل|استلم|استلام|يستلم|الريسبشن|reception|امام|أمام|قدام|جنب|بجوار|بجانب|ورا|خلف|بعد|قبل|ناصيه|ناصية|يمين|شمال|لوكيشن|location|العنوان|عنوان|الطيار|طيار|المندوب|مندوب|الدليفري|دليفري|delivery|يوصل|توصيل|الوصول|توصل|وصول)/iu;
+// Karim 12-02 (#7596, #32865, #4090, #7632): the customer's sentences are split one by one (a «.» or a spaced «/» ends a sentence,
+// not only «|»), so «الاستلام عند المدخل. الأرز أبيض سادة.» sends the first to the special mark and the second to the kitchen; and what
+// the customer says about an earlier order («الكفتة امبارح كانت وحشة», «الجودة عندكم متقلبة») is not printed for the kitchen (it stays on
+// the order itself): a sentence that is only that is left out, a reason clause («عشان الجودة متقلبة») is cut up to the next «و».
+const COMPLAINT = /(?:امبارح|المر[ةه]\s+(?:اللي|الي)\s+فات[ةه]|المر[ةه]\s+الفايت[ةه]|آخر\s+مر[ةه]|اخر\s+مر[ةه]|كانت\s+وحش[ةه]|كان\s+وحش|وحش[ةه]\s+جدا|الجودة\s+عندكم|متقلب[ةه]|مكنش\s+احسن)/u;
+const WANTS = /(?:بدون|من\s+غير|بدل|زيادة|زياده|إضافة|اضافة|شيل|احذف|استبدل|متحطش|ما\s+تحطش|عايز|عاوز|محتاج|حساسية|ياريت|يكون|ويكون|ظبط|اتوصي|no\b|without\b|extra\b)/iu;
 export function splitDeliveryComment(text) {
-  const parts = String(text || '').split(/\s*[|\n]\s*/).map(x => x.trim()).filter(Boolean);
+  const parts = String(text || '').split(/\s*[|\n]\s*/).flatMap(x => x.split(/(?<=[.!؟])\s+|\s+\/\s*|\s*\/\s+/u)).map(x => x.trim().replace(/[.]+$/u, '')).filter(Boolean)
+    .map(x => x.replace(/\s+(?:عشان|علشان|لان|لأن|بسبب)\s+(?:(?!\s+و(?:\s|[يعلبم]))[^|])*?(?:امبارح|المر[ةه]|الجودة|متقلب|وحش|مكنش)(?:(?!\s+و(?:\s|[يعلبم]))[^|])*/u, m => COMPLAINT.test(m) ? '' : m).trim())
+    .filter(x => x && !(COMPLAINT.test(x) && !WANTS.test(x) && !DELIVERY_NOTE.test(x)));
   const delivery = [], order = [];
   for (const x of parts) {
     const food = /(?:الاكل|الأكل|سخن|مستوي|حساسي|فول سوداني|مكسرات|بصل|ثوم|طحين|عيش|صوص|ملح|حار|شطه|شطة|سلط)/u.test(x);

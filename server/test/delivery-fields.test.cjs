@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { deliveryPhone, deliveryLabel, deliveryAddress, deliveryComment, formatDeliveryAddress } = require('../src/delivery-fields.js');
+const { deliveryPhone, deliveryLabel, deliveryAddress, deliveryComment, formatDeliveryAddress, splitDeliveryComment } = require('../src/delivery-fields.js');
 const { customerOf, phoneKey } = require('../src/order-match.js');
 const { start } = require('./helpers.cjs');
 const { cairoToUtc } = require('../src/time.js');
@@ -196,4 +196,17 @@ test('address: a floor or flat clash says which numbers clashed', () => {
   const r = formatDeliveryAddress('عمارة 3، الدور: 2، الشقة: 19، مدينة نصر — الدور: 4 — الشقة: 20', { apexArea: 'مدينة نصر' });
   assert.match(r.issue, /الدور: 2 \/ 4 — الشقة: 19 \/ 20/);
   assert.equal(formatDeliveryAddress('الدور: 1 - الدور: 2', { apexArea: 'مدينة نصر' }).issue.includes('الدور: 1 / 2'), true);
+});
+
+// Karim 12-02 (comments of #7596, #32865, #7632, #7639): sentences are split one by one; a complaint about an earlier order is not for the kitchen.
+test('comment: sentences split on «.» and spaced «/»; complaints about an earlier order are left out', () => {
+  const a = splitDeliveryComment('الاستلام عند مدخل مول ايست لين. الأرز أبيض سادة. الدفع أونلاين. | صدور: طحينة، سلطة بلدي');
+  assert.equal(a.delivery, 'الاستلام عند مدخل مول ايست لين');
+  assert.equal(a.order, 'الأرز أبيض سادة | الدفع أونلاين | صدور: طحينة، سلطة بلدي');
+  const b = splitDeliveryComment('عايز بطاطس مش خضار/ لو ممكن حد يكلمني ياكد معايا بس');
+  assert.equal(b.order, 'عايز بطاطس مش خضار'); assert.equal(b.delivery, 'لو ممكن حد يكلمني ياكد معايا بس');
+  assert.equal(splitDeliveryComment('الكفتة امبارح كانت وحشة').order, '');
+  assert.equal(splitDeliveryComment('عاوزه الاكل يوصل سخن عشان الجودة عندكم متقلبة | فرخة: سلطة بابا غنوج').order, 'عاوزه الاكل يوصل سخن | فرخة: سلطة بابا غنوج');
+  assert.equal(splitDeliveryComment('بدون جلد ويكون مستوي لان المره اللي فاتت مكنش احسن حاجه ويجي سخن').order, 'بدون جلد ويكون مستوي ويجي سخن');
+  assert.equal(splitDeliveryComment('كباب: طحينة/بابا/مخلل | صدور: ثومية').order, 'كباب: طحينة/بابا/مخلل | صدور: ثومية');
 });
