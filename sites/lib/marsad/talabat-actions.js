@@ -24,8 +24,11 @@ const clean = c => {
   return { branches };
 };
 
+const ONWAY_TTL_MS = 15000;
+
 function setup(app) {
   const { db, fail } = app;
+  const onWayCache = new Map();
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
   const put = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
   const config = async () => clean(parseJson(await setting('talabat_actions'), {}));
@@ -62,8 +65,19 @@ function setup(app) {
     const c = await config(), day = businessDay(ctx.now);
     const accept = Object.fromEntries(Object.entries(c.branches).filter(([, v]) => v.accept && v.minutes).map(([s, v]) => [s, v.minutes]));
     const wantOut = Object.entries(c.branches).filter(([, v]) => v.onTheWay).map(([s]) => s);
-    const onTheWay = [];
-    if (wantOut.length && app.talabat) {
+    let onTheWay = [];
+    // The match of the whole day is heavy and every Talabat screen asks every few seconds (12-03: 4 s average, 8 s at worst).
+    // The answer is kept 15 s, in the database too, so every server instance shares it. A change of the branches or the day starts it again.
+    const cacheKey = day + '|' + wantOut.join(',');
+    const cached = wantOut.length && app.talabat ? await (async () => {
+      const mem = onWayCache.get(cacheKey);
+      if (mem && ctx.now - mem.at < ONWAY_TTL_MS) return mem;
+      const row = parseJson(await setting('talabat_onway_cache'), null);
+      if (row?.key === cacheKey && ctx.now - row.at >= 0 && ctx.now - row.at < ONWAY_TTL_MS && Array.isArray(row.rows)) { onWayCache.set(cacheKey, row); return row; }
+      return null;
+    })().catch(() => null) : null;
+    if (cached) onTheWay = cached.rows.slice();
+    else if (wantOut.length && app.talabat) {
       const tm = await app.talabat.matchDay(day);
       const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});
       const outOf = new Map([...(snap.lateOut || []), ...(snap.online || [])].filter(a => a.out).map(a => [String(a.no), a.out]));
@@ -77,6 +91,9 @@ function setup(app) {
         if (out) onTheWay.push({ id: String(o.id), code: o.code || null, out });
       }
       onTheWay.sort((x, y) => String(y.out).localeCompare(String(x.out)));
+      const entry = { key: cacheKey, at: ctx.now, rows: onTheWay.slice(0, 20) };
+      onWayCache.set(cacheKey, entry); while (onWayCache.size > 4) onWayCache.delete(onWayCache.keys().next().value);
+      await put('talabat_onway_cache', JSON.stringify(entry)).catch(() => {});
     }
     return { accept, onTheWay: onTheWay.slice(0, 20), serverNow: iso(ctx.now) };
   });
