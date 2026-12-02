@@ -352,7 +352,31 @@
     const txtOf = e => (e.innerText || e.value || e.getAttribute('aria-valuenow') || '').trim().replace(/\s+/g, ' ');
     const minutesOf = v => { const m = /^(\d{1,3})\s*(?:د|دق|دقيقة|دقيقه|دقائق|دقايق|min|mins|minutes)?\.?$/i.exec(String(v || '')); return m ? Number(m[1]) : null; };
     const sameStore = (a, b) => { const n = x => String(x || '').replace(/[،,\-–_.]/g, ' ').replace(/\s+/g, ' ').trim(); return !!a && !!b && (n(a) === n(b) || n(a).includes(n(b)) || n(b).includes(n(a))); };
+    // Talabat's newer order panel (Karim 12-02, screenshot): a row of minute chips (60 65 70 75 80, arrows for more) inside
+    // data-testid="time-picker" and a green button «Deliver in N mins» (base-accept-order-button) that accepts on N.
+    const deliverIn = root => { for (const b of root.querySelectorAll('button,[role="button"],[data-testid*="accept-order-button"]')) { const m = /deliver in (\d{1,3})\s*mins?/i.exec(txtOf(b)); if (m) return Number(m[1]); } return null; };
+    async function pickChip(dlg, picker, minutes) {
+      if (deliverIn(dlg) === minutes) return { ok: true };
+      const leaf = () => [...picker.querySelectorAll('*')].find(e => !e.children.length && minutesOf(txtOf(e)) === minutes);
+      const seen = () => [...picker.querySelectorAll('*')].filter(e => !e.children.length && minutesOf(txtOf(e)) != null).map(e => minutesOf(txtOf(e))).join(',');
+      const arrows = () => [...picker.parentElement.querySelectorAll('button,[role="button"]')].filter(b => !/\d/.test(txtOf(b)) && !/accept-order|deliver/i.test((b.dataset?.testid || '') + txtOf(b)));
+      for (let round = -1; round < 6; round++) {
+        let hit = leaf();
+        if (!hit && round >= 0) {
+          const list = arrows(); let moved = false;
+          for (const a of list) { const before = seen(); a.click(); await sleep(400); hit = leaf(); if (hit || seen() !== before) { moved = true; break; } }
+          if (!hit && !moved) break;
+        }
+        if (hit) {
+          (hit.closest('button,[role="button"],[role="option"],[role="radio"],label,li') || hit).click(); await sleep(700);
+          const now = deliverIn(dlg);
+          return now == null || now === minutes ? { ok: true } : { ok: false, note: 'اخترت ' + minutes + ' بس الزرار لسه مكتوب عليه ' + now + ' دقيقة — مادستش قبول' };
+        }
+      }
+      return { ok: false, note: 'وقت ' + minutes + ' دقيقة مش ظاهر في اختيارات طلبات (' + seen() + ')' };
+    }
     async function pickMinutes(dlg, minutes) {
+      const picker = dlg.querySelector('[data-testid="time-picker"]'); if (picker) return pickChip(dlg, picker, minutes);
       for (const sel of dlg.querySelectorAll('select')) {
         const opt = [...sel.options].find(o => minutesOf((o.textContent || '').trim()) === minutes || Number(o.value) === minutes);
         if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(400); return { ok: true }; }
@@ -382,6 +406,7 @@
     // Karim 11-15 «كارت قبول الاوردر قبل الشباك»: the time and «قبول» are on the order's card; the window that follows
     // («رفض» / «تأكيد», sample 15-11) only confirms. It is confirmed only right after our own «قبول» on that order's card.
     const ACCEPT_WORD = /^(?:قبول|اقبل|قبول الطلب|accept|accept order)$/i;
+    const isAccept = b => ACCEPT_WORD.test(txtOf(b)) || /accept/i.test(b.dataset?.testid || '') || /^deliver in \d{1,3}\s*mins?\b/i.test(txtOf(b));
     const cardOf = (btn, live) => {
       let el = btn;
       for (let i = 0; i < 12 && el; i++, el = el.parentElement) {
@@ -393,7 +418,7 @@
       return null;
     };
     async function acceptFromCard(live, accept) {
-      for (const btn of [...document.querySelectorAll('button,[role="button"]')].filter(b => !b.closest('[role="dialog"]') && (ACCEPT_WORD.test(txtOf(b)) || /accept/i.test(b.dataset?.testid || '')))) {
+      for (const btn of [...document.querySelectorAll('button,[role="button"]')].filter(b => !b.closest('[role="dialog"]') && isAccept(b))) {
         const hit = cardOf(btn, live); if (!hit) continue;
         sendUi('newCard', hit.card);
         const id = String(hit.o.externalId), store = Object.keys(accept || {}).find(s => sameStore(s, hit.o.vendorName));
@@ -424,7 +449,7 @@
       const minutes = Number(accept[store]);
       const t = await pickMinutes(dlg, minutes);
       if (!t.ok) { uiSent.new = 0; sendUi('new', dlg); return { id, ok: false, note: t.note }; }
-      const btn = [...dlg.querySelectorAll('button,[role="button"]')].find(b => /^(?:قبول|اقبل|قبول الطلب|accept|accept order)$/i.test(txtOf(b)) && !b.disabled);
+      const btn = [...dlg.querySelectorAll('button,[role="button"]')].find(b => isAccept(b) && !b.disabled);
       if (!btn) { uiSent.new = 0; sendUi('new', dlg); return { id, ok: false, note: 'زرار «قبول» مش موجود في الشباك' }; }
       btn.click(); await sleep(2500);
       const still = [...document.querySelectorAll('[role="dialog"]')].some(d => (d.innerText || '').includes(id) && d.contains(btn));
