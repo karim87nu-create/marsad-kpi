@@ -156,7 +156,8 @@ export function deliveryAddress(value, zone = '') {
   const fieldValue = values => {
     const ranked = values.filter(x => !/^[0٠۰]+$/.test(x.value)).sort((a, b) => b.rank - a.rank);
     const best = ranked[0];
-    return { value: best?.value || '', conflict: !!best && ranked.some(x => x.rank === best.rank && key(x.value) !== key(best.value)) };
+    return { value: best?.value || '', conflict: !!best && ranked.some(x => x.rank === best.rank && key(x.value) !== key(best.value)),
+      all: best ? [...new Set(ranked.filter(x => x.rank === best.rank).map(x => x.value))] : [] };
   };
   const floorFieldValue = fieldValue(found.floor), flatFieldValue = fieldValue(found.flat);
   const floor = floorFieldValue.value, flat = flatFieldValue.value;
@@ -218,7 +219,9 @@ export function deliveryAddress(value, zone = '') {
     // A name with no number and no building word is usually the street or the place («عبد الرحمن صدقي، مبنى: 31»).
     : (BUILDING.test(p.seg) || p.building) && /[\d٠-٩]/.test(p.seg) ? 2 : !/[\d٠-٩]/.test(p.seg) && !BUILDING.test(p.seg) ? 2.5 : p.building ? 1.5 : /^[\d٠-٩]/.test(p.seg) ? 1.5 : 1;
   kept.sort((a, b) => rank(b) - rank(a) || order.get(a) - order.get(b));
-  return { floor: apexText(floor), flat: apexText(flat), street: kept.map(p => p.seg).join('، '), ...(marks.filter(Boolean).length ? { mark: apexText(marks.filter(Boolean).join('/')) } : {}), ...(floorFieldValue.conflict || flatFieldValue.conflict ? { conflict: true } : {}) };
+  return { floor: apexText(floor), flat: apexText(flat), street: kept.map(p => p.seg).join('، '), ...(marks.filter(Boolean).length ? { mark: apexText(marks.filter(Boolean).join('/')) } : {}), ...(floorFieldValue.conflict || flatFieldValue.conflict ? { conflict: true,
+    // Karim 12-02: the page says which numbers clashed, so the person (and the code) can see why it did not go by itself.
+    conflictText: [floorFieldValue.conflict && 'الدور: ' + floorFieldValue.all.join(' / '), flatFieldValue.conflict && 'الشقة: ' + flatFieldValue.all.join(' / ')].filter(Boolean).join(' — ') } : {}) };
 }
 export function splitDeliveryAddress(value, max = 100) {
   const words = String(value || '').trim().split(/\s+/).filter(Boolean);
@@ -401,7 +404,7 @@ export function formatDeliveryAddress(raw, { apexArea, sourceArea, signBase, pic
     const alternateSign = deliveryMark(base, alternate.extra, 100);
     if (alternateSign != null) { line = alternate; sign = alternateSign; }
   }
-  const issue = parts.conflict ? 'فيه أكتر من رقم للدور أو الشقة — راجع عنوان العميل'
+  const issue = parts.conflict ? 'فيه أكتر من رقم للدور أو الشقة (' + parts.conflictText + ') — راجع عنوان العميل'
     : (!split.street && !marks.length) || (!line.main && line.extra)
     ? 'العنوان فيه المنطقة بس أو تفاصيله مش كاملة — راجع عنوان العميل'
     : sign == null || parts.floor.length > 20 || parts.flat.length > 20 ? 'العنوان أو العلامة المميزة أطول من خانات Apex — راجع العنوان قبل التسجيل'

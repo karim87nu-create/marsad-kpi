@@ -190,3 +190,10 @@ test('address: an Arabic zero in the flat or floor field is no value', () => {
   assert.equal(r.flat, '5'); assert.equal(r.floor, 'الثالث'); assert.equal(r.issue, null);
   assert.equal(formatDeliveryAddress('فيلا ٢١١، البنفسج ٣، الرحاب — الدور: الثالث — الشقة: ٠', { apexArea: 'الرحاب' }).flat, '');
 });
+
+// Karim 12-02 (#32876, #4133 held for «أكتر من رقم للدور أو الشقة»): the message names the numbers that clashed.
+test('address: a floor or flat clash says which numbers clashed', () => {
+  const r = formatDeliveryAddress('عمارة 3، الدور: 2، الشقة: 19، مدينة نصر — الدور: 4 — الشقة: 20', { apexArea: 'مدينة نصر' });
+  assert.match(r.issue, /الدور: 2 \/ 4 — الشقة: 19 \/ 20/);
+  assert.equal(formatDeliveryAddress('الدور: 1 - الدور: 2', { apexArea: 'مدينة نصر' }).issue.includes('الدور: 1 / 2'), true);
+});
