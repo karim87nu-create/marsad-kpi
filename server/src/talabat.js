@@ -444,7 +444,7 @@ function setup(app) {
             '\nالفرع: ' + (a.branch || storeName(o.store) || '') + '\n«في الطريق» على طلبات الساعة ' + clock(picked) + (left ? '\nخرج فعلاً على Apex الساعة ' + clock(left) + ' (بعدها بـ ' + Math.round((left - picked) / 60000) + ' دقيقة)' : '\nلسه ماخرجش على Apex') +
             '\nرقمه على Apex: ' + (a.sn ?? a.no) });
         else if (left && early.has(key) && !early.has('resolved:' + key))
-          out.push({ key: 'resolved:' + key, kind: 'talabatEarly', target: 'online', replyTo: key, text: '🛵 طلبات | ✅ أوردر ' + ref + ' خرج فعلاً على Apex الساعة ' + clock(left) + ' — بعد «في الطريق» بـ ' + Math.round((left - picked) / 60000) + ' دقيقة' });
+          out.push({ key: 'resolved:' + key, kind: 'talabatEarly', target: 'online', replyTo: key, text: '🛵 طلبات | ✅ تحديث أوردر ' + ref + (a.branch ? ' · ' + a.branch : '') + '\nالأوردر خرج فعلاً مع طيار على Apex الساعة ' + clock(left) + '\nلكن «في الطريق» كان اتداس على طلبات بدري ' + Math.round((left - picked) / 60000) + ' دقيقة (الساعة ' + clock(picked) + ') — العميل شافه «في الطريق» وهو لسه في الفرع' });
       }
     }
     // Karim 11-11: a hashtag missing from a branch's sequence (#751, #753 seen, no #752) is an order the Talabat screens

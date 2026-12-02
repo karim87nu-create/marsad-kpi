@@ -172,7 +172,7 @@ test('talabat: «في الطريق» pressed on the branch machine before the or
     assert.equal(l[0].target, 'online'); assert.match(l[0].text, /#5501/); assert.match(l[0].text, /لسه ماخرجش على Apex/);
     await apex(at(25)); t.advance(31000); await push({ orders: [] });
     l = log();
-    assert.equal(l.length, 2); assert.equal(l[1].reply_to, l[0].key); assert.match(l[1].text, /بعد «في الطريق» بـ 15 دقيقة/);
+    assert.equal(l.length, 2); assert.equal(l[1].reply_to, l[0].key); assert.match(l[1].text, /اتداس على طلبات بدري 15 دقيقة/);
     t.advance(31000); await push({ orders: [] });
     assert.equal(log().length, 2, 'no repeats');
   } finally { await t.close(); }
