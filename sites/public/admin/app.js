@@ -675,6 +675,7 @@
     if (isAdmin()) api('/api/import-old').then(r => { $('importPanel').hidden = !r.available && !r.backfill; $('importLast').textContent = r.lastImportAt ? 'آخر نقل: ' + new Date(r.lastImportAt).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' }) : ''; }).catch(() => {});
     if (isAdmin()) renderTelegram().catch(e => say('tgNote', e.message));
     renderDesks().catch(e => say('desksNote', e.message));
+    renderCouriers().catch(e => say('couriersNote', e.message));
     renderLearned().catch(() => {});
     for (const f of ['addEmployee', 'addAdmin', 'messageForm']) $(f).hidden = f === 'messageForm' ? !canWrite() : !isAdmin();
   }
@@ -929,6 +930,26 @@
 
   // ---------- توحيد الأسماء مع Apex ----------
   const norm = x => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
+  // الطيارين (Karim 12-03): the approved name, the branch, active or not, and the names tied to each.
+  async function renderCouriers() {
+    const d = await api('/api/couriers'), admin = isAdmin(), reload = () => renderCouriers().catch(e => say('couriersNote', e.message));
+    const run = async fn => { try { await fn(); say('couriersNote', ''); await reload(); } catch (e) { say('couriersNote', e.message); } };
+    $('addCourier').hidden = !admin;
+    $('courierBranch').replaceChildren(h('option', { value: '', textContent: 'الفرع…' }), ...Object.entries(d.branches).map(([k, v]) => h('option', { value: k, textContent: v })));
+    $('addCourier').onsubmit = e => { e.preventDefault(); run(async () => { await api('/api/couriers', { method: 'POST', body: { name: $('courierName').value, branch: $('courierBranch').value || null } }); $('courierName').value = ''; }); };
+    const branchSel = c => { const sel = h('select', { ariaLabel: 'الفرع' }, h('option', { value: '', textContent: '—' }), ...Object.entries(d.branches).map(([k, v]) => h('option', { value: k, textContent: v }))); sel.value = c.branch == null ? '' : String(c.branch); sel.disabled = !admin; sel.onchange = () => run(() => api('/api/couriers', { method: 'PATCH', body: { id: c.id, branch: sel.value || null } })); return sel; };
+    const rename = c => btn('تعديل الاسم', () => { const n = prompt('الاسم المعتمد', c.name); if (n && n.trim() && n.trim() !== c.name) run(() => api('/api/couriers', { method: 'PATCH', body: { id: c.id, name: n.trim() } })); });
+    const mergeBtn = c => btn('دمج في…', () => { const others = d.couriers.filter(x => x.id !== c.id); const n = prompt('ادمج «' + c.name + '» في مين؟\n' + others.map((x, i) => (i + 1) + ' - ' + x.name).join('\n')); const into = others[Number(n) - 1]; if (into && confirm('هيتنقل «' + c.name + '» وأسماؤه لـ «' + into.name + '». متأكد؟')) run(() => api('/api/couriers/merge', { method: 'POST', body: { into: into.id, from: c.id } })); });
+    $('couriersTable').replaceChildren(d.couriers.length ? h('div', { className: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...['الاسم المعتمد', 'الفرع', 'الحالة', 'أسماؤه على Apex والموقع', 'أوردرات آخر ٧ أيام', ''].map(t => h('th', { textContent: t })))),
+      h('tbody', {}, ...d.couriers.map(c => h('tr', {}, h('td', { textContent: c.name }), h('td', {}, branchSel(c)), h('td', {}, pill(c.active ? 'نشط' : 'موقوف', c.active ? 'ok' : '')),
+        h('td', {}, h('span', { className: 'inline' }, ...c.aliases.map(a => h('span', { className: 'pill chip' }, (a.source === 'site' ? 'الموقع: ' : 'Apex: ') + a.name + ' ', admin ? btn('×', () => run(() => api('/api/couriers/alias', { method: 'PUT', body: { alias: a.name, courierId: null } })), 'ghost small') : null)))),
+        h('td', { textContent: String(c.orders || 0) }),
+        h('td', {}, admin ? h('span', { className: 'inline' }, rename(c), btn(c.active ? 'إيقاف' : 'تفعيل', () => run(() => api('/api/couriers', { method: 'PATCH', body: { id: c.id, active: !c.active } }))), mergeBtn(c)) : null)))))) : h('p', { className: 'muted', textContent: 'لسه مفيش طيارين. أضف أول طيار، أو ابدأ من الأسماء اللي تحت.' }));
+    const tie = x => { const sel = h('select', { ariaLabel: 'اربطه بطيار' }, h('option', { value: '', textContent: 'اربطه بـ…' }), ...d.couriers.map(c => h('option', { value: c.id, textContent: c.name })), h('option', { value: 'new', textContent: '＋ طيار جديد بالاسم ده' }));
+      sel.onchange = () => { if (!sel.value) return; run(() => sel.value === 'new' ? api('/api/couriers', { method: 'POST', body: { name: x.name, alias: x.name, source: x.source } }) : api('/api/couriers/alias', { method: 'PUT', body: { alias: x.name, source: x.source, courierId: Number(sel.value) } })); }; return sel; };
+    $('couriersLeft').replaceChildren(d.unlinked.length ? h('div', { className: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...['الاسم', 'المصدر', 'أوردرات', ''].map(t => h('th', { textContent: t })))),
+      h('tbody', {}, ...d.unlinked.map(x => h('tr', {}, h('td', { textContent: x.name }), h('td', { textContent: x.source === 'site' ? 'الموقع' : 'Apex' }), h('td', { textContent: String(x.orders || 0) }), h('td', {}, admin ? tie(x) : null)))))) : h('p', { className: 'muted', textContent: 'كل الأسماء متربطة' }));
+  }
   async function renderDesks() {
     const d = await api('/api/apex-names'), admin = isAdmin();
     const apexOf = id => d.apexNames.filter(a => a.employeeId === id).map(a => a.apexName);

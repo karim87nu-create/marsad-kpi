@@ -114,7 +114,7 @@ function setup(app) {
       const s = suggest(reasonText, ev);
       if (!s.owner && c.afterOut != null && c.afterOut >= LATE_OUT_MIN && c.afterOut < BOOKED_LATE_MIN) { s.owner = 'pilot'; s.why.push('اتلغى بعد ' + c.afterOut + ' دقيقة مع الطيار'); }
       else if (c.afterOut != null && c.afterOut >= BOOKED_LATE_MIN) s.why.push('اتلغى على Apex بعد ' + Math.round(c.afterOut / 60) + ' ساعة من خروجه — غالبًا إلغاء متسجل متأخر، مش على الطيار');
-      out.push({ key: 'apex:' + c.no, source: 'apex', ref: String(c.no), kind: c.kind, at: c.at, branch: c.branch, apexNo: c.no, apexSn: c.sn ?? null, user: nm(c.user), by: nm(c.by), pilot: c.pilot || null,
+      out.push({ key: 'apex:' + c.no, source: 'apex', ref: String(c.no), kind: c.kind, at: c.at, branch: c.branch, apexNo: c.no, apexSn: c.sn ?? null, user: nm(c.user), by: nm(c.by), pilot: c.pilot ? (await app.courierName?.(c.pilot)) || c.pilot : null,
         amount: c.amount ?? null, reason: reasonText || null, reasonKey: reasonKey(reasonText), ...s });
     }
     for (const x of out) {
