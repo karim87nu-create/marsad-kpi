@@ -68,6 +68,7 @@ function setup(app) {
   };
 
   const isBad = (p, now) => 'bad' in p ? !!p.bad : !!p.last && (now - p.last) / 60000 > p.after;
+  app.systemParts = async now => (await parts(now)).map(p => ({ id: p.id, name: p.name, last: p.last ?? p.since ?? null, bad: isBad(p, now), error: p.error || null, fix: p.fix, noData: !('bad' in p) && !p.last }));
 
   // تقرير الصبح (Karim 08-11): once a day at 10 AM Cairo, one message: every part, yesterday's transfers, the night copy.
   let morningDay = null;

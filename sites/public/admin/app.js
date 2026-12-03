@@ -676,6 +676,8 @@
     if (isAdmin()) renderTelegram().catch(e => say('tgNote', e.message));
     renderDesks().catch(e => say('desksNote', e.message));
     renderCouriers().catch(e => say('couriersNote', e.message));
+    $('dqPanel').hidden = !isAdmin();
+    if (isAdmin()) renderDataQuality().catch(e => say('dqNote', e.message));
     renderLearned().catch(() => {});
     for (const f of ['addEmployee', 'addAdmin', 'messageForm']) $(f).hidden = f === 'messageForm' ? !canWrite() : !isAdmin();
   }
@@ -931,6 +933,21 @@
   // ---------- توحيد الأسماء مع Apex ----------
   const norm = x => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
   // الطيارين (Karim 12-03): the approved name, the branch, active or not, and the names tied to each.
+  // ---------- جودة البيانات (Karim 12-03, المرحلة ٢) ----------
+  async function renderDataQuality() {
+    const d = await api('/api/data-quality'), box = $('dqList'), icon = { bad: '🔴', warn: '🟡', ok: '🟢' };
+    box.textContent = '';
+    say('dqSummary', d.summary.bad || d.summary.warn ? 'واقف: ' + d.summary.bad + ' — محتاج مراجعة: ' + d.summary.warn + ' — سليم: ' + d.summary.ok : 'كل حاجة سليمة');
+    for (const x of d.items) {
+      const row = document.createElement('div'); row.className = 'dq-row';
+      const t = document.createElement('strong'); t.textContent = icon[x.state] + ' ' + x.title;
+      const s = document.createElement('div'); s.className = 'muted'; s.textContent = x.detail;
+      row.append(t, s);
+      if (x.fix) { const f = document.createElement('div'); f.textContent = 'اعمل إيه: ' + x.fix; row.append(f); }
+      row.style.cssText = 'padding:8px 0;border-bottom:1px solid #8883';
+      box.append(row);
+    }
+  }
   async function renderCouriers() {
     const d = await api('/api/couriers'), admin = isAdmin(), reload = () => renderCouriers().catch(e => say('couriersNote', e.message));
     const run = async fn => { try { await fn(); say('couriersNote', ''); await reload(); } catch (e) { say('couriersNote', e.message); } };
