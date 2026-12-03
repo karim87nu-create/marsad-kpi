@@ -455,7 +455,10 @@ function setup(app) {
     // ---- the live queue reader stopped (during operating hours) ----
     if (on('source') && operatingNow && snap && now - snap.observed_at > 90000)
       addNew('source:' + snap.observed_at, 'source', null, '⚠️ قراءة الانتظار المباشر واقفة من ' + clock(snap.observed_at) + ' (' + fmt((now - snap.observed_at) / 1000) + ')\nافتح تقرير الانتظار في أرابيكس على جهاز المشرف، أو راجع صفحة «حالة النظام»');
-    return alerts;
+    // 12-03 (Karim): a management user is not followed on break, break overrun, exit or lost-signal alerts.
+    const mgr = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
+    const PERSONAL = new Set(['breakStart', 'breakOver', 'breakRequest', 'gap', 'logout']);
+    return mgr.size ? alerts.filter(a => !(PERSONAL.has(a.kind) && mgr.has(a.employeeId))) : alerts;
   }
 
   // ---------- one group per branch (keyed by the Apex branch name) ----------

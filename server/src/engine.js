@@ -290,7 +290,8 @@ function setup(app) {
     const entry = r.startMs, exit = r.endMs ?? (r.startMs != null && r.waitSeconds != null ? r.startMs + r.waitSeconds * 1000 : null);
     if (entry == null) return { call: r, employees: [], note: 'وقت المكالمة غير موجود في السجل' };
     const slack = r.precision === 'minute' ? 59000 : 0, people = await names();
-    const ids = [...new Set(d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId))];
+    const skip = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));   // 12-03: a management user is never listed as «who was available»
+    const ids = [...new Set(d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId))].filter(id => !skip.has(id));
     const employees = ids.map(id => {
       const a = stateAt(d.states, d.sessions, id, entry), b = stateAt(d.states, d.sessions, id, exit ?? entry);
       const readyDuring = d.states.find(s => s.employeeId === id && s.state === 'ready' && Date.parse(s.startedAt) < (exit ?? entry) + slack && Date.parse(s.endedAt) > entry - slack);
@@ -307,7 +308,8 @@ function setup(app) {
   // came in, and who was available at any moment of the wait. Used by the Telegram follow-ups.
   app.waitContext = async function waitContext(entry, exit, now = app.now()) {
     const d = await day(businessDay(entry), now), people = await names();
-    const ids = [...new Set(d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId))];
+    const skip = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
+    const ids = [...new Set(d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId))].filter(id => !skip.has(id));
     return ids.map(id => {
       const a = stateAt(d.states, d.sessions, id, entry);
       const readyDuring = d.states.some(s => s.employeeId === id && s.state === 'ready' && Date.parse(s.startedAt) < exit && Date.parse(s.endedAt) > entry);

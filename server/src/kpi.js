@@ -167,7 +167,7 @@ function setup(app) {
     const avg = (() => { const w = d.employees.filter(e => e.callsPerDay != null); return w.length ? w.reduce((n, e) => n + e.callsPerDay, 0) / w.length : null; })();
     for (const e of d.employees) { e.callsVsTeam = avg && e.callsPerDay != null ? Math.round(e.callsPerDay / avg * 100) : null; e.score = empScore(e); }
     const ranked = d.employees.filter(e => e.score != null).sort((a, b) => b.score - a.score || (b.calls || 0) - (a.calls || 0));
-    const mine = d.employees.find(e => e.id === me.id) || null, pmine = d.before.employees.find(e => e.id === me.id) || null;
+    const mine = d.employees.find(e => e.id === me.id) || d.managers.find(e => e.id === me.id) || null, pmine = d.before.employees.find(e => e.id === me.id) || d.before.managers.find(e => e.id === me.id) || null;
     let qa = []; try { qa = (await db.prepare('SELECT call_at, total, critical, notes, evaluator, created_at FROM qa_evals WHERE employee_id = ? AND day BETWEEN ? AND ? ORDER BY id DESC LIMIT 20').all(me.id, from, today)).map(q => ({ callAt: iso(q.call_at), total: q.total, critical: q.critical, notes: q.notes, by: q.evaluator })); } catch {}
     if (app.qaOf) qa = [...await app.qaOf(me.id, from, today).catch(() => []), ...qa].slice(0, 20);
     return { from, to: today, range, targets: TARGETS, me: mine, before: pmine, rank: mine ? ranked.findIndex(e => e.id === me.id) + 1 || null : null, of: ranked.length,
@@ -197,8 +197,13 @@ function setup(app) {
     const [bx, pbx] = await Promise.all([branchExtras(from, to, br.map(b => b.name)), branchExtras(pFrom, pTo, pbr.map(b => b.name))]);
     const withBx = (list, x) => list.map(b => ({ ...b, ...(x.get(b.name) || {}) }));
     const [sup, psup] = await Promise.all([supervisors(from, to), supervisors(pFrom, pTo)]);
-    return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}) }, employees: withQa(merge(cc.employees, pf), qa), branches: withBx(br, bx), supervisors: sup,
-      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}) } : null, employees: withQa(merge(pcc?.employees || [], ppf), pqa), branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
+    // 12-03 (Karim): a management user («إداري») takes calls like anyone but is not ranked and does not move the team's averages.
+    // Their own numbers are kept apart (managers) so nothing is lost.
+    const mids = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
+    const apart = list => ({ staff: list.filter(e => !mids.has(e.id)), managers: list.filter(e => mids.has(e.id)) });
+    const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
+    return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}) }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
+      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}) } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
   }
 }
 

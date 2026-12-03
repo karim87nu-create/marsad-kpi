@@ -945,8 +945,18 @@
       return h('span', { className: 'inline' }, ...mine.map(n => h('span', { className: 'pill ok chip' }, n + ' ', btn('×', async () => { await api('/api/apex-names', { method: 'PUT', body: { apexName: n, employeeId: null } }); renderDesks(); }, 'ghost small icon'))), sel);
     };
     table('desksTable', [{ title: 'الموظف', get: e => e.name }, { title: 'اسمه في Apex', get: e => apexOf(e.id).join('، '), show: apexSel }], state.employees.filter(e => e.active));
-    const left = d.apexSeen.filter(n => !taken.has(n));
-    $('apexLeft').replaceChildren(left.length ? h('div', { className: 'inline' }, ...left.map(n => pill(n))) : h('p', { className: 'muted', textContent: d.apexSeen.length ? 'كل الأسماء متربطة' : 'الأسماء هتظهر هنا أول ما مرصد الأوردرات يبعت من جهاز الكاشير' }));
+    // The names not tied to a person: each is marked as a branch / cashier account, a courier or unused (Karim 12-03), so only people are left.
+    const open = (d.apexList || d.apexSeen.map(name => ({ name, orders: 0, kind: null }))).filter(x => !taken.has(x.name));
+    const unmarked = open.filter(x => !x.kind);
+    const markSel = x => {
+      const sel = h('select', { ariaLabel: 'نوع الاسم' }, h('option', { value: '', textContent: x.kind ? (d.kinds?.[x.kind] || '—') : 'صنّفه…' }),
+        ...Object.entries(d.kinds || {}).filter(([k]) => k !== 'person').map(([k, v]) => h('option', { value: k, textContent: v })), ...(x.kind ? [h('option', { value: '-', textContent: 'شيل التصنيف' })] : []));
+      sel.onchange = async () => { if (!sel.value) return; try { await api('/api/apex-names', { method: 'PUT', body: { apexName: x.name, kind: sel.value === '-' ? null : sel.value } }); renderDesks(); } catch (e) { say('desksNote', e.message); } };
+      return sel;
+    };
+    $('apexLeft').replaceChildren(open.length ? h('div', {}, h('p', { className: 'muted', textContent: unmarked.length ? 'غير مربوط وغير مصنّف: ' + unmarked.length + ' اسم' : 'كل الأسماء اتصنفت' }),
+      h('div', { className: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...['الاسم في Apex', 'أوردرات آخر ٧ أيام', 'النوع'].map(t => h('th', { textContent: t })))),
+        h('tbody', {}, ...open.map(x => h('tr', {}, h('td', { textContent: x.name }), h('td', { textContent: String(x.orders || 0) }), h('td', {}, admin ? markSel(x) : (d.kinds?.[x.kind] || '—')))))))) : h('p', { className: 'muted', textContent: d.apexSeen.length ? 'كل الأسماء متربطة' : 'الأسماء هتظهر هنا أول ما مرصد الأوردرات يبعت من جهاز الكاشير' }));
   }
 
   // ---------- اللي المرصد اتعلمه ----------
