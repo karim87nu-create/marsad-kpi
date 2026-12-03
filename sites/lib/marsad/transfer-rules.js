@@ -67,6 +67,14 @@ export function compoundArea(address, area, source, branch, locations = []) {
   return { no: candidates.length === 1 ? candidates[0] : null, addAddress };
 }
 
+// Karim 12-03 (site orders whose area says only «مدينة نصر» / «مصر الجديدة» waited, 14 of 219 in a day): the rules he writes on the
+// admin page also apply to the words of the address («أبو داوود الظاهري» → مكرم عبيد). Only his own rules: nothing built in guesses a street.
+export function addressRule(address, source) {
+  const t = norm(address); if (!t) return null;
+  for (const r of extra.areas) if (r.no && (!r.source || r.source === source) && has(t, r.words)) return { no: r.no, ...(r.addAddress ? { addAddress: r.addAddress } : {}) };
+  return null;
+}
+
 export function areaRule(words, source) {
   const t = norm(words); if (!t) return null;
   for (const r of extra.areas) if ((!r.source || r.source === source) && has(t, r.words)) return { no: r.no, ...(r.addAddress ? { addAddress: r.addAddress } : {}) };

@@ -8,7 +8,7 @@
 // turns «في Apex» only when the monitor actually sees it on Apex. Automatic transfer to Apex stays off until
 // the bridge is proven (numbering under live work and the branch delivery); this page never writes to Apex.
 import { TUNE, TUNE_PAIRS } from './tune.js';
-import { areaRule, compoundArea, itemRule } from './transfer-rules.js';
+import { addressRule, areaRule, compoundArea, itemRule } from './transfer-rules.js';
 import { businessDay, dayWindow, iso, validDate, addDays } from './time.js';
 import { takeTransferBuildLease, waitForTransferBuild } from './transfer-build-lease.js';
 import { CANCELLED_SQL, isCancelled, sourceCanTransfer, handoffPending } from './transfer-cancellation.js';
@@ -531,6 +531,10 @@ function setup(app) {
       // «مصر الجديدة») is taken from the address, or left to a person.
       const rule = areaRule(words, o.source) || areaRule(addressOf(words), o.source);   // «اكيد الي قلته هو الي يمشي»: before what staff chose (strong or not)
       if (rule?.general) {
+        // A rule Karim wrote for a word of the address comes first, then an Apex area named in the address.
+        const said = o.customer?.address ? addressRule(addressOf(o.customer.address), o.source) : null;
+        const byRule = said && usable({ no: said.no, seen: 0, how: 'rule', ...(said.addAddress ? { addAddress: said.addAddress } : {}) });
+        if (byRule) { list[i] = { ...o, areaGuess: byRule }; continue; }
         const no = o.customer?.address ? areaInAddress(addressOf(o.customer.address), base.locations, o.apexBranch, groups) : null;
         if (no) list[i] = { ...o, areaGuess: { no, seen: 0, how: 'address' } };
         continue;

@@ -169,3 +169,15 @@ test('website transfer queue and manual confirmation use the same receiving bran
     assert.equal((await confirm(411)).status, 200);
   } finally { await t.close(); }
 });
+
+test('a rule Karim wrote applies to the words of the address too (12-03), and nothing built in guesses a street', async () => {
+  const { addressRule, setExtraRules } = await import('../src/transfer-rules.js');
+  try {
+    assert.equal(addressRule('ش ابو داوود الظاهري اعلي كافيه كاندي', 'site'), null, 'no rule, no guess');
+    setExtraRules({ areas: [{ words: 'ابو داوود الظاهري', source: 'site', no: 19 }, { words: 'الميرغني', no: 24 }] });
+    assert.deepEqual(addressRule('ش أبو داوود الظاهري اعلي كافيه كاندي، مدينة نصر', 'site'), { no: 19 });
+    assert.equal(addressRule('ش ابو داوود الظاهري', 'talabat'), null, 'a rule for the website only');
+    assert.deepEqual(addressRule('شارع الميرغني برج ابو غالي', 'talabat'), { no: 24 }, 'a rule for both');
+    assert.equal(addressRule('شارع الميرغنيه', 'site'), null, 'whole words only');
+  } finally { setExtraRules(null); }
+});
