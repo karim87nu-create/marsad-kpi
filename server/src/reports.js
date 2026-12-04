@@ -105,12 +105,12 @@ function setup(app) {
     const sitePlatform = x => /rest-api|app/i.test(x.via || '') ? 'APP' : 'WEB';
     const platformTotals = [
       ...talabat.map(x => ({ day: x.day, branch: talBranch(x), platform: 'Talabat', orders: x.n })),
-      ...site.filter(x => sitePlatform(x) === 'APP').map(x => ({ day: x.day, branch: branchName(x.branch), platform: 'APP', orders: x.n })),
+      ...site.map(x => ({ day: x.day, branch: branchName(x.branch), platform: sitePlatform(x), orders: x.n })),
     ];
     const list = [
       ...talabatCancels.map(x => ({ day: x.day, orderNo: x.id, code: x.code, branch: talBranch(x), platform: 'Talabat', status: x.status, at: iso(x.cancelled_at),
         amount: x.total ?? x.subtotal, reason: x.cancel_reason, ...cancellationOwner(x.cancel_owner, x.cancel_reason, x.reviewed_owner, x.status) })),
-      ...siteCancels.filter(x => sitePlatform(x) === 'APP').map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: 'APP', status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
+      ...siteCancels.map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: sitePlatform(x), status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
         ...(x.reviewed_owner ? { owner: ['branch', 'employee'].includes(x.reviewed_owner) ? 'Vendor' : x.reviewed_owner } : cancellationOwner(null, x.reason)) })),
     ];
     const reviewed = new Map(apexReviews.map(x => [x.day + '|' + x.ref, x.owner]));
@@ -118,14 +118,13 @@ function setup(app) {
       for (const b of parseJson(branches, [])) {
         const branch = branchName(b.name), whatsapp = Number(b.sources?.whatsapp) || 0;
         const hotline = Math.max(0, (Number(b.kinds?.Hotline) || 0) - whatsapp - (Number(b.sources?.page) || 0));
-        platformTotals.push({ day, branch, platform: 'Hotline', orders: hotline }, { day, branch, platform: 'Whatsapp', orders: whatsapp });
+        platformTotals.push({ day, branch, platform: 'Hotline', orders: hotline }, { day, branch, platform: 'Whatsapp', orders: whatsapp }, { day, branch, platform: 'Page', orders: Number(b.sources?.page) || 0 });
       }
       const orders = new Map(parseJson(cancels, []).map(c => [String(c.no), c]));
       for (const [no, c] of orders) {
         if (c.kind !== 'Hotline') continue;
         const name = String(c.customer?.name || '');
-        if (c.src === 'page' || /بيدج|بيج|فيس|page|facebook/i.test(name)) continue;
-        const platform = c.src === 'whatsapp' || /وات?س|whats/i.test(name) ? 'Whatsapp' : 'Hotline';
+        const platform = c.src === 'page' || /بيدج|بيج|فيس|page|facebook/i.test(name) ? 'Page' : c.src === 'whatsapp' || /وات?س|whats/i.test(name) ? 'Whatsapp' : 'Hotline';
         list.push({ day, orderNo: no, branch: branchName(c.branch), platform, at: c.at, amount: c.amount,
           area: c.area || null,
           reason: [c.reasonName, c.reason].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(' — ') || null,

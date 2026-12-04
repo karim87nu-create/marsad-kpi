@@ -367,9 +367,17 @@ function setup(app) {
     return writes.length > 0;
   }
 
+  let shapeAt = 0;
   app.route('POST', '/api/site/panel', async ctx => {
     await app.extensionAuth(ctx);
     const list = (Array.isArray(ctx.body?.orders) ? ctx.body.orders : []).slice(0, 300), now = ctx.now, board = ctx.body?.board;
+    // 12-05: what the panel's own order carries (field names only, plus short values of channel-like fields), so ratings, the
+    // app/website channel and cancellation reasons can be taken from it instead of the cancelled WooCommerce key.
+    if (list.length && now - shapeAt > 6 * 3600000) {
+      shapeAt = now;
+      const o = list.find(x => x && typeof x === 'object') || {}, pick = obj => Object.fromEntries(Object.entries(obj || {}).filter(([k, v]) => /source|channel|via|origin|platform|app|type|rating|review|cancel|reason|note/i.test(k) && v != null && typeof v !== 'object').map(([k, v]) => [k, String(v).slice(0, 40)]));
+      await put('site_panel_shape', JSON.stringify({ at: now, board: board || null, keys: Object.keys(o), customer: Object.keys(o.customer || {}), financial: Object.keys(o.financial || {}), values: pick(o), customerValues: pick(o.customer) }));
+    }
     const canDispatch = board === 'branch' && ctx.body?.dispatchFromApex === true;
     if (Array.isArray(ctx.body?.dispatchEvents)) {
       const branch = String(ctx.body.branch || '');
@@ -485,7 +493,7 @@ function setup(app) {
   app.route('GET', '/api/site', async ctx => {
     await app.requireAdmin(ctx);
     const panelAt = Number(await setting('site_panel_at')) || null;
-    return { linked: !!(panelAt && ctx.now - panelAt < 6 * 3600000), panelAt: iso(panelAt), url: 'https://eldahan.com.eg', serverNow: iso(ctx.now) };
+    return { linked: !!(panelAt && ctx.now - panelAt < 6 * 3600000), panelAt: iso(panelAt), url: 'https://eldahan.com.eg', shape: parseJson(await setting('site_panel_shape'), null), serverNow: iso(ctx.now) };
   });
 
   // ---- each site order matched to its Apex order (the monitor's list of online orders): who entered it and when ----

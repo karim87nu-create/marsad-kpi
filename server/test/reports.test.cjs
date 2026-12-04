@@ -130,7 +130,7 @@ test('admin «التقارير Excel»: the seven files of a period, right to le
     for (const b of w.document.querySelectorAll('[data-exp]')) { const n = files.length; b.click(); await until(() => files.length > n, b.textContent); }
     assert.equal(files.length, 7);
     assert.equal(JSON.stringify(files.map(f => f.sheets.map(x => x.name))), JSON.stringify([['Call center Report'], ['إجمالي الفترة', '2026-11-14', '2026-11-15'], ['النسبه'], ['المتابعة اليومية'],
-      ['تفاصيل الإلغاءات', 'نسبه الالغاءات', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
+      ['تفاصيل الإلغاءات', 'نسبه الالغاءات', 'تحليل الأسباب', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
     const cc = files[0].sheets[0].rows;
     assert.equal(cc[3][1].v, DAYS['2026-11-14'].full.totals.kinds.Hotline + DAYS['2026-11-15'].full.totals.kinds.Hotline, 'the Hotline orders of the two days');
     const aggregate = Object.values(DAYS).map(d => d.report);
@@ -139,30 +139,30 @@ test('admin «التقارير Excel»: the seven files of a period, right to le
     const cancellationBook = files.find(f => /^الالغاءات/.test(f.name)).sheets;
     const details = cancellationBook[0].rows;
     assert.equal(details[1].length, 9);
-    assert.deepEqual(Array.from(details.slice(2), r => [r[3], r[5]]).sort(), [
-      ['APP', 'المنتج غير متوفر'], ['Hotline', 'جوده'], ['Talabat', 'جوده'], ['Talabat', 'رفض من المطعم'], ['Talabat', 'المنتج غير متوفر'], ['Whatsapp', 'المنتج غير متوفر'],
+    assert.deepEqual(Array.from(details.slice(2).filter(r => r[6] === 'نعم'), r => [r[3], r[5]]).sort(), [
+      ['APP', 'المنتج غير متوفر'], ['Hotline', 'جوده'], ['Page', 'جوده'], ['Talabat', 'جوده'], ['Talabat', 'رفض من المطعم'], ['Talabat', 'المنتج غير متوفر'], ['Whatsapp', 'المنتج غير متوفر'],
     ].sort());
     assert.equal(details.find(r => r[3] === 'Whatsapp')[4], 'النزهة');
-    const rating = cancellationBook[2].rows;
+    const rating = cancellationBook[3].rows;
     assert.equal(rating[0].length, 5);
     const historical = rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'التجمع');
     assert.equal(historical[2], '4.3 (آخر قراءة 13-11-2026)', 'dated fallback within the original rating column');
     const platform = (await admin('GET', '/api/reports/platform-cancels?from=2026-11-14&to=2026-11-15')).body;
     assert.ok(!platform.list.some(r => r.orderNo === '11116'), 'Apex cancellations before driver loading are ignored');
     assert.equal(rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'مدينه نصر')[4].v, '22:30');
-    const summary = cancellationBook[4].rows;
+    const summary = cancellationBook[5].rows;
     assert.equal(summary[3][13].v, (22 * 60 + 30) / 1440, 'latest closure stays visible when the final day has none');
     assert.equal(summary[4][9].v, '4.3 (آخر قراءة 13-11-2026)');
-    const comments = cancellationBook[3].rows;
+    const comments = cancellationBook[4].rows;
     assert.ok(comments.some(r => r[0] === 'تقييم من طلبات' && r[3] === 'تمت المتابعة' && r[5] === 'طلبات'));
     assert.ok(comments.some(r => r[0] === 'تقييم من الموقع' && r[5] === 'الموقع'), 'separate platforms retain the same order ID');
     assert.ok(platform.list.some(r => r.orderNo === '10001' && r.platform === 'APP'));
-    assert.ok(!platform.list.some(r => r.platform === 'WEB'));
     assert.equal(platform.list.find(r => r.orderNo === '11115').owner, null, 'contradictory Apex evidence remains unsettled');
     const rates = cancellationBook[1].rows;
-    assert.equal(rates.find(r => r[1] === 'مدينه نصر' && r[2] === 'Talabat')[4], 2);
-    assert.equal(rates.find(r => r[1] === 'التجمع' && r[2] === 'APP')[5].v, 'غير متاح');
-    assert.equal(rates.find(r => r[1] === 'مدينه نصر' && r[2] === 'Whatsapp')[4], 4);
+    assert.equal(rates[1].length, 5, 'ratio sheet: branch, platform, cancels, orders, ratio');
+    assert.equal(rates.find(r => r[0] === 'مدينه نصر' && r[1] === 'Talabat')[3], 2);
+    assert.equal(rates.find(r => r[0] === 'مدينه نصر' && r[1] === 'Whatsapp')[3], 4);
+    assert.equal(rates.filter(r => ['APP', 'Hotline', 'Page', 'Talabat', 'WEB', 'Whatsapp'].includes(r[1])).length, 18, 'six platforms for three branches');
     assert.equal(platform.platformTotals.find(r => r.day === '2026-11-14' && r.branch === 'مدينة نصر' && r.platform === 'Hotline').orders, nasr.kinds.Hotline - 6);
     const q = files.find(f => /^QA1/.test(f.name)).sheets;
     assert.equal(JSON.stringify(q[0].rows.slice(3).map(r => [r[1], r[17].v])), JSON.stringify([['اماني احمد', 1], ['اماني احمد', 0.917]]));
