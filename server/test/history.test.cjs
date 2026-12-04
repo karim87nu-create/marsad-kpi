@@ -30,7 +30,7 @@ test('collector: token lifecycle and day report import', async () => {
     assert.equal((await post({ rows: [HEADER, ...rows], expectedCount: 4, reportDate: '2026-10-22' })).body.ok, true);
     assert.equal((await post({ rows: [HEADER, ...rows], expectedCount: 4, reportDate: '2026-10-22' })).body.duplicate, true);
     const h = (await admin('GET', '/api/history?date=2026-10-22')).body;
-    // 08:00 belongs to the previous data day; the rest count: 1 answered, 1 counted abandoned, 1 short (≤7s).
+    // 08:00 belongs to the previous data day; the rest count: 1 answered, 1 counted abandoned, 1 short (≤10s).
     assert.equal(h.report.totalRecords, 3);
     assert.equal(h.report.answered, 1);
     assert.equal(h.report.abandoned, 1);

@@ -129,7 +129,7 @@ test('admin «التقارير Excel»: the seven files of a period, right to le
     await until(() => /14-11-2026.*15-11-2026/.test(w.document.getElementById('expPeriod').textContent), 'period');
     for (const b of w.document.querySelectorAll('[data-exp]')) { const n = files.length; b.click(); await until(() => files.length > n, b.textContent); }
     assert.equal(files.length, 7);
-    assert.equal(JSON.stringify(files.map(f => f.sheets.map(x => x.name))), JSON.stringify([['Call center Report'], ['إجمالي الفترة', '2026-11-14', '2026-11-15'], ['النسبه'], ['المتابعة اليومية'],
+    assert.equal(JSON.stringify(files.map(f => f.sheets.map(x => x.name))), JSON.stringify([['التقرير', 'كل يوم'], ['إجمالي الفترة', '2026-11-14', '2026-11-15'], ['النسبه'], ['المتابعة اليومية'],
       ['تفاصيل الإلغاءات', 'نسبه الالغاءات', 'تحليل الأسباب', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
     const cc = files[0].sheets[0].rows;
     assert.equal(cc[3][1].v, DAYS['2026-11-14'].full.totals.kinds.Hotline + DAYS['2026-11-15'].full.totals.kinds.Hotline, 'the Hotline orders of the two days');

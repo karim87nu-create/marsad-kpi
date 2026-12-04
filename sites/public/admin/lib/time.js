@@ -11,7 +11,7 @@ const RULES = {
   businessStartHour: 9,   // data day starts 09:00
   operatingEndHour: 3,    // operating hours end 03:00 next day
   slaSeconds: 10,
-  shortAbandonSeconds: 7,
+  shortAbandonSeconds: 10,
   callAlertSeconds: 240,
   breakPeriodSeconds: 900,
   breakBudgetSeconds: 1800,

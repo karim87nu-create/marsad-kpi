@@ -12,7 +12,7 @@ const RULES = {
   operatingEndHour: 2,    // operating hours end 02:00 next day (Karim: the restaurant works 9 ص → 2 الفجر)
   openHour: 9,            // the restaurant opens (Karim 11-17: Ramadan and holidays change both from the admin page, no publish)
   slaSeconds: 10,
-  shortAbandonSeconds: 7,
+  shortAbandonSeconds: 10,
   callAlertSeconds: 240,
   breakPeriodSeconds: 900,
   breakBudgetSeconds: 1800,

@@ -25,7 +25,7 @@
   const outDetail = x => [['outArabicssSeconds', 'arabicss'], ['outExtensionSeconds', 'extension'], ['outBrowserSeconds', 'browser'], ['gapSeconds', 'gap']].filter(([k]) => x[k] > 0).map(([k, o]) => OUT[o] + ' ' + dur(x[k])).join(' · ');
   const STATE = { ready_night: 'متاح (بعد 2 الفجر)', on_call_night: 'في مكالمة (بعد 2 الفجر)', break_night: 'بريك (بعد 2 الفجر)', unknown_night: 'انقطاع رصد (بعد 2 الفجر)', ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'انقطاع رصد', logged_in: 'سجّل ولسه مدخلش الكونسول', offline: 'برّه التحويلة', logged_out: 'خرج', out_arabicss: 'خرج من أرابيكس', out_extension: 'خرج من التحويلة', out_browser: 'قفل المتصفح', out_gap: 'انقطاع رصد', disconnected: 'انقطع الاتصال', not_started: 'مبدأش', no_session: 'لم يسجل', shift_ended: 'خلص الشيفت', post_call: 'أنهى مكالمة', break_unconfirmed: 'بريك بلا طرفين مؤكدين' };
   const QUEUE = q => ({ 0: 'خارج ساعات العمل', 1: 'طلب أوردر', 2: 'متابعة أوردر', 3: 'شكاوى' })[String(q || '').slice(-1)] || 'غير معروف';
-  const MISSED = { counted: 'محتسبة', short_exempt: 'قصيرة ≤7ث — للتوضيح', after_hours: 'خارج ساعات العمل', unknown_wait: 'انتظار غير معروف', unknown_queue: 'نوع طلب غير معروف' };
+  const MISSED = { counted: 'محتسبة', short_exempt: 'قصيرة ≤10 ث — للتوضيح', after_hours: 'خارج ساعات العمل', unknown_wait: 'انتظار غير معروف', unknown_queue: 'نوع طلب غير معروف' };
   const ROLE = { admin: 'مدير', supervisor: 'مشرف', viewer: 'مشاهدة فقط', cs: 'خدمة العملاء' };
 
   // ---------- server ----------
@@ -253,7 +253,7 @@
   async function renderDay() {
     const d = await dayData(), hd = d.history, r = hd.report;
     $('dayNote').textContent = (r ? 'فترة التشغيل ' + periodLabel() + ' من 9 ص لحد 9 ص اليوم اللي بعده (التشغيل لحد 2 الفجر) · آخر سحب للسجل ' + stamp(r.importedAt) + (r.verifiedTotal ? '' : ' · السجل غير مكتمل التحقق') + (r.missingCalendarDates?.length ? ' · ناقص سجل يوم ' + r.missingCalendarDates.join('، ') : '') : 'مفيش سجل أرابيكس محفوظ لليوم ده؛ أرقام المكالمات والانتظار هتظهر لما الموصل يسحب السجل.');
-    $('dayCards').replaceChildren(...(r ? [kpi('مكالمات محتسبة', r.calls, 'info', r.shortAbandoned + ' فائتة قصيرة ≤7ث مش محسوبة'), kpi('تم الرد', r.answered, 'good'), kpi('فائتة محتسبة', r.abandoned, r.abandoned ? toneLow(r.abandonmentRate, 5, 10) : 'good'),
+    $('dayCards').replaceChildren(...(r ? [kpi('مكالمات محتسبة', r.calls, 'info', r.shortAbandoned + ' فائتة قصيرة ≤10 ث مش محسوبة'), kpi('تم الرد', r.answered, 'good'), kpi('فائتة محتسبة', r.abandoned, r.abandoned ? toneLow(r.abandonmentRate, 5, 10) : 'good'),
       kpi('الرد خلال 10 ث', pct(r.sla), toneHigh(r.sla, 80, 60)), kpi('متوسط انتظار الرد', secs(r.asa), toneLow(r.asa, 10, 20)), kpi('نسبة الفائتة', pct(r.abandonmentRate), toneLow(r.abandonmentRate, 5, 10)),
       kpi('متوسط مدة المكالمة', dur(r.meanCallSeconds)), kpi('خارج ساعات العمل', r.afterHours)] : []));
     const e = d.employees, sum = k => e.reduce((n, x) => n + (x[k] || 0), 0);
@@ -482,7 +482,7 @@
       kpi('إجمالي المكالمات', r.calls, 'info', 'نفس رقم ملخص اليوم'), kpi('اترد عليها', r.answered, 'good'),
       kpi('فائتة', r.abandoned, r.abandoned ? toneLow(r.abandonmentRate, 5, 10) : 'good', 'نسبة الفائتة ' + pct(r.abandonmentRate)),
       kpi('صادرة', outgoing), kpi('متوسط مدة المكالمة', dur(r.meanCallSeconds)), kpi('أطول من 4 دقايق', longCalls, longCalls ? 'warn' : ''),
-      kpi('فائتة قصيرة ≤7 ث', r.shortAbandoned, '', 'مش محسوبة'), kpi('خارج ساعات العمل', r.afterHours)
+      kpi('فائتة قصيرة ≤10 ث', r.shortAbandoned, '', 'مش محسوبة'), kpi('خارج ساعات العمل', r.afterHours)
     ] : [
       kpi('المكالمات', list.length, 'info', filtered ? 'حسب الفلتر' : ''), kpi('اترد عليها', done.length, 'good'), kpi('صادرة', outgoing),
       kpi('متوسط المدة', dur(avg(done.map(c => c.durationSeconds)))), kpi('أطول من 4 دقايق', longCalls, longCalls ? 'warn' : '')
@@ -544,10 +544,10 @@
     table('missedTable', missedColumns, all.filter(m => !f || m.classification === f), { empty: hd.report ? 'مفيش مكالمات فائتة' : 'مفيش سجل أرابيكس لليوم ده' });
     const by = k => all.filter(m => m.classification === k), counted = by('counted'), waits = counted.map(m => m.waitSeconds).filter(v => v != null);
     $('missedCards').replaceChildren(kpi('فائتة محتسبة', counted.length, counted.length ? toneLow(r?.abandonmentRate, 5, 10) : 'good', 'العميل استنى أكتر من 7 ث'), kpi('نسبة الفائتة', pct(r?.abandonmentRate), toneLow(r?.abandonmentRate, 5, 10)),
-      kpi('قصيرة ≤7 ث', by('short_exempt').length, '', 'مش محسوبة'), kpi('خارج ساعات العمل', by('after_hours').length), kpi('متوسط انتظار اللي قفلوا', waits.length ? secs(avg(waits)) : '—', waits.length ? toneLow(avg(waits), 20, 40) : ''),
+      kpi('قصيرة ≤10 ث', by('short_exempt').length, '', 'مش محسوبة'), kpi('خارج ساعات العمل', by('after_hours').length), kpi('متوسط انتظار اللي قفلوا', waits.length ? secs(avg(waits)) : '—', waits.length ? toneLow(avg(waits), 20, 40) : ''),
       kpi('أطول انتظار قبل ما يقفل', waits.length ? dur(Math.max(...waits)) : '—', waits.length && Math.max(...waits) > 60 ? 'bad' : ''));
     C.bars($('missedChart'), hourly(all.filter(m => m.classification !== 'after_hours'), m => textHour(m.end || m.start), g => ({ counted: g.filter(m => m.classification === 'counted').length, short: g.filter(m => m.classification === 'short_exempt').length })),
-      [{ key: 'counted', label: 'محتسبة', color: '--bad' }, { key: 'short', label: 'قصيرة ≤7ث', color: '--muted' }]);
+      [{ key: 'counted', label: 'محتسبة', color: '--bad' }, { key: 'short', label: 'قصيرة ≤10 ث', color: '--muted' }]);
     const qs = new Map(); for (const m of counted) { const x = qs.get(m.queueLabel) || { name: m.queueLabel, n: 0 }; x.n++; qs.set(m.queueLabel, x); }
     $('missedQueues').replaceChildren(qs.size ? rankList([...qs.values()].sort((a, b) => b.n - a.n), x => x.n, x => x.n + ' فائتة', 'var(--bad)') : h('p', { className: 'muted', textContent: 'مفيش فائتة محتسبة' }));
   }

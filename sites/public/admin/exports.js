@@ -40,14 +40,15 @@ window.MarsadExports = function MarsadExports(ctx) {
     const rows = [
       [{ v: 'Call center Report', s: 'title', b: true, big: true }, null, null, null, null, null],
       [{ v: label(), s: 'sub', b: true, big: true }, null, null, null, null, null],
-      [H('نسبه الطلبات'), H('عدد الاوردرات المفعله'), H('عدد المكالمات المستلمه'), H('نسبه المكالمات الفائته'), H('عدد المكالمات الفائتة (أكتر من 7 ثواني)'), H('إجمالي المكالمات الواردة أثناء التشغيل')],
-      [F('IFERROR(B4/C4,0)', div(hot, ans), { t: 'pct', b: true }), { v: hot, b: true }, { v: hasCalls ? ans : null, b: true }, F('IFERROR(E4/B8,0)', div(missed, calls), { t: 'pct', b: true }), { v: hasCalls ? missed : null, b: true }, { v: hasCalls ? incoming : null, b: true }],
+      [H('نسبه الطلبات'), H('عدد الاوردرات المفعله'), H('عدد المكالمات المستلمه'), H('نسبه المكالمات الفائته'), H('عدد المكالمات الفائته (اكثر من 10ثواني)'), H('اجمالي المكالمات الوارده')],
+      [F('IFERROR(B4/C4,0)', div(hot, ans), { t: 'pct', b: true }), { v: hot, b: true }, { v: hasCalls ? ans : null, b: true }, F('IFERROR(E4/F4,0)', div(missed, incoming), { t: 'pct', b: true }), { v: hasCalls ? missed : null, b: true }, { v: hasCalls ? incoming : null, b: true }],
       [H('"الطلبات المحتملة من المكالمات الفائتة"'), null, null, H('بعد اوقات العمل'), null, null],
-      [{ v: c('orderQueueMissed'), b: true }, null, null, { v: hasCalls ? c('afterHours') : null, b: true }, null, null],
-      [H('المكالمات المحتسبة'), null, H('فائتة قصيرة ≤7 ثواني'), null, null, null],
-      [null, hasCalls ? calls : null, hasCalls ? c('shortAbandoned') : null, null, null, null],
-      [list.some(d => !d.calls) ? 'بيانات Arabix ناقصة لجزء من الفترة المختارة' : null]];
-    X().grid('Call center Report ' + fileLabel(), [{ name: 'Call center Report', widths: [22, 18, 20, 18, 24, 22], heights: [40, 34, 44, 34, 40, 30], rows, merges: ['A1:F1', 'A2:F2', 'A5:C5', 'D5:F5', 'A6:C6', 'D6:F6', 'A9:F9'] }]);
+      [{ v: c('orderQueueMissed'), b: true }, null, null, { v: hasCalls ? c('afterHours') : null, b: true }, null, null]];
+    // «كل يوم»: one row per day (Karim's file).
+    const each = [['التاريخ', 'اجمالي المكالمات الوارده', 'عدد المكالمات الفائته', 'نسبه الفائته', 'عدد المكالمات المستلمه', 'عدد الاوردرات المفعله', 'نسبه الطلبات', 'الطلبات المحتملة من الفائتة', 'بعد اوقات العمل'].map(H),
+      ...list.map((d, i) => { const r = i + 2, k = d.calls || {}; return [{ v: d.day, t: 'date' }, d.calls ? k.recordedCalls : null, d.calls ? k.abandoned : null, F('IFERROR(C' + r + '/B' + r + ',0)', div(k.abandoned, k.recordedCalls), { t: 'pct' }), d.calls ? k.answered : null, d.hotline, F('IFERROR(F' + r + '/E' + r + ',0)', div(d.hotline, k.answered), { t: 'pct' }), k.orderQueueMissed ?? 0, d.calls ? k.afterHours : null]; })];
+    X().grid('Call center Report ' + fileLabel(), [{ name: 'التقرير', widths: [22, 18, 20, 18, 24, 22], heights: [40, 34, 44, 34, 40, 30], rows, merges: ['A1:F1', 'A2:F2', 'A5:C5', 'D5:F5', 'A6:C6', 'D6:F6'] },
+      { name: 'كل يوم', widths: [16, 18, 18, 14, 18, 18, 14, 18, 16], freeze: 1, rows: each }]);
     return list.some(d => !d.calls) ? 'فيه أيام سجل المكالمات بتاعها لسه مااتسحبش من أرابيكس' : '';
   }
 
