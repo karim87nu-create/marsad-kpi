@@ -39,6 +39,12 @@ function setup(app) {
         fix: 'اتأكد إن جهاز الكاشير شغال (الكاتب بيشتغل مع مرصد Apex)' },
       { id: 'site', name: 'إضافة الموقع على لوحة التشغيل (أوردرات الموقع)', last: await num('site_panel_at'), after: 15, target: 'online', only: !!await num('site_panel_at'),
         fix: 'اتأكد إن فايرفوكس مفتوح على لوحة التشغيل المركزية لموقع eldahan.com.eg والإضافة شغالة' },
+      ...await Promise.all([['tagamoa-cloud', 'التجمع'], ['nasr-city', 'مدينة نصر'], ['madinaty-craft-zone', 'مدينتي']].map(async ([key, label]) => {
+        const last = await num('site_board_' + key + '_at'), linked = !!await num('site_panel_at'), st = parseJson(await setting('site_board_' + key), null);
+        return { id: 'siteBoard-' + key, name: 'لوحة فرع ' + label + ' على الموقع (تحميل الطيارين وخطوات الأوردر)', last, after: 10, target: 'online', only: linked,
+          bad: linked && (!last || (now - last) / 60000 > 10),
+          fix: 'افتح صفحة لوحة الفرع (eldahan-branch-board?branch=' + key + ') في نفس فايرفوكس اللي عليه الإضافة، واسيبها مفتوحة' + (st?.dispatch ? ' — آخر قراية: مفتوح ' + st.dispatch.open + '، مفيش أوردر أبكس ' + st.dispatch.noApex + '، مش لاقي أوردر ' + st.dispatch.noMatch + '، اتحمّل ' + st.dispatch.sent : '') };
+      })),
       { id: 'monitor', name: 'مرصد Apex على جهاز الكاشير (أوردرات الفروع)', last: app.ordersSeen ? await app.ordersSeen() : await num('orders_last_push'), after: 10, target: 'online', only: !!await setting('orders_token_hash'),
         fix: 'اتأكد إن جهاز الكاشير شغال ومتوصل بالنت' },
       { id: 'errors', name: 'السيرفر', bad: errs.length >= 5, since: errs.length ? Date.parse(errs[errs.length - 1].at) : null, target: 'online',

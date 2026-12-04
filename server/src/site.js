@@ -164,13 +164,15 @@ function setup(app) {
       (/^delivery$/i.test(String(o.fulfillment || '').trim()) ? !textOf(o.driver).trim() && (Number(o.stage) || 0) < 3
         : /^pickup$/i.test(String(o.fulfillment || '').trim()) && (Number(o.stage) || 0) < 4) &&
       !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
-    if (!open.length) return [];
+    const diag = { open: open.length, noApex: 0, noMatch: 0, many: 0, invalid: 0, sent: 0 };
+    const done = list => Object.assign(list, { diag });
+    if (!open.length) return done([]);
     const day = businessDay(now);
     const snapshots = (await db.prepare('SELECT data FROM orders_days WHERE day IN (?, ?) AND received_at >= ?')
       .all(day, addDays(day, -1), now - 5 * 60000)).map(r => parseJson(r.data, {}));
     const cancelled = new Set(snapshots.flatMap(d => [...(d?.cancels || []), ...(d?.cancelNotes || [])]).map(a => String(a.no)));
     const apex = new Map(snapshots.flatMap(d => d?.online || []).filter(a => a.kind === 'الموقع').map(a => [String(a.no), a]));
-    if (!apex.size) return [];
+    if (!apex.size) { diag.noApex = open.length; return done([]); }
     const lateOut = new Map(snapshots.flatMap(d => d?.lateOut || []).filter(a => a.kind === 'الموقع').map(a => [String(a.no), a]));
     const names = app.apexNameMap ? await app.apexNameMap() : {};
     const dispatch = [], apexUses = new Map();
@@ -193,7 +195,7 @@ function setup(app) {
           if (writerNo != null) return String(a.no) === String(writerNo);
           return ref.exact || westernDigits(a.tag).trim().replace(/^#/, '') === String(id);
         });
-        if (matches.length !== 1) continue;
+        if (matches.length !== 1) { diag[matches.length ? 'many' : 'noMatch']++; continue; }
         const [a] = matches, fallback = lateOut.get(String(a.no));
         const departure = fallback && APEX_BRANCH_LABELS[o.branchId].test(String(fallback.branch || '').trim()) ? fallback : null;
         const out = Date.parse(a.out || departure?.out), entered = Date.parse(a.at);
@@ -204,13 +206,15 @@ function setup(app) {
         // The platform and Apex may display different wall-clock times. Validate their own chronology and the exact link.
         if (cancelled.has(String(a.no)) || !Number.isFinite(out) || out > now + 60000 ||
           out < Number(o.createdAt) * 1000 - 3 * 3600000 || (Number.isFinite(entered) && out < entered) ||
-          (pickup ? !PICKUP_PILOT.test(pilotName) : !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver))) continue;
+          (pickup ? !PICKUP_PILOT.test(pilotName) : !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver))) { diag.invalid++; continue; }
         const apexNo = String(a.no);
         apexUses.set(apexNo, (apexUses.get(apexNo) || 0) + 1);
         dispatch.push({ orderId: id, driver: pickup ? null : driver, pickup, apexNo });
       }
     }
-    return dispatch.filter(a => apexUses.get(a.apexNo) === 1).map(({ orderId, driver, pickup }) => pickup ? { orderId, pickup: true } : { orderId, driver });
+    const sent = dispatch.filter(a => apexUses.get(a.apexNo) === 1).map(({ orderId, driver, pickup }) => pickup ? { orderId, pickup: true } : { orderId, driver });
+    diag.sent = sent.length;
+    return done(sent);
   }
 
   async function writeBatches(writes) {
@@ -368,6 +372,7 @@ function setup(app) {
   }
 
   let shapeAt = 0;
+  const boardBeat = new Map();
   app.route('POST', '/api/site/panel', async ctx => {
     await app.extensionAuth(ctx);
     const list = (Array.isArray(ctx.body?.orders) ? ctx.body.orders : []).slice(0, 300), now = ctx.now, board = ctx.body?.board;
@@ -394,6 +399,16 @@ function setup(app) {
       return { ok: true, dispatchEventAck: true };
     }
     const dispatch = canDispatch ? await dispatchFromApex(list, now) : [];
+    // 12-05 (Karim: «تحميل الطيارين وخطوات الأوردر في صفحة الفرع مش شغالة»): each board's own heartbeat, so a branch board that is
+    // not open, or one that finds nothing to load, is seen in the data-quality centre. At most one write a minute per board.
+    {
+      const ids = [...new Set(list.map(o => o?.branchId).filter(Boolean))], key = board === 'central' ? 'central' : (ids.length === 1 ? ids[0] : String(ctx.body?.branch || '') || null);
+      if (key && /^[a-z0-9-]{2,40}$/.test(key) && now - (boardBeat.get(key) || 0) > 60000) {
+        boardBeat.set(key, now);
+        await put('site_board_' + key + '_at', String(now)).catch(() => {});
+        await put('site_board_' + key, JSON.stringify({ at: now, orders: list.length, dispatch: dispatch.diag || null })).catch(() => {});
+      }
+    }
     // The branch already supplied the current order state. It can act on an exact Apex match
     // even if the write for reports has to wait until the next panel refresh.
     const actors = new Map((canDispatch && Array.isArray(ctx.body?.dispatchActors) ? ctx.body.dispatchActors.slice(0, 50) : [])
