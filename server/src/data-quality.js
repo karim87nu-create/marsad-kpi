@@ -58,7 +58,7 @@ function setup(app) {
     const siteWeek = (await db.prepare('SELECT COUNT(*) n FROM site_ratings WHERE at > ?').get(now - 7 * 86400000)).n;
     add('ratings-site', 'تقييمات الموقع', siteErr ? 'bad' : siteWeek ? 'ok' : 'warn',
       siteErr ? 'آخر قراية فشلت: ' + String(siteErr).slice(0, 120) : siteWeek ? siteWeek + ' تقييم آخر 7 أيام' + (siteLast ? ' (آخر واحد من ' + Math.round((now - siteLast) / 3600000) + ' ساعة)' : '') : 'مفيش تقييمات اتقرت آخر 7 أيام',
-      'راجع اتصال الموقع في «الإدارة» (WooCommerce) — لو الخطأ "D1 overloaded" يبقى مؤقت وهيتعاد لوحده', { group: 'ratings' });
+      'اتأكد إن إضافة فايرفوكس شغالة على موقع eldahan.com.eg — لو الخطأ "D1 overloaded" يبقى مؤقت وهيتعاد لوحده', { group: 'ratings' });
     const tr = await db.prepare("SELECT branch FROM talabat_ratings WHERE day = ? AND side = 'ours'").all(day);
     const have = new Set(tr.map(r => r.branch)), missing = BRANCHES.filter(b => !have.has(b));
     add('ratings-talabat', 'تقييم طلبات للفروع', missing.length ? 'warn' : 'ok',
