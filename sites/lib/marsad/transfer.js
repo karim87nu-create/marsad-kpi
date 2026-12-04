@@ -387,16 +387,10 @@ function setup(app) {
     refreshes.set(refreshKey, ctx.now);
     for (const [key, at] of refreshes) if (ctx.now - at > 60000) refreshes.delete(key);
 
-    let site = null;
-    if (app.siteSyncNow) {
-      try { site = await app.siteSyncNow(ctx.now); }
-      catch { site = { error: true }; }
-    }
-    const started = app.now(), siteOk = !!site && !site.error && !site.skipped;
     const saved = db.kind === 'd1' ? await db.prepare('SELECT at FROM transfer_cache WHERE day = ?').get(day) : null;
     const x = S(day); x.dirty = true;
     let base;
-    const pending = () => ({ __status: 202, body: { manualRefresh: { pending: true, siteOk } } });
+    const pending = () => ({ __status: 202, body: { manualRefresh: { pending: true } } });
     try {
       base = await rebuild(day);
     } catch (error) {
@@ -405,15 +399,10 @@ function setup(app) {
       if (!completed) return pending();
       queueCache.set(day, completed);
       base = completed;
-      if (siteOk && base.at < started) {
-        // A snapshot started before the website sync completed may not contain those changes.
-        try { base = await rebuild(day); }
-        catch (retryError) { if (retryError.status === 503) return pending(); throw retryError; }
-      }
     }
     const now = app.now();
     const fresh = await queueFor(day, { now, me, base, waitUntil: ctx.waitUntil });
-    return { ...fresh, manualRefresh: { at: iso(now), siteOk, queueAt: iso(base.at) } };
+    return { ...fresh, manualRefresh: { at: iso(now), queueAt: iso(base.at) } };
   });
   // The page's list, also read by the automatic transfer (autotransfer.js) with no employee.
   async function queueFor(day, ctx) {

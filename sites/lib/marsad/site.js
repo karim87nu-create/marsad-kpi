@@ -8,9 +8,8 @@ import { apexOrderNumber, dispatchActorLabel, referenceEvidence, siteReference }
 // The two reports («تقرير أداء الموقع للفروع» and «تقرير أداء الكول سنتر») are drawn from these rows on the admin page.
 import { resolveOrders, customerOf, parseJson, fullerAddress } from './order-match.js';
 import { businessDay, addDays, cairoToUtc, dayWindow, iso, validDate } from './time.js';
-import { sha256Bytes, randomBytes, b64, fromB64 } from './security.js';
 
-const SYNC_MS = 60000, FIRST_HOURS = 36, NOTES_PER_RUN = 30, OPEN_HOURS = 14;
+const OPEN_HOURS = 14;
 const EXCLUDED = new Set(['cancelled', 'failed', 'wallet-failed']);
 const PREP_MIN = 30, DELIVERY_MIN = 30, TRANSFER_MIN = 5;
 const KINDS = ['sitePrep', 'siteTransfer'];
@@ -149,7 +148,6 @@ function setup(app) {
   const { db, fail } = app;
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
   const put = (k, v) => v == null ? db.prepare('DELETE FROM settings WHERE key = ?').run(k) : db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
-  const doFetch = app.config.siteFetch || ((...a) => fetch(...a));
 
   // Karim 10-11: the website's central panel (eldahan.com.eg/eldahan-operations-central) read by the extension from the
   // panel's own refresh — no request of ours ever reaches the website. Each push is what the panel showed: open orders
@@ -418,212 +416,6 @@ function setup(app) {
     return { ok: true, saved: canDispatch && db.kind === 'd1' ? null : list.length, assign, dispatch };
   }, { limit: 2 * 1024 * 1024 });   // 11-11: the day's board passed 256 KB at 19:42 and every push was refused
 
-  // The key and secret are stored encrypted with the server secret (like the Telegram bot token).
-  let aesKey = null;
-  const aes = () => aesKey ??= crypto.subtle.importKey('raw', sha256Bytes('site:' + app.config.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const seal = async text => { const iv = randomBytes(12); return b64(iv) + '.' + b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(), new TextEncoder().encode(text)))); };
-  const open = async sealed => { try { const [iv, data] = sealed.split('.').map(fromB64); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await aes(), data)); } catch { return null; } };
-  async function creds() {
-    const raw = await setting('site_wc');
-    if (!raw) return null;
-    try { const c = JSON.parse(await open(raw)); return c?.key && c.secret ? c : null; } catch { return null; }
-  }
-  async function wc(c, path, params = {}, write = null) {
-    const url = new URL(c.url.replace(/\/$/, '') + '/wp-json/wc/v3/' + path);
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const r = await doFetch(url.toString(), { method: write ? 'PUT' : 'GET', headers: { authorization: 'Basic ' + btoa(c.key + ':' + c.secret), accept: 'application/json', 'user-agent': 'MarsadEldahan/1.0', ...(write ? { 'content-type': 'application/json' } : {}) },
-      ...(write ? { body: JSON.stringify(write) } : {}), signal: AbortSignal.timeout(20000) });
-    const text = await r.text();
-    let body = null; try { body = JSON.parse(text); } catch {}
-    if (!r.ok) throw Error('الموقع رد ' + r.status + (body?.message ? ': ' + String(body.message).slice(0, 120) : ''));
-    if (body == null) throw Error('الموقع رد بحاجة مش JSON (ممكن الحماية قافلة الطلب)');
-    return body;
-  }
-
-  // For «الأصناف الواقفة» (stock.js): the website's products, and a product's stock changed (admin's own button).
-  app.siteWc = async (path, params) => { const c = await creds(); if (!c) throw Error('الموقع مش متربط'); return wc(c, path, params); };
-  app.siteWcWrite = async (path, body) => { const c = await creds(); if (!c) throw Error('الموقع مش متربط'); return wc(c, path, {}, body); };
-
-  // The rating the customer gave the order (meta written by the app's rating page): a number 1–5, alone or in an object
-  // with its comment. Keys about asking / dismissing / snoozing the rating are not the rating.
-  const metaSeen = new Set();
-  function ratingOf(meta) {
-    let rating = null, comment = null;
-    for (const m of meta || []) {
-      const k = String(m.key || ''), v = m.value;
-      if (!/rating|review|feedback/i.test(k) || /dismiss|snooze|pending|ask|sent|notif|remind|due|count/i.test(k)) continue;
-      if (v && typeof v === 'object') {
-        const r = Number(v.rating ?? v.stars ?? v.rate ?? v.value), c = v.comment ?? v.review ?? v.note ?? v.text ?? v.feedback;
-        if (r >= 1 && r <= 5) rating = Math.round(r); if (typeof c === 'string' && c.trim()) comment = c.trim().slice(0, 1000);
-      } else if (/comment|note|text|feedback|review/i.test(k) && typeof v === 'string' && v.trim() && !/^\d(\.\d)?$/.test(v.trim())) comment = v.trim().slice(0, 1000);
-      else if (Number(v) >= 1 && Number(v) <= 5) rating = Math.round(Number(v));
-    }
-    return rating == null && !comment ? null : { rating, comment };
-  }
-  // Reviews sent from the website's review form (WooCommerce product reviews), every 30 minutes.
-  async function reviewsSync(c, now) {
-    if (now - (Number(await setting('site_reviews_at')) || 0) < 30 * 60000) return;
-    const after = new Date((Number(await setting('site_reviews_at')) || now - 3 * 86400000) - 3600000).toISOString().slice(0, 19);
-    for (let page = 1; ; page++) {
-      const list = await wc(c, 'products/reviews', { per_page: 100, page, after, orderby: 'date', order: 'asc' });
-      if (!Array.isArray(list)) throw Error('رد التقييمات من الموقع غير متوقع');
-      const w = [];
-      for (const r of list) {
-        const at = Date.parse(r.date_created_gmt ? String(r.date_created_gmt).replace(/Z?$/, 'Z') : String(r.date_created));
-        if (!Number.isFinite(at)) continue;
-        const text = String(r.review || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1000) || null;
-        const phone = String(r.reviewer_phone || '').replace(/\D/g, '').slice(-11) || null;
-        w.push(db.prepare('INSERT INTO site_reviews (id, day, product, rating, review, reviewer, email, phone, order_id, at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET rating = excluded.rating, review = excluded.review, order_id = COALESCE(excluded.order_id, site_reviews.order_id)')
-          .bind(r.id, businessDay(at), String(r.product_name || r.product_id || '').slice(0, 120), Number(r.rating) || null, text, String(r.reviewer || '').slice(0, 80) || null, String(r.reviewer_email || '').slice(0, 120) || null, phone, Number.isSafeInteger(Number(r.order_id)) && Number(r.order_id) > 0 ? Number(r.order_id) : null, at));
-      }
-      await writeBatches(w);
-      if (list.length < 100) break;
-    }
-    await db.prepare("INSERT INTO settings (key, value) VALUES ('site_reviews_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(now));
-    if (metaSeen.size) await db.prepare("INSERT INTO settings (key, value) VALUES ('site_rating_keys', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify([...metaSeen].slice(0, 40)));
-  }
-
-  // ---- one sync: orders changed since the last run, then notes for changed and still-open orders ----
-  let running = false, current = null;
-  // A manual sync (admin's button) waits for a background run in progress, then runs itself, so it is never skipped.
-  async function syncNow(now) {
-    for (let i = 0; i < 3 && current; i++) await current.catch(() => {});
-    return sync(now);
-  }
-  function sync(now) {
-    if (running) return Promise.resolve({ skipped: true });
-    running = true;
-    return (current = syncRun(now).finally(() => { running = false; current = null; }));
-  }
-  async function syncRun(now) {
-    try {
-      const c = await creds();
-      if (!c) return { skipped: true };
-      const last = Number(await setting('site_sync_at')) || (now - FIRST_HOURS * 3600000);
-      const pending = parseJson(await setting('site_sync_cursor'), null);
-      const after = pending?.after || new Date(last - 5 * 60000).toISOString().slice(0, 19);
-      const until = pending?.until || new Date(now).toISOString().slice(0, 19);
-      const startPage = pending?.page || 1;
-      const changed = []; let nextPage = null;
-      for (let page = startPage; page < startPage + 2; page++) {
-        const list = await wc(c, 'orders', { per_page: 50, page, modified_after: after, modified_before: until, dates_are_gmt: 'true', orderby: 'modified', order: 'asc', _fields: 'id,status,total,date_created_gmt,date_modified_gmt,meta_data,billing,shipping,line_items,customer_id,created_via' });
-        if (!Array.isArray(list)) throw Error('رد غير متوقع من الموقع');
-        changed.push(...list);
-        nextPage = list.length < 50 ? null : page + 1;
-        if (nextPage === null) break;
-      }
-      const prior = new Map(), ids = [...new Set(changed.map(o => Number(o.id)).filter(id => Number.isSafeInteger(id) && id > 0))];
-      for (let i = 0; i < ids.length; i += 90) {
-        const part = ids.slice(i, i + 90), qs = part.map(() => '?').join(',');
-        const rows = await db.prepare(`SELECT s.id, s.modified_at, s.scheduled, s.scheduled_at, p.data
-          FROM site_orders s LEFT JOIN match_profiles p ON p.source = 'site' AND p.ref = CAST(s.id AS TEXT)
-          WHERE s.id IN (${qs})`).all(...part);
-        for (const row of rows) prior.set(Number(row.id), row);
-      }
-      const upsert = [];
-      for (const o of changed) {
-        if (!Number.isSafeInteger(Number(o.id)) || Number(o.id) <= 0) continue;
-        const ful = (o.meta_data || []).find(m => m.key === '_eldahan_app_fulfillment')?.value || null;
-        // Karim 11-16: the customer's rating of the order (the app's rating page), kept with its comment.
-        const rt = ratingOf(o.meta_data);
-        if (rt) upsert.push(db.prepare('INSERT INTO site_ratings (order_id, rating, comment, at) VALUES (?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, at = excluded.at').bind(o.id, rt.rating, rt.comment, now));
-        for (const m of o.meta_data || []) if (/rat|review|feedback/i.test(String(m.key || ''))) metaSeen.add(String(m.key).slice(0, 60));
-        const created = Date.parse(String(o.date_created_gmt) + 'Z');
-        if (!Number.isFinite(created)) continue;
-        const modified = Date.parse(String(o.date_modified_gmt).replace(/Z?$/, 'Z')) || created;
-        const saved = prior.get(Number(o.id));
-        if (saved?.modified_at > modified) continue;
-        const scheduledAt = scheduledOrderAt(o, created) || saved?.scheduled_at || null;
-        const scheduled = isScheduledOrder(o) || !!scheduledAt || !!saved?.scheduled ? 1 : 0;
-        const b = o.billing || {}, sh = o.shipping || {};
-        const name = [sh.first_name || b.first_name, sh.last_name || b.last_name].filter(Boolean).join(' ');
-        const address = sh.address_1 || sh.address_2 ? sh : b;
-        const customer = customerOf({ name, phone: b.phone, mobile: sh.phone,
-          address: [address.address_1, address.address_2, address.city].filter(Boolean).join('، ') });
-        const items = Array.isArray(o.line_items) ? o.line_items.slice(0, 80).map(x => ({ name: String(x.name || '').slice(0, 160), qty: Number(x.quantity) || 0,
-          price: (Number(x.total) || 0) + (Number(x.total_tax) || 0),
-          ...(x.total != null && x.total !== '' && Number(x.total) === 0 && (Number(x.total_tax) || 0) === 0 &&
-            (x.meta_data || []).some(m => wheelPrizeLabel(m?.key) || wheelPrizeLabel(m?.display_key)) ? { wheelPrize: true } : {}),
-          // Add-ons/options the website stores on the line (hidden keys start with "_").
-          modifiers: (Array.isArray(x.meta_data) ? x.meta_data : []).filter(m => m && !String(m.key || '').startsWith('_') && !wheelPrizeLabel(m.key) && !wheelPrizeLabel(m.display_key) && ['string', 'number'].includes(typeof (m.display_value ?? m.value)))
-            .slice(0, 20).map(m => (String(m.display_key || m.key || '').slice(0, 60) + ': ' + String(m.display_value ?? m.value).replace(/<[^>]*>/g, '').slice(0, 120)).trim()) })) : [];
-        const old = parseJson(saved?.data, {});
-        // Payment and discounts exactly as the website order records them (no guessing).
-        const money = v => v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
-        const withTax = (amount, tax) => money(amount) == null ? null : money(amount) + (money(tax) || 0);
-        const pay = { method: String(o.payment_method || '').slice(0, 60) || null, title: String(o.payment_method_title || '').slice(0, 120) || null, paid: !!o.date_paid || !!o.date_paid_gmt,
-          discount: money(o.discount_total), discountTax: money(o.discount_tax), shipping: money(o.shipping_total), total: money(o.total),
-          coupons: Array.isArray(o.coupon_lines) ? o.coupon_lines.slice(0, 10).map(c => ({ code: String(c.code || '').slice(0, 60), amount: withTax(c.discount, c.discount_tax) })) : [],
-          fees: Array.isArray(o.fee_lines) ? o.fee_lines.slice(0, 10).map(f => ({ name: String(f.name || '').slice(0, 80), amount: withTax(f.total, f.total_tax) })) : [],
-          note: String(o.customer_note || '').slice(0, 500) || null };
-        // The live board can give the payment split and the wallet rows for the same WooCommerce revision.
-        const samePanelRevision = saved?.modified_at === modified && Array.isArray(old.payment?.discountLines);
-        const profile = { ...old, customer: { ...(old.customer || {}) }, items: Array.isArray(o.line_items) ? items : old.items || [], payment: !samePanelRevision && ('payment_method' in o || 'discount_total' in o) ? pay : old.payment || null };
-        for (const [k, v] of Object.entries(customer)) if (v) profile.customer[k] = k === 'address' ? fullerAddress(old.customer?.address, v) : v;
-        upsert.push(db.prepare("INSERT INTO match_profiles (source, ref, data) SELECT 'site',?,? WHERE NOT EXISTS (SELECT 1 FROM site_orders WHERE id=? AND modified_at>?) ON CONFLICT(source, ref) DO UPDATE SET data = excluded.data").bind(String(o.id), JSON.stringify(profile),o.id,modified));
-        // Karim 11-16 (orders by source: app / website): how WooCommerce says the order was made.
-        if (o.created_via) upsert.push(db.prepare('INSERT INTO site_channels (id, via) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET via = excluded.via').bind(o.id, String(o.created_via).slice(0, 40)));
-        upsert.push(db.prepare('INSERT INTO site_orders (id, day, status, fulfillment, total, created_at, modified_at, notes_at, scheduled, scheduled_at) VALUES (?,?,?,?,?,?,?,NULL,?,?) ON CONFLICT(id) DO UPDATE SET status = CASE WHEN site_orders.gone_at IS NOT NULL AND site_orders.status = \'cancelled\' THEN site_orders.status ELSE excluded.status END, fulfillment = excluded.fulfillment, total = excluded.total, modified_at = excluded.modified_at, notes_at = CASE WHEN excluded.modified_at > IFNULL(site_orders.modified_at, 0) THEN NULL ELSE site_orders.notes_at END, scheduled = MAX(site_orders.scheduled, excluded.scheduled), scheduled_at = COALESCE(excluded.scheduled_at, site_orders.scheduled_at) WHERE COALESCE(site_orders.modified_at,0) <= excluded.modified_at')
-          .bind(o.id, businessDay(created), String(o.status), ful ? String(ful) : null, money(o.total), created, modified, scheduled, scheduledAt));
-      }
-      await writeBatches(upsert);
-      // A bounded run is not a completed window. Resume its remaining pages after restart.
-      if (nextPage !== null) await put('site_sync_cursor', JSON.stringify({ after, until, page: nextPage }));
-      else {
-        await db.batch([
-          db.prepare("INSERT INTO settings (key, value) VALUES ('site_sync_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(Date.parse(until + 'Z'))),
-          db.prepare("INSERT INTO settings (key, value) VALUES ('site_sync_cursor', 'null') ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(),
-        ]);
-      }
-      // Notes: orders never read since they changed first, then open orders (their notes change without a status change).
-      const dispatchEvents = await dispatchEventsSince(now);
-      const pendingDispatchIds = [...dispatchEvents.keys()].slice(0, 40);
-      const q = pendingDispatchIds.map(() => '?').join(',');
-      const awaitingActor = pendingDispatchIds.length ? `id IN (${q}) AND NOT EXISTS (SELECT 1 FROM site_dispatch_actors d WHERE d.site_id = site_orders.id)` : 'NULL IS NOT NULL';
-      const due = await db.prepare(`SELECT id FROM site_orders WHERE status NOT IN ('cancelled','failed','wallet-failed','refunded') AND
-        ((created_at >= ? AND (notes_at IS NULL OR (delivered_at IS NULL AND notes_at < ?))) OR (scheduled = 1 AND scheduled_at IS NULL AND (notes_at IS NULL OR notes_at < ?))
-          OR ((${awaitingActor}) AND (notes_at IS NULL OR notes_at < ?)))
-        ORDER BY (${awaitingActor}) DESC, notes_at IS NOT NULL, notes_at, created_at LIMIT ?`).all(now - OPEN_HOURS * 3600000, now - 50000, now - 50000, ...pendingDispatchIds, now - 50000, ...pendingDispatchIds, NOTES_PER_RUN);
-      const noteWrites = [];
-      for (const { id } of due) {
-        const notes = await wc(c, 'orders/' + id + '/notes', { per_page: 100, _fields: 'date_created_gmt,note' });
-        const x = readNotes(Array.isArray(notes) ? notes : []);
-        const branch = Object.keys(APEX_BRANCH_LABELS).find(b => APEX_BRANCH_LABELS[b].test(String(x.branch || '').trim()));
-        const confirmed = confirmDispatch(dispatchEvents, { id, branch, driver: x.firstDriver, outAt: x.out });
-        if (confirmed) noteWrites.push(confirmed);
-        noteWrites.push(db.prepare(`UPDATE site_orders SET received_at = COALESCE(?, received_at),
-          transfer_at = COALESCE(?, transfer_at), branch = COALESCE(?, branch), out_at = COALESCE(?, out_at),
-          driver = COALESCE(?, driver), delivered_at = COALESCE(?, delivered_at), scheduled = MAX(scheduled, ?),
-          scheduled_at = COALESCE(?, scheduled_at), transfers = MAX(COALESCE(transfers, 0), ?), notes_at = ?
-          WHERE id = ? AND (notes_at IS NULL OR notes_at <= ?)`)
-          .bind(x.received, x.transfer, x.branch, x.out, x.driver, x.delivered, x.scheduled ? 1 : 0, x.scheduledAt, x.transfers, now, id, now));
-      }
-      await writeBatches(noteWrites);
-      await put('site_error', null);
-      const cancelled = await db.prepare(`SELECT s.id FROM site_orders s LEFT JOIN site_cancel_notes n ON n.site_id = s.id
-        WHERE s.status IN ('cancelled', 'refunded') AND s.created_at >= ? AND n.site_id IS NULL
-        ORDER BY s.created_at DESC LIMIT 4`).all(now - 30 * 86400000);
-      const cancellationWrites = [];
-      for (const { id } of cancelled) {
-        const notes = await wc(c, 'orders/' + id + '/notes', { per_page: 100, _fields: 'date_created_gmt,note' });
-        if (!Array.isArray(notes)) continue;
-        const detail = [...notes].reverse().find(n => /(?:سبب\s*(?:ال[إا]لغاء|رفض)|cancell?ation reason|طلب مرفوض|(?:الغ[يى]|[إا]لغاء|رفض).{0,22}(?:المطعم|الفرع)|cancel(?:led|ed) by)/i.test(String(n.note || '').replace(/<[^>]+>/g, ' ')));
-        const reason = String(detail?.note || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
-        const at = Date.parse(String(detail?.date_created_gmt || '').replace(/Z?$/, 'Z')) || null;
-        cancellationWrites.push(db.prepare('INSERT OR IGNORE INTO site_cancel_notes (site_id, reason, at) VALUES (?, ?, ?)').bind(id, reason, at));
-      }
-      await writeBatches(cancellationWrites);
-      await alerts(now);
-      return { orders: changed.length, notes: due.length };
-    } catch (e) {
-      await put('site_error', String(e.message).slice(0, 300)); await put('site_error_at', now);
-      return { error: e.message };
-    } finally {
-      const c = await creds();
-      if (c) await reviewsSync(c, now).then(() => put('site_reviews_error', null), e => put('site_reviews_error', String(e.message).slice(0, 180))).catch(() => {});
-    }
-  }
-
   // ---- alerts: prep over 30 min to the branches, transfer over 5 min to the call center's online group ----
   async function alerts(now) {
     const day = businessDay(now), window = dayWindow(day);
@@ -670,12 +462,6 @@ function setup(app) {
     if (list.length) await db.batch(list.map(a => db.prepare('INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target, branch, reply_to) VALUES (?,?,?,?,?,?,?,?,?)').bind(a.key, a.kind, null, a.text, now, r[a.kind] === false && !a.replyTo ? now : null, a.target, a.branch || null, a.replyTo || null)));
   }
 
-  let lastRun = 0;
-  app.afterRequest(async now => {
-    if (now - lastRun < SYNC_MS) return;
-    lastRun = now;
-    await sync(now);
-  });
 
   async function siteCancelledOnApex(r, now, writes) {
     const j = await db.prepare("SELECT state, payload, result FROM transfer_jobs WHERE source = 'site' AND ref = ? AND state IN ('auto_done', 'entered', 'auto_pending', 'auto_sending')").get(String(r.id));
@@ -695,30 +481,11 @@ function setup(app) {
   }
 
   // ---- admin: the key, the status, a manual sync ----
+  // The website's link is the Firefox extension on the operations panel (the WooCommerce key was cancelled for good, 12-05).
   app.route('GET', '/api/site', async ctx => {
     await app.requireAdmin(ctx);
-    const c = await creds();
     const panelAt = Number(await setting('site_panel_at')) || null;
-    return { linked: !!c || (panelAt && ctx.now - panelAt < 6 * 3600000), panelAt: iso(panelAt), url: c?.url || 'https://eldahan.com.eg', keyEnd: c ? c.key.slice(-4) : null, lastSync: iso(Number(await setting('site_sync_at')) || null),
-      reviewError: await setting('site_reviews_error'), reviewsAt: iso(Number(await setting('site_reviews_at')) || null),
-      error: await setting('site_error'), errorAt: iso(Number(await setting('site_error_at')) || null), serverNow: iso(ctx.now) };
-  });
-  app.route('POST', '/api/site', async ctx => {
-    const who = await app.requireAdmin(ctx, 'admin');
-    const b = ctx.body;
-    if (b.action === 'key') {
-      const key = String(b.key || '').trim(), secret = String(b.secret || '').trim(), url = String(b.url || 'https://eldahan.com.eg').trim();
-      if (!/^ck_[a-f0-9]{20,64}$/.test(key) || !/^cs_[a-f0-9]{20,64}$/.test(secret)) fail(400, 'المفتاح لازم يبدأ بـ ck_ والسر بـ cs_');
-      if (!/^https:\/\/[a-z0-9.-]+$/i.test(url)) fail(400, 'invalid_url');
-      const c = { url, key, secret };
-      try { await wc(c, 'orders', { per_page: 1, _fields: 'id' }); } catch (e) { fail(400, 'المفتاح مش شغال: ' + e.message); }
-      await put('site_wc', await seal(JSON.stringify(c))); await put('site_sync_at', null); await put('site_error', null);
-      await app.audit('site_key_set', null, { actor: who.name, keyEnd: key.slice(-4) });
-      return { ok: true, sync: await syncNow(ctx.now) };
-    }
-    if (b.action === 'sync') return { ok: true, sync: await syncNow(ctx.now) };
-    if (b.action === 'unlink') { await put('site_wc', null); await app.audit('site_key_removed', null, { actor: who.name }); return { ok: true }; }
-    fail(400, 'invalid_action');
+    return { linked: !!(panelAt && ctx.now - panelAt < 6 * 3600000), panelAt: iso(panelAt), url: 'https://eldahan.com.eg', serverNow: iso(ctx.now) };
   });
 
   // ---- each site order matched to its Apex order (the monitor's list of online orders): who entered it and when ----
@@ -784,7 +551,7 @@ function setup(app) {
     const day = validDate(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);
     const rows = await db.prepare('SELECT s.*, d.actor AS dispatch_actor FROM site_orders s LEFT JOIN site_dispatch_actors d ON d.site_id = s.id WHERE s.day = ? ORDER BY s.id').all(day);
     const m = await apexMatch(day, rows);
-    return { day, apex: { linked: m.hasList, count: m.apexCount, unmatched: m.unmatched || [] }, linked: !!await creds() || (Number(await setting('site_panel_at')) || 0) > ctx.now - 6 * 3600000, lastSync: iso(Number(await setting('site_panel_at')) || Number(await setting('site_sync_at')) || null), error: await setting('site_error'), live: day === businessDay(ctx.now),
+    return { day, apex: { linked: m.hasList, count: m.apexCount, unmatched: m.unmatched || [] }, linked: (Number(await setting('site_panel_at')) || 0) > ctx.now - 6 * 3600000, lastSync: iso(Number(await setting('site_panel_at')) || null), error: null, live: day === businessDay(ctx.now),
       orders: rows.map(o => ({ id: o.id, status: o.status, fulfillment: o.fulfillment, excluded: EXCLUDED.has(o.status), scheduled: !!o.scheduled, branch: o.branch, driver: o.driver, dispatchActor: o.dispatch_actor || null,
         total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
       rules: { prep: TUNE.sitePrepMin, delivery: DELIVERY_MIN, transfer: TUNE.siteTransferMin }, serverNow: iso(ctx.now) };
@@ -810,9 +577,7 @@ function setup(app) {
     }
     return { day, count: out.length, orders: out };
   });
-  app.siteSync = sync;
-  // The transfer page's manual refresh asks for a fresh site snapshot without admin credentials.
-  app.siteSyncNow = syncNow;
+  app.siteAlerts = alerts;
 }
 
 export { setup, readNotes, KINDS };

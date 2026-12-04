@@ -17,7 +17,6 @@ function setup(app) {
     const history = (await db.prepare('SELECT MAX(imported_at) t FROM history_reports').get())?.t || null;
     const screens = Object.values(parseJson(await setting('talabat_screens'), {}));
     const liveScreen = screens.map(s => s.at).sort((a, b) => b - a)[0] || null;   // every screen's heartbeat comes from a live tab
-    const siteLinked = !!await setting('site_wc');
     // Server errors of this instance in the last 10 minutes (Karim 07-11: the writer's 500s ran for days unheard).
     const errs = (app.recentErrors || []).filter(e => now - Date.parse(e.at) < 10 * 60000);
     // An automatic transfer waiting for the writer more than 5 minutes.
@@ -38,8 +37,8 @@ function setup(app) {
         fix: 'افتح partner-app.talabat.com/live-orders على فايرفوكس اللي عليه الإضافة' },
       { id: 'writer', name: 'كاتب Apex على جهاز الكاشير', last: await num('apex_writer_seen'), after: 10, target: 'online', only: !!await setting('apex_writer_token_hash'),
         fix: 'اتأكد إن جهاز الكاشير شغال (الكاتب بيشتغل مع مرصد Apex)' },
-      { id: 'site', name: 'قراية أوردرات الموقع', last: siteLinked ? await num('site_sync_at') : null, after: 15, target: 'online', only: siteLinked,
-        error: await setting('site_error'), fix: 'راجع مفتاح الموقع في «الإدارة» (WooCommerce)' },
+      { id: 'site', name: 'إضافة الموقع على لوحة التشغيل (أوردرات الموقع)', last: await num('site_panel_at'), after: 15, target: 'online', only: !!await num('site_panel_at'),
+        fix: 'اتأكد إن فايرفوكس مفتوح على لوحة التشغيل المركزية لموقع eldahan.com.eg والإضافة شغالة' },
       { id: 'monitor', name: 'مرصد Apex على جهاز الكاشير (أوردرات الفروع)', last: app.ordersSeen ? await app.ordersSeen() : await num('orders_last_push'), after: 10, target: 'online', only: !!await setting('orders_token_hash'),
         fix: 'اتأكد إن جهاز الكاشير شغال ومتوصل بالنت' },
       { id: 'errors', name: 'السيرفر', bad: errs.length >= 5, since: errs.length ? Date.parse(errs[errs.length - 1].at) : null, target: 'online',

@@ -455,7 +455,6 @@ test('manual refresh reuses the completed queue when another Worker owns the bui
     const admin = await t.admin(), db = t.app.db;
     db.kind = 'd1';
     db.raw.prepare('INSERT INTO settings (key,value) VALUES (?,?)').run('transfer-build:' + day, String(now + 30000));
-    t.app.siteSyncNow = async () => ({ ok: true });
     const prepare = db.prepare;
     let completed = false;
     db.prepare = sql => {
@@ -469,7 +468,6 @@ test('manual refresh reuses the completed queue when another Worker owns the bui
     const r = await admin('POST', '/api/transfer/refresh');
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.manualRefresh.queueAt, new Date(now).toISOString());
-    assert.equal(r.body.manualRefresh.siteOk, true);
     assert.deepEqual(r.body.orders, []);
   } finally { await t.close(); }
 });

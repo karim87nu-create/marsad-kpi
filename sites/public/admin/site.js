@@ -303,26 +303,14 @@ window.MarsadSite = function MarsadSite(ctx) {
     } catch (e) { $('talKeyNote').textContent = e.message; }
   };
 
-  // ---------- الإدارة: the WooCommerce key ----------
+  // ---------- الإدارة: the website's link (the Firefox extension on the operations panel; the WooCommerce key is gone for good) ----------
   async function renderKey(isAdmin) {
     $('siteKeyPanel').hidden = !isAdmin;
     if (!isAdmin) return;
     const s = await api('/api/site');
-    $('siteKeyStatus').replaceChildren(s.keyEnd ? pill('متربط · المفتاح ينتهي بـ ' + s.keyEnd, 'ok') : pill('ربط تقارير الموقع غير متاح', 'warn'), ' ',
-      h('span', { className: s.error ? 'error' : 'muted', textContent: s.error ? 'آخر محاولة فشلت: ' + s.error : s.lastSync ? 'آخر قراءة ' + t12(s.lastSync) : '' }),
-      h('p', { className: s.reviewError ? 'error' : 'muted', textContent: s.reviewError ? 'تعذرت قراءة تقييمات الموقع: ' + s.reviewError : s.reviewsAt ? 'آخر قراءة للتقييمات ' + t12(s.reviewsAt) : 'لسه مفيش قراءة للتقييمات' }),
-      h('p', { className: 'muted', textContent: s.panelAt ? 'آخر وصول من إضافة الموقع ' + t12(s.panelAt) : 'لسه مفيش تحديث من إضافة الموقع' }));
-    $('siteSync').hidden = $('siteUnlink').hidden = !s.linked;
+    $('siteKeyStatus').replaceChildren(s.linked ? pill('متربط · إضافة فايرفوكس شغالة', 'ok') : pill('إضافة الموقع واقفة', 'warn'), ' ',
+      h('span', { className: 'muted', textContent: s.panelAt ? 'آخر وصول من إضافة الموقع ' + t12(s.panelAt) : 'لسه مفيش تحديث من إضافة الموقع' }));
   }
-  $('siteKeyForm').onsubmit = async e => {
-    e.preventDefault(); const f = e.target;
-    $('siteKeyNote').textContent = 'بجرب المفتاح على الموقع…';
-    try { const r = await api('/api/site', { method: 'POST', body: { action: 'key', key: f.elements.key.value.trim(), secret: f.elements.secret.value.trim() } }); f.reset();
-      $('siteKeyNote').textContent = 'اتربط. اتقرا ' + (r.sync?.orders ?? 0) + ' أوردر؛ الباقي هيكمل كل دقيقة.'; renderKey(true); }
-    catch (x) { $('siteKeyNote').textContent = x.message; }
-  };
-  $('siteSync').onclick = async () => { try { const r = await api('/api/site', { method: 'POST', body: { action: 'sync' } }); $('siteKeyNote').textContent = r.sync?.error ? 'فشلت: ' + r.sync.error : 'اتقرا ' + (r.sync?.orders ?? 0) + ' أوردر اتغير.'; renderKey(true); } catch (x) { $('siteKeyNote').textContent = x.message; } };
-  $('siteUnlink').onclick = async () => { if (!confirm('فك ربط الموقع؟ المرصد هيبطل يقرا الأوردرات الجديدة.')) return; try { await api('/api/site', { method: 'POST', body: { action: 'unlink' } }); renderKey(true); } catch (x) { $('siteKeyNote').textContent = x.message; } };
 
   // ---------- الإدارة: WhatsApp for Talabat customers (WhatsApp Web on the Talabat monitor PC) ----------
   async function renderWhatsApp(isAdmin) {
