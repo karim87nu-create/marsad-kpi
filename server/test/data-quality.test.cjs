@@ -19,7 +19,7 @@ test('data quality: unlinked Apex names, unsent WhatsApp and unread ratings are 
     assert.ok(d.summary.warn >= 2);
 
     assert.equal((await admin('PUT', '/api/apex-names', { apexName: 'MARSAD', kind: 'account' })).status, 200);
-    d = (await admin('GET', '/api/data-quality')).body;
+    d = (await admin('GET', '/api/data-quality?fresh=1')).body;
     assert.equal(d.items.find(x => x.id === 'apex-names').count, 1, 'a classified name is no longer counted');
     assert.equal(d.items.find(x => x.id === 'whatsapp').state, 'ok');
     assert.equal((await t.call('GET', '/api/data-quality')).status, 401);

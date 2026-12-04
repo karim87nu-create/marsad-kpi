@@ -9,9 +9,17 @@ function setup(app) {
   const { db } = app;
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
 
+  // Karim 12-04: the page is opened often and reads a week of order data, so one answer is kept for a minute.
+  let cached = null;
   app.route('GET', '/api/data-quality', async ctx => {
     await app.requireAdmin(ctx);
-    const now = ctx.now, day = businessDay(now), items = [];
+    if (cached && ctx.now - cached.at < 60000 && !ctx.query?.fresh) return cached.v;
+    const v = await build(ctx.now);
+    cached = { at: ctx.now, v };
+    return v;
+  });
+  async function build(now) {
+    const day = businessDay(now), items = [];
     const add = (id, title, state, detail, fix, extra) => items.push({ id, title, state, detail, fix: state === 'ok' ? '' : fix, ...extra });
     const mins = t => t ? Math.round((now - t) / 60000) : null;
 
@@ -59,8 +67,9 @@ function setup(app) {
 
     const order = { bad: 0, warn: 1, ok: 2 };
     items.sort((a, b) => order[a.state] - order[b.state]);
-    return { day, serverNow: iso(now), summary: { bad: items.filter(x => x.state === 'bad').length, warn: items.filter(x => x.state === 'warn').length, ok: items.filter(x => x.state === 'ok').length }, items };
-  });
+    const out = { day, serverNow: iso(now), summary: { bad: items.filter(x => x.state === 'bad').length, warn: items.filter(x => x.state === 'warn').length, ok: items.filter(x => x.state === 'ok').length }, items };
+    return out;
+  }
 }
 
 export { setup };
