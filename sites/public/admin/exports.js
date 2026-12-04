@@ -195,9 +195,9 @@ window.MarsadExports = function MarsadExports(ctx) {
     const list = platforms.days;
     const H = v => ({ v, s: 'head', b: true }), DT = q('تفاصيل الإلغاءات'), RT = q('نسبه الالغاءات'), CL = q('وقت غلق طلبات والتقييم'), CM = q('الكومنتات والشكاوي'), C = X().col;
     const shortBranch = name => branchOf(name)?.short || 'فرع غير معروف';
-    // Karim's file lists every cancellation, with «محمّل على المطعم؟» نعم / لا (the restaurant's own cancellations are the «نعم»).
+    // Karim (12-05): only the cancellations charged to the restaurant (the avoidable ones) count; everything else is outside our work.
     const charged = c => /^vendor$/i.test(String(c.owner || '').trim());
-    const det = platforms.list.map(c => ({
+    const det = platforms.list.filter(charged).map(c => ({
       ...c, month: c.day.slice(0, 7), branch: shortBranch(c.branch), raw: c.reason, charged: charged(c),
       reason: c.reason ? reasonOf(c.reason) : /^(?:REJECTED|(?:الطلب|طلب) مرفوض)$/i.test(c.status || '') ? REASONS[0] : charged(c) ? REASONS[8] : REASONS[4],
     }));
@@ -225,11 +225,10 @@ window.MarsadExports = function MarsadExports(ctx) {
     const totalRow = rl + 1;
     sheets.push({ name: 'نسبه الالغاءات', widths: [22, 16, 16, 18, 16], freeze: 2, merges: ['A1:E1'], heights: [36], rows: ratio });
     // «تحليل الأسباب»: each reason, how many, and how many the restaurant carries.
-    const why = [[{ v: 'أسباب الإلغاء ' + label(), s: 'title', b: true, big: true }], ['سبب الإلغاء', 'إجمالي التكرار', 'محمّل على المطعم', 'غير محمّل'].map(H)];
-    REASONS.forEach((nm, i) => { const r = 3 + i, n = det.filter(x => x.reason === nm); why.push([nm, F('COUNTIF(' + DT + '!$F:$F,A' + r + ')', n.length), F('COUNTIFS(' + DT + '!$F:$F,A' + r + ',' + DT + '!$G:$G,"نعم")', n.filter(x => x.charged).length), F('COUNTIFS(' + DT + '!$F:$F,A' + r + ',' + DT + '!$G:$G,"لا")', n.filter(x => !x.charged).length)]); });
-    const wl = 2 + REASONS.length;
-    why.push([{ v: 'الإجمالي', s: 'sub', b: true }, ...['B', 'C', 'D'].map((c, j) => F('SUM(' + c + '3:' + c + wl + ')', j === 0 ? det.length : j === 1 ? det.filter(x => x.charged).length : det.filter(x => !x.charged).length, { s: 'sub', b: true }))]);
-    sheets.push({ name: 'تحليل الأسباب', widths: [24, 16, 18, 14], freeze: 2, merges: ['A1:D1'], heights: [36], rows: why });
+    const why = [[{ v: 'أسباب الإلغاء ' + label(), s: 'title', b: true, big: true }], ['سبب الإلغاء', 'إجمالي التكرار'].map(H)];
+    REASONS.forEach((nm, i) => { const r = 3 + i; why.push([nm, F('COUNTIF(' + DT + '!$F:$F,A' + r + ')', det.filter(x => x.reason === nm).length)]); });
+    why.push([{ v: 'الإجمالي', s: 'sub', b: true }, F('SUM(B3:B' + (2 + REASONS.length) + ')', det.length, { s: 'sub', b: true })]);
+    sheets.push({ name: 'تحليل الأسباب', widths: [24, 16], freeze: 2, merges: ['A1:B1'], heights: [36], rows: why });
     // Talabat: each branch's rating and competitor's, and closing time (the last closure of the day).
     const close = [['التاريخ', 'الفرع', 'تقييم اليوم', 'تقييم المنافس اليوم', 'وقت الغلق'].map(H)], lastRow = {};
     const sameDayRatings = new Map((cs.ratings || []).map(r => [r.day + '|' + branchOf(r.branch)?.short, r]));
