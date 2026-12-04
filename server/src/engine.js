@@ -112,7 +112,10 @@ function setup(app) {
     const w = dayWindow(date), from = w.start - 12 * 3600000;
     const [ev, ses, h, dec, asg] = await Promise.all([db.prepare('SELECT MAX(id) m FROM events').get(), db.prepare('SELECT MAX(COALESCE(revoked_at, 0)) m, COUNT(*) n FROM employee_sessions').get(), app.dayHistory(date, now),
       db.prepare('SELECT MAX(id) m FROM shift_decisions').get(), db.prepare('SELECT MAX(decided_at) m, COUNT(*) n FROM call_assignments').get()]);
-    const key = [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, now >= w.end + 12 * 3600000 ? 'settled' : Math.floor(now / 5000)].join('|');
+    // Karim 12-05: a day that ended more than 12 hours ago is settled — a new call today must not throw away last week's work
+    // (a KPI week plus the week before is 14 days and took 40 s+ because every day was worked out again).
+    const settled = now >= w.end + 12 * 3600000;
+    const key = (settled ? [date, h.key, dec.m, asg.m, asg.n, 'settled'] : [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, Math.floor(now / 5000)]).join('|');
     if (cache.has(key)) return cache.get(key);
     const [people, rows, allEvents, decisions, samples] = await Promise.all([names(),
       db.prepare('SELECT * FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ? ORDER BY issued_at').all(w.end, from),
@@ -167,7 +170,7 @@ function setup(app) {
     const out = { date, window: { start: iso(w.start), operatingEnd: iso(w.operatingEnd), end: iso(w.end) }, sessions: daySessions, states, calls: allCalls, employees,
       history: { report: h.report, queues: h.queues, missed: h.missed, attribution: matched.summary, unattributed: matched.unattributed, assigned: matched.assigned }, slots: slotsOf(w, h.records, states, samples), serverNow: iso(now) };
     Object.defineProperty(out, 'raw', { value: { sessions, states, records: h.records } });
-    if (cache.size > 12) cache.delete(cache.keys().next().value);
+    if (cache.size > 40) cache.delete(cache.keys().next().value);
     cache.set(key, out);
     return out;
   }

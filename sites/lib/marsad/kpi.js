@@ -177,9 +177,9 @@ function setup(app) {
   async function build(from, to, ctx) {
     const n = daysOf(from, to).length;
     const pTo = addDays(from, -1), pFrom = addDays(from, -n);
-    const [cc, br, pcc, pbr] = await Promise.all([callCenter(from, to, ctx.now), branches(from, to), callCenter(pFrom, pTo, ctx.now).catch(() => null), branches(pFrom, pTo)]);
-    // The linked numbers (perf.js): the same employees, plus anyone on the shift table who did not work.
-    const [pf, ppf] = app.perfRange ? await Promise.all([app.perfRange(from, to, ctx.now).catch(() => null), app.perfRange(pFrom, pTo, ctx.now).catch(() => null)]) : [null, null];
+    // 12-05: the period before is only for the arrows next to each number. It is worked out after the current one, and if the
+    // page is already close to the server's time limit it is left out this time (its days stay cached, so the next ask has it).
+    const started = Date.now();
     const names = new Map((await db.prepare('SELECT id, name FROM employees').all()).map(e => [e.id, e.name]));
     const merge = (list, p) => {
       if (!p) return list;
@@ -187,18 +187,28 @@ function setup(app) {
       for (const e of p.employees) if (!list.some(x => x.id === e.employeeId) && (e.rosterDays || e.missedMine)) out.push({ id: e.employeeId, name: names.get(e.employeeId) || '—', calls: 0, ...e });
       return out;
     };
-    const [qa, pqa] = app.qaRange ? await Promise.all([app.qaRange(from, to), app.qaRange(pFrom, pTo)]) : [null, null];
     const withQa = (list, q) => {
       if (!q) return list;
       const out = list.map(e => ({ ...e, ...(q.employees.get(e.id) || {}) }));
       for (const [id, x] of q.employees) if (!out.some(e => e.id === id)) out.push({ id, name: names.get(id) || '—', calls: 0, ...x });
       return out;
     };
-    const [bx, pbx] = await Promise.all([branchExtras(from, to, br.map(b => b.name)), branchExtras(pFrom, pTo, pbr.map(b => b.name))]);
     const withBx = (list, x) => list.map(b => ({ ...b, ...(x.get(b.name) || {}) }));
-    const [sup, psup] = await Promise.all([supervisors(from, to), supervisors(pFrom, pTo)]);
-    // 12-03 (Karim): a management user («إداري») takes calls like anyone but is not ranked and does not move the team's averages.
-    // Their own numbers are kept apart (managers) so nothing is lost.
+    const period = async (f, t, soft) => {
+      const [cc, br] = await Promise.all([callCenter(f, t, ctx.now), branches(f, t)].map(p => soft ? p.catch(() => null) : p));
+      if (!cc) return null;
+      const [pf, qa, sup] = await Promise.all([app.perfRange ? app.perfRange(f, t, ctx.now).catch(() => null) : null, app.qaRange ? app.qaRange(f, t).catch(() => null) : null, supervisors(f, t)]);
+      const bx = await branchExtras(f, t, br.map(b => b.name));
+      return { cc, br, pf, qa, sup, bx };
+    };
+    const now0 = await period(from, to, false);
+    const { cc, br, pf, qa, sup, bx } = now0;
+    let before = null;
+    const budget = 24000 - (Date.now() - started);
+    if (budget > 3000) {
+      before = await Promise.race([period(pFrom, pTo, true).catch(() => null), new Promise(r => setTimeout(() => r(null), budget))]);
+    }
+    const [pcc, pbr, ppf, pqa, psup, pbx] = before ? [before.cc, before.br, before.pf, before.qa, before.sup, before.bx] : [null, [], null, null, [], new Map()];
     const mids = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
     const apart = list => ({ staff: list.filter(e => !mids.has(e.id)), managers: list.filter(e => mids.has(e.id)) });
     const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
