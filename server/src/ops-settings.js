@@ -71,6 +71,7 @@ function setup(app) {
         raw.values[d.key] = v; what = { key: d.key, value: v };
       }
     }
+    raw.legacyCleared = true;
     await put('tune', raw);
     const saved = applyTune(raw);
     await app.audit?.('tune', null, { actor: who.name, ...what });
