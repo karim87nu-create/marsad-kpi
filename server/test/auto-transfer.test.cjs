@@ -442,3 +442,31 @@ test('auto transfer: a website order with no branch yet follows the district its
   assert.equal(right.ok, true, right.why.join());
   assert.equal(right.body.branchNo, 2);
 });
+
+test('Gardenia City uses the incoming website branch and only its own Apex area and delivery fee', () => {
+  const address = 'كمبوند جاردينيا سيتي، شارع السويس عمارة ٥ بوابة ٢';
+  const order = base({ source: 'site', apexBranch: 2, branchRule: 1, customer: {
+    name: 'عميل تجريبي', phone: '01000000001', address, siteArea: 'جاردينيا سيتي'
+  } });
+  const wrongBranch = { no: 332, branch: 1, service: 40, name: 'التجمع الأول' };
+  const own = { no: 9901, branch: 2, service: 48, name: 'كومبوند جاردينيا سيتي (مدينة نصر)' };
+  const ownTalabat = { no: 9902, branch: 2, service: 52, name: 'جاردينيا سيتي طلبات - مدينة نصر' };
+  const cfg = { ...X, locations: [wrongBranch, own, ownTalabat] };
+  const site = decide(order, cfg);
+  assert.equal(site.ok, true, site.why.join(' '));
+  assert.equal(site.body.branchNo, 2);
+  assert.equal(site.body.locationNo, own.no);
+  assert.match(site.body.customer.address, /جاردينيا سيتي/);
+  const talabat = decide({ ...order, source: 'talabat', customer: { ...order.customer, siteArea: null, talabatArea: 'Gardenia City' } }, cfg);
+  assert.equal(talabat.ok, true, talabat.why.join(' '));
+  assert.equal(talabat.body.branchNo, 2);
+  assert.equal(talabat.body.locationNo, ownTalabat.no);
+  for (const vals of [[wrongBranch], [own, { ...own, no: 9955, service: 55 }]]) {
+    const blocked = decide(order, { ...cfg, locations: vals });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.why.join(' '), /جاردينيا سيتي.*محتاجة تحديد/);
+    assert.doesNotMatch(blocked.why.join(' '), /الفرع على الموقع مش فرع العنوان/);
+  }
+  const blankFee = decide(order, { ...cfg, locations: [{ ...own, service: null }] });
+  assert.match(blankFee.why.join(' '), /ملهاش سعر توصيل/);
+});

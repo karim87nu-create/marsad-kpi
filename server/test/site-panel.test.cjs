@@ -410,7 +410,10 @@ test('website central panel: an order whose address names another branch is move
       o(41005, 'التجمع الخامس', { stage: 2 }),                        // prepared: left alone
       o(41006, 'التجمع الخامس', { fulfillment: 'pickup' }),            // pickup: the customer chose the branch
       o(41007, 'التجمع الخامس', { driver: { name: 'محمد' } }),         // has a driver
-      o(41008, 'شارع التسعين')                                        // no district named
+      o(41008, 'شارع التسعين'),                                       // no district named
+      o(41018, 'كمبوند جاردينيا سيتي، شارع السويس عمارة ٥', { branchId: 'nasr-city' }),
+      o(41019, 'التجمع الأول، عمارة ٥', { deliveryArea: 'Gardenia City' }),
+      o(41020, 'كمبوند Gardenia City، طريق السويس عمارة ٥', { branchId: 'madinaty-craft-zone', branchName: 'مدينتي' })
     ])).body.assign;
     assert.deepEqual(r.map(a => [a.orderId, a.branchId, a.change]), [[41001, 'tagamoa-cloud', true], [41004, 'tagamoa-cloud', true]]);
     t.advance(11 * 60000);

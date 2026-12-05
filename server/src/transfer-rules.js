@@ -54,15 +54,29 @@ const NEIGHBOURHOOD = /(?:^| )(?:ال)?حي (?:جاردينيا|جردينيا|�
 const compoundWords = text => norm(text).replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim().replace(NEIGHBOURHOOD, ' ').replace(/\s+/g, ' ').trim();
 const compoundPatterns = COMPOUNDS.map(([name, exact]) => ({ name, exact, anywhere: new RegExp('(?:^| )' + exact.source.slice(1, -1) + '(?: |$)') }));
 
+const foundCompound = (address, area) => [area, address].map(text => compoundPatterns.find(p => p.anywhere.test(compoundWords(text)))).find(Boolean);
+export const isGardeniaCity = (address, area) => foundCompound(address, area)?.name === 'جاردينيا سيتي';
+
 export function compoundArea(address, area, source, branch, locations = []) {
-  const found = [area, address].map(text => compoundPatterns.find(p => p.anywhere.test(compoundWords(text)))).find(Boolean);
+  const found = foundCompound(address, area);
   if (!found) return null;
   const { name: addAddress, exact } = found;
   const branchNo = Number(branch);
   if (branchNo === 1) return { no: source === 'talabat' ? 355 : 332, addAddress };
-  const matches = locations.filter(l => branchNo && Number(l.branch) === branchNo && Number(l.no) > 0 && exact.test(compoundWords(l.name)
-    .replace(/^(?:كمبوند|كومبوند|كمباوند|كومباوند|compound) /, '').replace(/ (?:طلبات|talabat|الموقع)$/, '')));
-  const preferred = matches.filter(l => /(?:طلبات|talabat)\s*$/i.test(l.name) === (source === 'talabat'));
+  const title = l => {
+    let s = compoundWords(l.name);
+    // A branch may append its own name and the platform to its Gardenia entry.
+    // The Apex row still has to explicitly belong to the incoming branch.
+    if (addAddress === 'جاردينيا سيتي') {
+      const own = { 2: 'مدينه نصر|nasr city', 3: 'مدينتي|madinaty' }[branchNo];
+      if (own) s = s.replace(new RegExp('^(?:' + own + ') | (?:' + own + ')$', 'g'), '');
+    }
+    return s;
+  };
+  const platform = l => /(?:^| )(?:طلبات|talabat)(?: |$)/i.test(title(l));
+  const matches = locations.filter(l => branchNo && Number(l.branch) === branchNo && Number(l.no) > 0 &&
+    exact.test(title(l).replace(/^(?:كمبوند|كومبوند|كمباوند|كومباوند|compound) /, '').replace(/ (?:طلبات|talabat|الموقع)$/, '')));
+  const preferred = matches.filter(l => platform(l) === (source === 'talabat'));
   const candidates = [...new Set((preferred.length ? preferred : matches).map(l => Number(l.no)))];
   return { no: candidates.length === 1 ? candidates[0] : null, addAddress };
 }

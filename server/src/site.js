@@ -443,7 +443,7 @@ function setup(app) {
     if (board === 'central') {
       const cand = list.filter(o => Number.isInteger(Number(o?.id)) && Object.hasOwn(APEX_BRANCH_LABELS, o.branchId) && (Number(o.stage) || 0) <= 1 && !textOf(o.driver).trim() &&
         /^delivery$/i.test(String(o.fulfillment || '').trim()) && !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
-      const want = cand.map(o => [o, branchByAddress(panelAddress(o))]).filter(([o, b]) => b && b !== o.branchId);
+      const want = cand.map(o => [o, branchByAddress(panelAddress(o), o.branchId, panelArea(o))]).filter(([o, b]) => b && b !== o.branchId);
       if (want.length) {
         const ids = want.map(([o]) => String(Number(o.id)));
         const done = new Set((await db.prepare(`SELECT ref FROM transfer_jobs WHERE source = 'site' AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids)).map(r => String(r.ref)));

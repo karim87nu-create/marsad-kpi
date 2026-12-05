@@ -127,9 +127,11 @@ export function decide(o, x) {
   let branch = Number(o.apexBranch) || null;
   const pickup = o.fulfillment === 'pickup';   // website or Talabat (11-15)
   const sourceArea = o.customer?.talabatArea || o.customer?.siteArea;
-  // Karim 12-05 (#33099): the address names another branch than the panel's — never written under the wrong one; the extension moves it first.
-  if (o.source === 'site' && o.branchRule && o.branchRule !== branch) why.push('الفرع على الموقع مش فرع العنوان — بيتصلّح');
   const forcedCompound = !pickup && compoundArea(o.customer?.address, sourceArea, o.source, branch, x.locations);
+  // A Gardenia order keeps the branch provided by the website, even when a
+  // previously cached queue row still carries the old address-based branch rule.
+  const gardeniaAssigned = !!branch && forcedCompound?.addAddress === 'جاردينيا سيتي';
+  if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) why.push('الفرع على الموقع مش فرع العنوان — بيتصلّح');
   let loc = null, locHow = null;
   if (pickup) { loc = PICKUP_AREAS[branch]?.no ?? null; locHow = 'pickup'; }
   else if (forcedCompound) { loc = forcedCompound.no; locHow = 'rule'; }
