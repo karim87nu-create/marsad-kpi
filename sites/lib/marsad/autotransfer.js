@@ -62,16 +62,55 @@ export function reasonKind(r) {
   if ((m = /^خصم مش واضح مين بيدفعه(?::\s*(.+))?$/.exec(s))) return ['خصم مش واضح مين بيدفعه', m[1] || null];
   return [s.length > 120 ? s.slice(0, 120) + '…' : s, null];
 }
+// A queue decision is not proof of a live write. Reconcile for reporting only; leave the
+// original hold and all transfer/notification behavior untouched.
+const reportKey = (source, ref, day) => source + ':' + ref + ':' + day;
+const sourceKind = { talabat: 'طلبات', site: 'الموقع' };
+export function transferReportOutcomes(rows, apexRows) {
+  const exact = new Map(), byNo = new Map();
+  for (const a of apexRows) {
+    const src = a.kind === sourceKind.talabat ? 'talabat' : a.kind === sourceKind.site ? 'site' : null;
+    if (!src || !a.no) continue;
+    const receipt = reportKey(src, a.no, a.day), existing = byNo.get(receipt);
+    if (!byNo.has(receipt) || !existing) byNo.set(receipt, a.ref || null);
+    else if (a.ref && a.ref !== existing) byNo.set(receipt, 'conflict');
+    if (!/^\d+$/.test(a.ref || '')) continue;
+    const k = reportKey(src, a.ref, a.day);
+    (exact.get(k) || exact.set(k, new Set()).get(k)).add(String(a.no));
+  }
+  return rows.map(r => {
+    const mode = r.job_mode, resultMode = r.job_result_mode;
+    const live = mode === 'live' && (!resultMode || resultMode === 'live');
+    const liveWrite = r.job_state === 'auto_done' && live && /^\d+$/.test(String(r.job_order_no || ''));
+    const refs = exact.get(reportKey(r.source, r.ref, r.day));
+    const manualKey = reportKey(r.source, r.manual_apex, r.day);
+    // A manual link must point to an observed receipt of the right platform and must
+    // not contradict a durable source ID. A short hashtag/candidate is never proof.
+    const manualVerified = !!r.manual_apex && byNo.has(manualKey) && (!byNo.get(manualKey) || byNo.get(manualKey) === String(r.ref));
+    const apexConfirmed = r.manual_set ? manualVerified : refs?.size === 1;
+    let outcome;
+    if (liveWrite || apexConfirmed) outcome = r.decision === 'wait' ? 'recovered' : liveWrite && r.employee_name === 'المرصد آلي' ? 'auto' : 'registered';
+    else if (/cancel|rejected|failed|refund/i.test(String(r.source_status || ''))) outcome = 'closed';
+    else if (['auto_pending','auto_sending','auto_retry_pending'].includes(r.job_state)) outcome = live ? 'pending' : 'trial';
+    else if (r.job_state === 'auto_failed' && live) outcome = 'failed';
+    else if (r.decision === 'would' || ['test','shadow'].includes(mode) && String(r.job_state || '').startsWith('auto_')) outcome = 'trial';
+    else if (r.decision === 'sent') outcome = 'unconfirmed';
+    else outcome = 'staff';
+    return { ...r, outcome };
+  });
+}
 export function autoReport(rows) {
-  const by = { talabat: { all: 0, auto: 0, would: 0, staff: 0 }, site: { all: 0, auto: 0, would: 0, staff: 0 } }, reasons = new Map();
+  const zero = () => ({ all: 0, auto: 0, would: 0, staff: 0, recovered: 0, registered: 0, pending: 0, failed: 0, closed: 0, unconfirmed: 0, legacy: 0 });
+  const by = { talabat: zero(), site: zero() }, reasons = new Map();
   for (const r of rows) {
-    const t = by[r.source] || (by[r.source] = { all: 0, auto: 0, would: 0, staff: 0 });
+    const t = by[r.source] || (by[r.source] = zero());
     t.all++;
-    if (r.decision === 'sent') { t.auto++; continue; }
-    if (r.decision === 'would') { t.would++; continue; }
+    const status = r.outcome || (r.decision === 'sent' ? 'auto' : r.decision === 'would' ? 'trial' : 'staff');
+    const key = status === 'trial' ? 'would' : status;
+    if (status !== 'staff' && status !== 'recovered') { t[key]++; continue; }
     const all = activeReasons(r.reasons);
-    if (!all.length && readReasons(r.reasons).includes(LEGACY_NEW_ORDER_HOLD)) continue;
-    t.staff++;
+    if (!all.length && readReasons(r.reasons).includes(LEGACY_NEW_ORDER_HOLD) && status === 'staff') { t.legacy++; continue; }
+    t[key]++;
     const real = all.filter(x => !BEFORE.has(x)), use = real.length ? real : [all[0] || 'غير معروف'];
     const byKind = new Map();
     for (const reason of use) {
@@ -80,17 +119,25 @@ export function autoReport(rows) {
       if (detail) byKind.get(kind).add(detail);
     }
     for (const [kind, details] of byKind) {
-      const e = reasons.get(kind) || { reason: kind, orders: 0, talabat: 0, site: 0, details: new Map(), codes: [] };
-      e.orders++; e[r.source] = (e[r.source] || 0) + 1;
-      for (const detail of details) e.details.set(detail, (e.details.get(detail) || 0) + 1);
-      if (e.codes.length < 8) e.codes.push((r.source === 'talabat' ? 'طلبات #' : 'الموقع #') + (r.code || r.ref));
+      const e = reasons.get(kind) || { reason: kind, orders: 0, recovered: 0, talabat: 0, site: 0, details: new Map(), codes: [], recoveredCodes: [] };
+      const code = (r.source === 'talabat' ? 'طلبات #' : 'الموقع #') + (r.code || r.ref);
+      if (status === 'recovered') {
+        e.recovered++;
+        if (e.recoveredCodes.length < 8) e.recoveredCodes.push(code);
+      } else {
+        e.orders++; e[r.source] = (e[r.source] || 0) + 1;
+        for (const detail of details) e.details.set(detail, (e.details.get(detail) || 0) + 1);
+        if (e.codes.length < 8) e.codes.push(code);
+      }
       reasons.set(kind, e);
     }
   }
   const staff = Object.values(by).reduce((n, t) => n + t.staff, 0);
-  return { totals: by, staff, reasons: [...reasons.values()].sort((a, b) => b.orders - a.orders).map(e => ({ ...e, share: staff ? Math.round(e.orders / staff * 100) : 0,
+  const recovered = Object.values(by).reduce((n, t) => n + t.recovered, 0);
+  return { totals: by, staff, recovered, reasons: [...reasons.values()].sort((a, b) => b.orders - a.orders || b.recovered - a.recovered).map(e => ({ ...e, share: staff ? Math.round(e.orders / staff * 100) : 0,
     details: [...e.details].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([name, n]) => ({ name, n })) })) };
 }
+
 
 export function decide(o, x) {
   if (!o || o.done || o.apex || o.out) return null;
@@ -453,8 +500,35 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.from || '')) ? ctx.query.from : to;
-    const rows = await db.prepare('SELECT source, ref, day, code, decision, reasons FROM auto_transfer_log WHERE day BETWEEN ? AND ? LIMIT 20000').all(from, to);
-    return { from, to, ...autoReport(rows) };
+    const rows = await db.prepare(`SELECT a.source, a.ref, a.day, a.code, a.decision, a.reasons,
+      j.state AS job_state, j.employee_name, json_extract(j.payload, '$.db') AS job_mode,
+      json_extract(j.result, '$.db') AS job_result_mode, json_extract(j.result, '$.orderNo') AS job_order_no,
+      COALESCE(t.status, s.status) AS source_status,
+      CASE WHEN tl.talabat_id IS NOT NULL OR sl.site_id IS NOT NULL THEN 1 ELSE 0 END AS manual_set,
+      COALESCE(tl.apex_no, sl.apex_no) AS manual_apex
+      FROM auto_transfer_log a
+      LEFT JOIN transfer_jobs j ON j.source = a.source AND j.ref = a.ref AND j.day = a.day
+      LEFT JOIN talabat_orders t ON a.source = 'talabat' AND t.id = a.ref
+      LEFT JOIN site_orders s ON a.source = 'site' AND s.id = CAST(a.ref AS INTEGER)
+      LEFT JOIN talabat_links tl ON a.source = 'talabat' AND tl.talabat_id = a.ref AND tl.day = a.day
+      LEFT JOIN site_links sl ON a.source = 'site' AND sl.site_id = CAST(a.ref AS INTEGER) AND sl.day = a.day
+      WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC, a.at DESC LIMIT 20000`).all(from, to);
+    const apexRows = rows.length ? await db.prepare(`WITH evidence AS (
+      SELECT d.day, r.value FROM orders_days d, json_each(d.data, '$.online') r WHERE d.day BETWEEN ? AND ?
+      UNION ALL
+      SELECT d.day, r.value FROM orders_days d, json_each(d.data, '$.cancels') r WHERE d.day BETWEEN ? AND ?
+    ), ids AS (
+      SELECT day, CAST(json_extract(value, '$.no') AS TEXT) AS no, json_extract(value, '$.kind') AS kind,
+      CASE json_extract(value, '$.kind') WHEN 'الموقع' THEN json_extract(value, '$.sourceRefs.site.orderId')
+        WHEN 'طلبات' THEN json_extract(value, '$.sourceRefs.talabat.orderId') END AS ref
+      FROM evidence WHERE json_extract(value, '$.kind') IN ('الموقع','طلبات')
+    ) SELECT DISTINCT day, no, kind, CAST(ref AS TEXT) AS ref FROM ids
+      WHERE ref IS NOT NULL OR EXISTS (
+        SELECT 1 FROM site_links sl WHERE ids.kind = 'الموقع' AND sl.day = ids.day AND sl.apex_no = ids.no
+      ) OR EXISTS (
+        SELECT 1 FROM talabat_links tl WHERE ids.kind = 'طلبات' AND tl.day = ids.day AND tl.apex_no = ids.no
+      )`).all(from, to, from, to) : [];
+    return { from, to, ...autoReport(transferReportOutcomes(rows, apexRows)) };
   });
   app.route('POST', '/api/auto-transfer', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin'), b = ctx.body;

@@ -65,17 +65,26 @@ function setup(app) {
     return cache;
   };
   const locations = async () => {
-    const row = await db.prepare("SELECT data FROM orders_days WHERE data LIKE '%\"locations\"%' ORDER BY day DESC LIMIT 1").get();
+    const row = await db.prepare("SELECT data, day, received_at FROM orders_days WHERE json_array_length(data, '$.locations') > 0 ORDER BY day DESC LIMIT 1").get();
     const list = parseJson(row?.data, {})?.locations;
-    return Array.isArray(list) ? list : [];
+    return { list: Array.isArray(list) ? list : [], day: row?.day || null, receivedAt: row?.received_at || null };
   };
   app.route('GET', '/api/apex-areas', async ctx => {
     await app.requireAdmin(ctx);
-    const rules = await app.apexAreaRules(), locs = await locations();
+    const rules = await app.apexAreaRules(), catalog = await locations(), locs = catalog.list;
     const names = new Map(); for (const l of locs) if (!names.has(Number(l.no))) names.set(Number(l.no), String(l.name || ''));
-    return { groups: areaGroupList(locs, rules), apart: rules.apart.map(([a, b]) => ({ a, b, aName: names.get(a) || '', bName: names.get(b) || '' })),
+    const byNo = new Map();
+    for (const l of locs) {
+      const no = Number(l.no), branch = l.branch == null ? null : Number(l.branch);
+      if (!Number.isSafeInteger(no) || no <= 0) continue;
+      const entries = byNo.get(no) || [];
+      const service = l.service == null || !Number.isFinite(Number(l.service)) ? null : Number(l.service);
+      if (!entries.some(e => e.branch === branch && e.service === service)) entries.push({ branch, service });
+      byNo.set(no, entries);
+    }
+    return { snapshotDay: catalog.day, snapshotAt: catalog.receivedAt, groups: areaGroupList(locs, rules), apart: rules.apart.map(([a, b]) => ({ a, b, aName: names.get(a) || '', bName: names.get(b) || '' })),
       together: rules.together.map(([a, b]) => ({ a, b, aName: names.get(a) || '', bName: names.get(b) || '' })),
-      areas: [...names].map(([no, name]) => ({ no, name })).sort((x, y) => x.name.localeCompare(y.name, 'ar')) };
+      areas: [...names].map(([no, name]) => ({ no, name, branchFees: byNo.get(no) || [] })).sort((x, y) => x.name.localeCompare(y.name, 'ar')) };
   });
   app.route('POST', '/api/apex-areas', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');

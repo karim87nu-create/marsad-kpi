@@ -100,9 +100,9 @@ window.MarsadPerformance = function ({ api, h, $, kpi, state, table, exportSheet
     tableSheet('performanceCalls', 'مؤشرات الكول سنتر', teamCols, t ? [t] : []);
     tableSheet('performanceAgents', 'الموظفون', empCols, kpis?.employees || []);
     tableSheet('performanceSupervisors', 'المشرفون', supCols, kpis?.supervisors || []);
-    tableSheet('performanceAuto', 'التحويل الآلي', [named('المنصة'), numeric('اتراجعوا', 'all'), numeric('اتحوّلوا آلي', 'auto'), numeric('اتسابوا للموظف', 'staff'), numeric('كان هيتحوّل (تجربة)', 'would')],
+    tableSheet('performanceAuto', 'التحويل الآلي', [named('المنصة'), numeric('اتراجعوا', 'all'), numeric('اتحوّلوا آلي', 'auto'), numeric('لسه محتاج تدخل', 'staff'), numeric('اتسجل بعد الوقف', 'recovered'), numeric('في طابور التسجيل', 'pending'), numeric('فشل التسجيل', 'failed'), numeric('الإرسال من غير تأكيد', 'unconfirmed'), numeric('كان هيتحوّل (تجربة)', 'would')],
       Object.entries(auto?.totals || {}).map(([source, row]) => ({ name: names[source] || source, ...row })));
-    tableSheet('performanceAutoReasons', 'أسباب وقوف التحويل', [col('السبب', r => r.reason), numeric('عدد الأوردرات', 'orders'), percent('من الأوردرات اللي اتسابت', 'share'), numeric('طلبات', 'talabat'), numeric('الموقع', 'site')], auto?.reasons || []);
+    tableSheet('performanceAutoReasons', 'أسباب وقوف التحويل', [col('السبب', r => r.reason), numeric('لسه محتاج تدخل', 'orders'), numeric('اتسجل بعد الوقف', 'recovered'), percent('من الأوردرات اللي لسه محتاجة تدخل', 'share'), numeric('طلبات', 'talabat'), numeric('الموقع', 'site')], auto?.reasons || []);
     $('performanceExport').disabled = !!pending || !rendered.some(([, , r]) => r.length);
   }
   async function render() {

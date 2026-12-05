@@ -92,7 +92,7 @@
     <section id="view-transferReport" class="view page" hidden>
       <div class="blockh"><h2>التحويل الآلي: فروق الأسعار والأوردرات اللي ماتسجلتش</h2></div>
       <article class="panel"><h2>محتاج مراجعة <button class="ghost small" data-export="priceDiffs">تصدير Excel</button></h2><p class="muted">الأوردر بيتسجل على Apex حتى لو فيه فرق سعر. هنا كل أوردر سعره على Apex طلع مختلف عن طلبات أو الموقع (غير توصيل طلبات اللي بيتخصم عادي)، أو ماتسجلش، عشان تعدل السعر أو الصنف.</p><div id="priceDiffCards" class="cards"></div><div id="priceDiffs"></div></article>
-      <article class="panel"><h2>ليه الأوردرات اتسابت للموظف <button class="ghost small" data-export="autoReasons">تصدير Excel</button></h2><p class="muted">كل أوردر طلبات أو الموقع ماتحوّلش آلي في الفترة، والسبب اللي وقّفه. الصنف أو المنطقة اللي المرصد مش عارفها مكتوبة باسمها، عشان تتعلّم مرة واحدة.</p><div id="autoReasonCards" class="cards"></div><div id="autoReasons"></div></article>
+      <article class="panel"><h2>ليه الأوردرات اتسابت للموظف <button class="ghost small" data-export="autoReasons">تصدير Excel</button></h2><p class="muted">الأسباب بتفضل محفوظة حتى بعد التسجيل. «اتسجل بعد الوقف» معناه ظهر تأكيد على Apex الفعلي؛ «لسه محتاج تدخل» يعني آخر قرار كان وقف ومفيش تأكيد تسجيل. تجربة الكاتب مش تسجيل فعلي. ممكن يبقى للأوردر أكتر من سبب.</p><div id="autoReasonCards" class="cards"></div><div id="autoReasons"></div></article>
     </section>
     <section id="view-now" class="view">
       <p id="nowStale" class="stalebar" role="alert" hidden></p>
@@ -472,6 +472,7 @@
       <article class="panel" id="apexAreasPanel" hidden><h2>مناطق متكررة على Apex</h2>
         <p class="muted">المناطق اللي مكتوبة على Apex أكتر من مرة بنفس الاسم تقريبًا (زي «مدينتي» و«مدنتى»، أو «التجمع الخامس» و«التجمع الخامس طلبات») وليها نفس سعر التوصيل، المرصد بيعتبرها منطقة واحدة وهو بيتعلم وبيختار، وبياخد منها اللي تبع فرع الأوردر. لو منطقتين هنا مش نفس المكان افصلهم، ولو فيه منطقتين نفس المكان ومش ظاهرين هنا ضمّهم.</p>
         <div class="table-wrap"><table id="apexAreasTable"></table></div>
+        <div class="row"><label>بحث في مناطق Apex بالاسم أو الكود <input id="apexAreaLookup" type="search" placeholder="مثال: جاردينيا أو ٣٦٤"></label></div><p class="muted" id="apexAreaLookupAt"></p><div id="apexAreaLookupRows"></div>
         <div class="row"><select id="apexAreaA"></select> <select id="apexAreaB"></select> <button type="button" id="apexAreaJoin" class="secondary">دول نفس المنطقة</button></div>
         <div id="apexAreaRules" class="muted"></div>
         <p id="apexAreasNote" class="muted" role="status"></p>
@@ -620,8 +621,8 @@
 <script src="home.js?v=4"></script>
 <script src="daily.js?v=4"></script>
 <script src="trend.js?v=2"></script>
-<script src="performance.js?v=2"></script>
-<script src="app.js?v=75"></script>
+<script src="performance.js?v=3"></script>
+<script src="app.js?v=76"></script>
 </body>
 </html>
 

@@ -741,20 +741,25 @@
   let autoReasonRows = [];
   const autoReasonColumns = [
     { title: 'السبب', get: x => x.reason, cls: () => 'wrap' },
-    { title: 'عدد الأوردرات', get: x => x.orders, type: 'number' },
-    { title: 'من اللي اتسابوا للموظف', get: x => x.share, show: x => x.share + '%', type: 'number' },
-    { title: 'طلبات', get: x => x.talabat || 0, type: 'number' },
-    { title: 'الموقع', get: x => x.site || 0, type: 'number' },
+    { title: 'لسه محتاج تدخل', get: x => x.orders, type: 'number' },
+    { title: 'اتسجل بعد الوقف', get: x => x.recovered || 0, type: 'number' },
+    { title: 'من اللي لسه محتاجين تدخل', get: x => x.share, show: x => x.share + '%', type: 'number' },
+    { title: 'متبقي من طلبات', get: x => x.talabat || 0, type: 'number' },
+    { title: 'متبقي من الموقع', get: x => x.site || 0, type: 'number' },
     { title: 'الأصناف / المناطق', get: x => x.details.map(d => d.name + (d.n > 1 ? ' (' + d.n + ')' : '')).join('، '), cls: () => 'wrap' },
-    { title: 'أمثلة', get: x => x.codes.join('، '), cls: () => 'wrap' }];
+    { title: 'أمثلة لسه محتاجة تدخل', get: x => x.codes.join('، '), cls: () => 'wrap' },
+    { title: 'أمثلة اتسجلت بعد الوقف', get: x => (x.recoveredCodes || []).join('، '), cls: () => 'wrap' }];
   async function renderAutoReasons() {
     if (!isAdmin()) return;
     const d = await api('/api/auto-transfer/report?' + periodQuery());
     autoReasonRows = d.reasons;
-    const card = (label, t) => kpi(label, t.all ? Math.round(t.auto / t.all * 100) + '% آلي' : '—', !t.all ? '' : t.auto / t.all >= 0.8 ? 'good' : t.auto / t.all >= 0.5 ? 'warn' : 'bad',
-      t.all + ' أوردر · آلي ' + t.auto + (t.would ? ' · كان هيتحوّل ' + t.would : '') + ' · للموظف ' + t.staff);
+    const card = (label, t) => kpi(label, t.staff + ' لسه محتاج تدخل', t.staff ? 'warn' : 'good',
+      [t.all + ' اتراجعوا', 'اتسجل آلي ' + t.auto, 'اتسجل بعد الوقف ' + (t.recovered || 0),
+        ...[['اتسجل بمرجع Apex', t.registered], ['في طابور التسجيل', t.pending], ['فشل التسجيل', t.failed],
+          ['تجربة / معاينة', t.would], ['مغلق / ملغي', t.closed], ['الإرسال من غير تأكيد', t.unconfirmed], ['سجل قديم بلا سبب', t.legacy]]
+          .filter(([, n]) => n).map(([label, n]) => label + ' ' + n)].join(' · '));
     $('autoReasonCards').replaceChildren(card('طلبات', d.totals.talabat), card('الموقع', d.totals.site));
-    table('autoReasons', autoReasonColumns, d.reasons, { empty: 'مفيش أوردرات اتسابت للموظف في الفترة دي' });
+    table('autoReasons', autoReasonColumns, d.reasons, { empty: 'مفيش أسباب وقف مسجلة في الفترة دي' });
   }
 
   // ---------- التشغيل الآلي: Talabat screens, Apex writer, item stops and the links, out of «الإدارة» ----------
@@ -781,6 +786,22 @@
           h('button', { type: 'button', className: 'ghost', textContent: 'افصلها', title: 'دي مش نفس المنطقة', onclick: async () => {
             try { for (const y of g) if (y.no !== x.no) await areaRule('apart', x.no, y.no); say('apexAreasNote', 'اتفصلت ' + x.name); await renderApexAreas(); } catch (e) { say('apexAreasNote', e.message); } } })))) }
     ], d.groups || [], { empty: 'مفيش مناطق متكررة' });
+    const input = $('apexAreaLookup');
+    const paint = () => {
+      const q = input.value.trim().toLowerCase().replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660));
+      const rows = q ? (d.areas || []).filter(a => String(a.no) === q || a.name.toLowerCase().includes(q))
+        .flatMap(a => (a.branchFees || []).map(f => ({ no: a.no, name: a.name, branch: BR[f.branch] || 'مش محدد', service: f.service }))).slice(0, 60) : [];
+      table('apexAreaLookupRows', [
+        { title: 'الكود', get: a => a.no, type: 'number' },
+        { title: 'المنطقة', get: a => a.name },
+        { title: 'الفرع حسب قراءة Apex', get: a => a.branch },
+        { title: 'رسوم التوصيل', get: a => a.service == null ? 'غير محددة' : a.service + ' ج' },
+      ], rows, { empty: q ? 'مفيش منطقة بالاسم أو الكود ده في آخر قراءة' : 'اكتب اسم المنطقة أو كودها' });
+    };
+    input.oninput = paint; paint();
+    $('apexAreaLookupAt').textContent = d.snapshotAt && d.snapshotDay
+      ? 'آخر بيانات منطقة محفوظة: ' + new Date(d.snapshotAt).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' })
+      : 'مفيش قراءة مناطق محفوظة من Apex.';
     const opts = () => (d.areas || []).map(a => h('option', { value: a.no, textContent: a.name + ' (' + a.no + ')' }));
     $('apexAreaA').replaceChildren(...opts()); $('apexAreaB').replaceChildren(...opts());
     const rule = (r, kind) => h('div', { className: 'inline', style: 'gap:6px' }, h('span', { textContent: (kind === 'apart' ? 'مفصولين: ' : 'مضمومين: ') + r.aName + ' (' + r.a + ') و ' + r.bName + ' (' + r.b + ')' }),

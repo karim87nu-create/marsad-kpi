@@ -49,7 +49,7 @@ test('daily report: why orders were left to staff, by reason, with the dishes an
     { source: 'talabat', ref: '2', code: '752', decision: 'wait', reasons: 'صنف مش معروف على Apex: كبدة (+1) · منطقة «الرحاب 1» لسه ما اتعلمتش على Apex' },
     { source: 'site', ref: '3', code: '31001', decision: 'wait', reasons: 'اتحوّل للفرع على الموقع — غالباً اتسجل بإيد · صنف مش معروف على Apex: كبدة' },
     { source: 'site', ref: '4', code: '31002', decision: 'wait', reasons: 'لسه واصل · اتحوّل للفرع على الموقع — غالباً اتسجل بإيد' }]);
-  assert.deepEqual(r.totals.talabat, { all: 2, auto: 1, would: 0, staff: 1 });
+  assert.deepEqual([r.totals.talabat.all,r.totals.talabat.auto,r.totals.talabat.would,r.totals.talabat.staff], [2,1,0,1]);
   assert.equal(r.totals.site.staff, 2);
   const item = r.reasons.find(x => x.reason === 'صنف مش معروف على Apex');
   assert.equal(item.orders, 2); assert.deepEqual(item.details, [{ name: 'كبدة', n: 2 }]);
@@ -107,4 +107,56 @@ test('auto transfer: a Talabat pickup order takes the branch pickup area', async
   const locations = [{ no: 268, name: 'استلام مدينة نصر', branch: 2, service: 0 }];
   const d = decide(o, { now, locations, groups: null, picks: new Map() });
   assert.ok(!d.why.some(w => /استلام|منطقة/.test(w)), d.why.join(' · '));
+});
+
+test('admin report reconciles stops with real Apex evidence without rewriting the log', async () => {
+  const { start } = require('./helpers.cjs');
+  const t = await start();
+  try {
+    const admin = await t.admin(), day = '2026-10-22';
+    const raw = t.app.db.raw;
+    const hold = 'الفرع على الموقع مش فرع العنوان — بيتصلّح';
+    const insert = raw.prepare('INSERT INTO auto_transfer_log (source, ref, day, code, decision, reasons, at, first_at, alerted) VALUES (?,?,?,?,?,?,?,?,0)');
+    const log = (src,ref,decision,reason='')=>insert.run(src,ref,day,ref,decision,reason,t.clock.now,t.clock.now);
+    log('site','88901','wait',hold); log('site','88902','wait',hold); log('site','88903','wait',hold);
+    log('site','88904','sent'); log('site','88905','sent'); log('site','88906','sent'); log('site','88907','sent');
+    log('site','88908','wait',hold); log('site','88909','wait',hold); log('site','88910','sent');
+    const add = raw.prepare("INSERT INTO transfer_jobs (source,ref,day,state,employee_name,at,payload,result) VALUES ('site',?, ?, ?, 'المرصد آلي', ?, ?, ?)");
+    for (const [ref,state,mode,result] of [['88903','auto_done','test',{orderNo:'101'}],['88904','auto_pending','live',null],['88905','auto_failed','live',{}],['88906','auto_done','live',{orderNo:'102'}]])
+      add.run(ref,day,state,t.clock.now,JSON.stringify({db:mode}),result?JSON.stringify(result):null);
+    raw.prepare('INSERT INTO site_links (site_id,day,apex_no,set_at) VALUES (88908,?,123,?)').run(day,t.clock.now);
+    raw.prepare('INSERT INTO site_links (site_id,day,apex_no,set_at) VALUES (88909,?,124,?)').run(day,t.clock.now);
+    raw.prepare('INSERT INTO orders_days (day,data,received_at) VALUES (?,?,?)').run(day,JSON.stringify({ online:[
+      {no:111,kind:'الموقع',sourceRefs:{site:{orderId:'88901'}}},
+      {no:123,kind:'الموقع'}, {no:124,kind:'الموقع',sourceRefs:{site:{orderId:'88910'}}},
+      {no:125,kind:'طلبات',sourceRefs:{site:{orderId:'88902'}}},
+      {no:88902,kind:'الموقع',sn:88902,tag:'88902'},
+    ] }),t.clock.now);
+    const r = await admin('GET','/api/auto-transfer/report?from='+day+'&to='+day);
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    const k=r.body.totals.site;
+    assert.deepEqual(k,{all:10,auto:1,would:1,staff:2,recovered:2,registered:1,pending:1,failed:1,closed:0,unconfirmed:1,legacy:0});
+    const reason=r.body.reasons.find(x=>x.reason===hold);
+    assert.equal(reason.orders,2); assert.equal(reason.recovered,2);
+    assert.ok(reason.recoveredCodes.includes('الموقع #88901')); assert.ok(reason.codes.includes('الموقع #88902'));
+    assert.equal(raw.prepare("SELECT decision FROM auto_transfer_log WHERE ref='88901'").get().decision,'wait');
+    assert.equal((await t.call('GET','/api/auto-transfer/report')).status,401);
+  } finally { await t.close(); }
+});
+
+test('area lookup returns each individual branch fee and the latest non-empty snapshot timestamp', async () => {
+  const { start } = require('./helpers.cjs');
+  const t=await start();
+  try {
+    const admin=await t.admin(), raw=t.app.db.raw;
+    const insert=raw.prepare('INSERT INTO orders_days (day,data,received_at) VALUES (?,?,?)');
+    insert.run('2026-10-21',JSON.stringify({locations:[{no:364,name:'جاردينيا سيتي',branch:1,service:46.5},{no:364,name:'جاردينيا سيتي',branch:2,service:55.5},{no:364,name:'جاردينيا سيتي',branch:3,service:null}]}),t.clock.now - 1200);
+    insert.run('2026-10-22',JSON.stringify({locations:[]}),t.clock.now);
+    const r=await admin('GET','/api/apex-areas');
+    assert.equal(r.status,200);
+    assert.deepEqual(r.body.areas.find(x=>x.no===364).branchFees,[{branch:1,service:46.5},{branch:2,service:55.5},{branch:3,service:null}]);
+    assert.equal(r.body.snapshotDay,'2026-10-21');
+    assert.equal(r.body.snapshotAt,t.clock.now - 1200);
+    assert.equal((await t.call('GET','/api/apex-areas')).status,401);
+  } finally { await t.close(); }
 });
