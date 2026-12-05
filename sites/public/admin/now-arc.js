@@ -153,8 +153,8 @@ window.MarsadArc = function MarsadArc(ctx) {
     }
     const q = S.live?.queue;
     if (!S.qFresh) return { known: false, waiting: 0, longest: 0, list: [] };
-    const list = q.waiting.map(r => ({ queue: QUEUE(r.queue), phone: r.phone, wait: ctx.waitNow(r.wait, S.qAge) || 0 })).sort((a, b) => b.wait - a.wait);
-    return { known: true, waiting: list.length, longest: list[0]?.wait || 0, list };
+    const list = q.waiting.map(r => ({ queue: QUEUE(r.queue), phone: r.phone, wait: ctx.waitNow(r, S.qAge, S.now) || 0 })).sort((a, b) => b.wait - a.wait);
+    return { known: true, waiting: list.length, longest: list[0]?.wait || 0, list, uncertain: (q.uncertain || []).length };
   }
 
   // ---------- draw ----------
@@ -196,7 +196,7 @@ window.MarsadArc = function MarsadArc(ctx) {
     queueList.replaceChildren();
     if (past) queueList.append(el('span', 'arc-empty', q.known ? (q.waiting ? q.waiting + ' في الانتظار · أطولهم ' + short(q.longest) : 'الطابور كان فاضي') : 'مفيش لقطة انتظار للدقيقة دي'));
     else if (!q.known) queueList.append(el('span', 'arc-empty', S.live.queue ? 'آخر بيانات انتظار ' + hm(S.live.queue.observedAt) + ' — قديمة' : 'الموصل مش باعت بيانات الانتظار'));
-    else if (!q.list.length) queueList.append(el('span', 'arc-empty', 'الطابور فاضي'));
+    else if (!q.list.length) queueList.append(el('span', 'arc-empty', q.uncertain ? 'مفيش انتظار مؤكد' : 'الطابور فاضي'));
     else {
       for (const r of q.list.slice(0, 3)) {
         const lt = r.wait > LATE_S, red = lt && !cnt.ready, card = el('div', 'arc-cap' + (red ? ' red' : lt ? ' late' : ''));
@@ -207,6 +207,8 @@ window.MarsadArc = function MarsadArc(ctx) {
       }
       if (q.list.length > 3) queueList.append(el('span', 'arc-empty', 'و' + (q.list.length - 3) + ' كمان في الانتظار'));
     }
+
+    if (!past && q.uncertain) queueList.append(el('span', 'arc-empty', 'انتظار غير مؤكد: ' + q.uncertain + ' (خارج العدّاد)'));
 
     // Beams from the queue to the free people when a customer is late.
     beams.replaceChildren();

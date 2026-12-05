@@ -91,7 +91,7 @@ function slotsOf(w, records, states, samples) {
       return b > a ? n + (b - a) : n;
     }, 0) / SLOT_MS;
     const q = samples.filter(x => x.observed_at >= t && x.observed_at < end);
-    out.push({ start: iso(t), operating: t < w.operatingEnd, calls: m.calls, answered: m.answered, abandoned: m.abandoned, shortAbandoned: m.shortAbandoned, sla: m.sla, asa: m.asa,
+    out.push({ start: iso(t), operating: t < w.operatingEnd, calls: m.calls, answered: m.answered, abandoned: m.abandoned, shortAbandoned: m.shortAbandoned, pendingCalls: m.pendingCalls, sla: m.sla, asa: m.asa,
       ready: Math.round(share('ready') * 10) / 10, onCall: Math.round(share('on_call') * 10) / 10, onBreak: Math.round(share('break') * 10) / 10,
       waitingMax: q.length ? Math.max(...q.map(x => x.waiting)) : null, longestWait: q.length ? Math.max(...q.map(x => x.longest_wait ?? 0)) : null, samples: q.length });
   }

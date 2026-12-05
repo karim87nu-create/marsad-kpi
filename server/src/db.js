@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS live_snapshots (
   rows TEXT NOT NULL,
   waiting INTEGER NOT NULL,
   active INTEGER NOT NULL,
-  longest_wait INTEGER
+  longest_wait INTEGER,
+  wait_state TEXT
 );
 CREATE INDEX IF NOT EXISTS live_time ON live_snapshots(observed_at);
 
@@ -325,6 +326,7 @@ const EXPECTED_SCHEMA = SCHEMA_STATEMENTS.map(sql => {
 }).filter(Boolean);
 const REQUIRED_ADDED_COLUMNS = {
   events: ['extra'],
+  live_snapshots: ['wait_state'],
   telegram_log: ['reply_to', 'message_id', 'target', 'branch'],
   transfer_jobs: ['payload', 'result'],
   talabat_orders: ['code', 'milestones'],
@@ -354,6 +356,9 @@ const norm = p => p.map(v => (v === undefined ? null : typeof v === 'boolean' ? 
 async function migrate(db) {
   await db.batch(SCHEMA_STATEMENTS.map(s => db.prepare(s).bind()));
   try { await db.prepare('SELECT apex_code FROM bot_cases LIMIT 0').all(); } catch { try { await db.prepare('ALTER TABLE bot_cases ADD COLUMN apex_code TEXT').run(); } catch {} }
+  try { await db.prepare('SELECT wait_state FROM live_snapshots LIMIT 0').all(); } catch {
+    try { await db.prepare('ALTER TABLE live_snapshots ADD COLUMN wait_state TEXT').run(); } catch {}
+  }
   for (const column of ['complaint_type', 'department']) {
     try { await db.prepare('SELECT ' + column + ' FROM cs_entries LIMIT 0').all(); }
     catch { try { await db.prepare('ALTER TABLE cs_entries ADD COLUMN ' + column + ' TEXT').run(); } catch {} }

@@ -179,10 +179,10 @@
     const now = stale ? (state.liveAt || Date.now()) + offset : serverNow(), people = d.employees.map(p => ({ ...p, s: ['unknown', 'disconnected'].includes(p.state) ? 'unknown' : p.state, elapsed: p.since ? (now - Date.parse(p.since)) / 1000 : null }));
     const count = s => people.filter(p => p.s === s).length;
     const q = state.queue, qAge = q ? (now - Date.parse(q.observedAt)) / 1000 : null, qFresh = q && qAge < 30;
-    const waiting = qFresh ? q.waiting : [];
+    const waiting = qFresh ? q.waiting : [], uncertain = qFresh ? q.uncertain || [] : [];
     if (!arc && window.MarsadArc) { arc = window.MarsadArc({ api, QUEUE, OUT, hm: hmNow, hms, canWrite, waitNow }); $('nowArc').replaceChildren(arc.root); }
     if (arc) arc.update(d, now, qAge);
-    const longestWait = waiting.reduce((m, r) => Math.max(m, waitNow(r.wait, qAge) || 0), 0);
+    const longestWait = waiting.reduce((m, r) => Math.max(m, waitNow(r, qAge, now) || 0), 0);
     $('nowCards').replaceChildren(kpi('متاحين', count('ready'), count('ready') ? 'ready' : 'bad'), kpi('في مكالمة', count('on_call'), 'on_call'), kpi('في بريك', count('break'), 'break'),
       kpi('انقطاع رصد', count('unknown'), count('unknown') ? 'unknown' : ''), kpi('سجّلوا ولسه مدخلوش الكونسول', count('logged_in')),
       kpi('عملاء منتظرين', qFresh ? waiting.length : 'غير متاح', !qFresh ? '' : waiting.length && !count('ready') ? 'bad' : waiting.length ? 'warn' : 'good', qFresh && waiting.length ? 'أطول انتظار ' + dur(longestWait) : ''));
@@ -205,15 +205,26 @@
       })))));
     state.staffKey = staffKey;
     $('queueAge').textContent = q ? (qFresh ? 'تحديث منذ ' + Math.round(qAge) + ' ث' : 'آخر بيانات ' + clock(q.observedAt) + ' — قديمة') : 'الموصل مش شغال';
+    $('queuePending').hidden = !uncertain.length;
+    $('queuePendingNote').textContent = uncertain.length ? uncertain.length + ' من يوم التشغيل الحالي، خارج عدد المنتظرين والفائتة.' : '';
+    if (uncertain.length) table('queuePendingTable', [
+      { title: 'نوع الطلب', get: r => QUEUE(r.queue) },
+      { title: 'الرقم', get: r => r.phone },
+      { title: 'دخل الويت', get: r => r.enteredAt, show: r => r.enteredAt == null ? 'غير مؤكد' : hms(r.enteredAt), type: 'datetime' },
+    ], uncertain);
     table('queueNow', [
       { title: 'نوع الطلب', get: r => QUEUE(r.queue) },
       { title: 'الرقم', get: r => r.phone },
-      { title: 'الانتظار', get: r => waitNow(r.wait, qAge), show: r => dur(waitNow(r.wait, qAge)), type: 'duration', cls: r => waitNow(r.wait, qAge) > 7 ? 'warn' : '' },
+      { title: 'الانتظار', get: r => waitNow(r, qAge, now), show: r => dur(waitNow(r, qAge, now)), type: 'duration', cls: r => waitNow(r, qAge, now) > 7 ? 'warn' : '' },
     ], waiting, { empty: qFresh ? 'مفيش حد منتظر' : 'بيانات الانتظار غير متاحة الآن' });
   }
 
-  // Wait shown by Arabicss at the snapshot, plus the seconds since then.
-  function waitNow(v, age) { const m = String(v).match(/^(\d+):(\d\d):(\d\d)$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + Math.max(0, Math.round(age || 0)) : null; }
+  // A confirmed waiting call ticks from its original entry, not from the latest sample.
+  function waitNow(row, age, now) {
+    if (Number.isFinite(row.enteredAt)) return Math.max(0, Math.floor((now - row.enteredAt) / 1000));
+    const m = String(row.wait).match(/^(\d+):(\d\d):(\d\d)$/);
+    return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + Math.max(0, Math.round(age || 0)) : null;
+  }
 
   // Requests are visible in every view, with a permanent inbox in the navigation.
   const BREAK_REQUEST_STATUS = { pending: 'مستني موافقة', approved: 'موافق عليه — مستني الموظف يبدأ', starting: 'البريك بدأ', completed: 'البريك انتهى', rejected: 'مرفوض', expired: 'انتهت الصلاحية', cancelled: 'اتلغى' };
@@ -296,7 +307,8 @@
     { title: 'الرد خلال 10 ث', get: x => x.sla, show: x => pct(x.sla), type: 'percent', cls: x => x.sla != null && x.sla < 60 ? 'bad' : x.sla != null && x.sla < 80 ? 'warn' : '' },
     { title: 'متوسط الانتظار (ث)', get: x => x.asa == null ? null : Math.round(x.asa * 10) / 10, type: 'number' },
     { title: 'متوسط المتاحين', get: x => x.ready, type: 'number', cls: x => x.calls && x.ready < 1 ? 'bad' : '' }, { title: 'متوسط في مكالمة', get: x => x.onCall, type: 'number' }, { title: 'متوسط في بريك', get: x => x.onBreak, type: 'number' },
-    { title: 'أقصى منتظرين', get: x => x.waitingMax, type: 'number' }];
+    { title: 'أقصى منتظرين', get: x => x.waitingMax, type: 'number' },
+    { title: 'حالتها مفتوحة (من وقت الدخول)', get: x => x.pendingCalls ?? 0, type: 'number' }];
   const hourRows = d => d.slots.filter(x => $('hoursAll').checked || x.operating);
   async function renderHours() {
     const d = await dayData(), list = hourRows(d);
@@ -483,7 +495,8 @@
       kpi('إجمالي المكالمات', r.calls, 'info', 'نفس رقم ملخص اليوم'), kpi('اترد عليها', r.answered, 'good'),
       kpi('فائتة', r.abandoned, r.abandoned ? toneLow(r.abandonmentRate, 5, 10) : 'good', 'نسبة الفائتة ' + pct(r.abandonmentRate)),
       kpi('صادرة', outgoing), kpi('متوسط مدة المكالمة', dur(r.meanCallSeconds)), kpi('أطول من 4 دقايق', longCalls, longCalls ? 'warn' : ''),
-      kpi('فائتة قصيرة ≤10 ث', r.shortAbandoned, '', 'مش محسوبة'), kpi('خارج ساعات العمل', r.afterHours)
+      kpi('فائتة قصيرة ≤10 ث', r.shortAbandoned, '', 'مش محسوبة'), kpi('خارج ساعات العمل', r.afterHours),
+      ...(r.pendingCalls ? [kpi('حالتها لسه مفتوحة', r.pendingCalls, 'warn', 'من وقت الدخول؛ خارج الإجمالي والفائتة')] : [])
     ] : [
       kpi('المكالمات', list.length, 'info', filtered ? 'حسب الفلتر' : ''), kpi('اترد عليها', done.length, 'good'), kpi('صادرة', outgoing),
       kpi('متوسط المدة', dur(avg(done.map(c => c.durationSeconds)))), kpi('أطول من 4 دقايق', longCalls, longCalls ? 'warn' : '')

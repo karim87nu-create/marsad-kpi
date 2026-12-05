@@ -172,3 +172,39 @@ test('admin xlsx import of an Arabicss export', async () => {
     assert.equal(h.report.verifiedTotal, false);
   } finally { await t.close(); }
 });
+
+test('collector persists frozen queue entry across 09:00 while raw alerts still see the original row', async () => {
+  const boundary = cairoToUtc(2026, 12, 5, 9, 0), first = boundary-25000;
+  const t = await start({ at:first });
+  try {
+    const admin = await t.admin();
+    const { post } = await collector(t,admin);
+    const row = (number,wait) => ['2001','','','','','','','',wait,number,'On Wait'];
+    const old = row('01000000001','0:00:05'), fresh = row('01000000002','0:00:03');
+    async function snapshot(rows, at = t.clock.now) {
+      const received = await post({ action:'live', rows, capture:{id:crypto.randomUUID(),kind:'native_report_snapshot',
+        changed:true,observedAt:new Date(at).toISOString(),timeBasis:'server-clock-v1'} });
+      assert.equal(received.status,200);
+      return received.body;
+    }
+    const read = async()=> (await admin('GET','/api/live')).body.queue;
+    await snapshot([old]);
+    assert.equal((await read()).waiting[0].enteredAt,first-5000);
+    t.advance(20000);
+    await snapshot([old]);
+    assert.equal((await read()).waiting.length,0);
+    assert.equal((await read()).uncertain[0].enteredAt,first-5000);
+    t.advance(10000);
+    await snapshot([old,fresh]);
+    const latest = await read();
+    assert.deepEqual(latest.waiting.map(x=>x.phone),[fresh[9]]);
+    assert.equal(latest.uncertain.length,0);
+    const saved = await t.app.latestLive();
+    assert.deepEqual(JSON.parse(saved.rows),[old,fresh], 'branch notification input unchanged');
+    assert.equal(saved.waiting,1);
+    assert.equal(saved.longest_wait,3);
+    assert.equal(JSON.parse(saved.wait_state)[0].enteredAt,first-5000);
+    await snapshot([old],first+15000);
+    assert.deepEqual((await read()).waiting.map(x=>x.phone),[fresh[9]], 'out of order capture must not roll back live data');
+  } finally { await t.close(); }
+});

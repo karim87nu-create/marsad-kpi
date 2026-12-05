@@ -80,20 +80,21 @@ function toRecord(row, map, fallbackDate, index) {
 
 // Exact port of the old server's lib/history.ts rules, so day indicators match it.
 function classify(r) {
-  const s = String(r.status || '').toLowerCase(), t = r.startMs ?? r.endMs, p = purpose(r.queue);
+  const s = String(r.status || '').trim().toLowerCase(), t = r.startMs ?? r.endMs, p = purpose(r.queue);
   const outsideTime = t != null && !isOperating(t);
   const outside = outsideTime || p === '0';
   const known = ['1', '2', '3'].includes(p);
-  const answered = s === 'success', abandoned = s === 'abandoned';
+  const answered = s === 'success', abandoned = s === 'abandoned', pending = /^(on wait|waiting|live call)$/.test(s);
   const short = abandoned && r.waitSeconds != null && r.waitSeconds <= RULES.shortAbandonSeconds;
   let classification = null;
   if (abandoned) classification = outsideTime ? 'after_hours' : short ? 'short_exempt' : p === '0' ? 'after_hours' : !known ? 'unknown_queue' : r.waitSeconds == null ? 'unknown_wait' : 'counted';
-  return { outside, outsideTime, known, answered, abandoned, short, classification };
+  return { outside, outsideTime, known, answered, abandoned, pending, short, classification };
 }
 
 function metrics(records) {
   const all = records.map(r => ({ r, c: classify(r) }));
-  const operating = all.filter(x => !x.c.outsideTime && x.c.known);
+  const withinHours = all.filter(x => !x.c.outsideTime && x.c.known);
+  const operating = withinHours.filter(x => !x.c.pending);
   const shortAbandoned = operating.filter(x => x.c.short).length;
   const calls = operating.filter(x => !x.c.short);
   const answered = calls.filter(x => x.c.answered), raw = calls.filter(x => x.c.abandoned);
@@ -104,14 +105,14 @@ function metrics(records) {
   const within = answered.filter(x => x.r.waitSeconds != null && x.r.waitSeconds <= RULES.slaSeconds).length;
   const clean = !unknownStatuses && !unclassifiedAbandoned;
   return {
-    calls: calls.length, recordedCalls: operating.length, shortAbandoned, answered: answered.length, abandoned,
+    calls: calls.length, recordedCalls: operating.length, pendingCalls: withinHours.length - operating.length, shortAbandoned, answered: answered.length, abandoned,
     unclassifiedAbandoned, unknownStatuses, answeredWithinThreshold: within,
     missingWaits: answered.filter(x => x.r.waitSeconds == null).length,
     asa: answered.length && validWaits ? answered.reduce((n, x) => n + x.r.waitSeconds, 0) / answered.length : null,
     sla: clean && validWaits && calls.length ? within / calls.length * 100 : null,
     abandonmentRate: clean && calls.length ? abandoned / calls.length * 100 : null,
     meanCallSeconds: answered.length && validDurations ? answered.reduce((n, x) => n + x.r.durationSeconds, 0) / answered.length : null,
-    totalRecords: all.length, afterHours: all.filter(x => x.c.outside).length, unclassified: all.filter(x => !x.c.known && purpose(x.r.queue) !== '0').length,
+    totalRecords: all.length, afterHours: all.filter(x => x.c.outside && !x.c.pending).length, unclassified: all.filter(x => !x.c.known && purpose(x.r.queue) !== '0').length,
   };
 }
 

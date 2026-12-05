@@ -1,6 +1,7 @@
 import { RULES, businessDay, dayWindow, validDate, addDays, iso } from './time.js';
 import { sha256, randomToken } from './security.js';
 import * as A from './arabicss.js';
+import { advanceWaitState, unpackWaitState, waitsForDay } from './queue-wait.js';
 import { readSheet } from './xlsx-read.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
@@ -100,9 +101,13 @@ function setup(app) {
     const dup = await db.prepare('SELECT * FROM live_snapshots WHERE capture_id = ?').get(c.id);
     if (dup) return { ok: true, duplicate: true, captureId: c.id, observedAt: iso(dup.observed_at), liveAccepted: false, liveReason: 'duplicate' };
     const prev = await latestLive(), s = A.liveSummary(rows);
-    await db.prepare('INSERT OR IGNORE INTO live_snapshots (capture_id, observed_at, received_at, changed, rows, waiting, active, longest_wait) VALUES (?,?,?,?,?,?,?,?)')
-      .run(c.id, observed, now, c.changed ? 1 : 0, JSON.stringify(rows), s.waiting, s.active, s.longest);
     const superseded = prev && prev.observed_at > observed;
+    const track = advanceWaitState(superseded ? [] : unpackWaitState(prev), superseded ? null : prev?.observed_at, rows, observed);
+    if (superseded) for (const call of track) call.uncertain = true;
+    const { waiting } = waitsForDay(track, observed);
+    const longest = waiting.reduce((max, x) => Math.max(max, Math.round((observed - x.enteredAt) / 1000)), 0);
+    await db.prepare('INSERT OR IGNORE INTO live_snapshots (capture_id, observed_at, received_at, changed, rows, waiting, active, longest_wait, wait_state) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(c.id, observed, now, c.changed ? 1 : 0, JSON.stringify(rows), waiting.length, s.active, longest, JSON.stringify(track));
     const archived = now - observed > LIVE_FRESH_MS;
     return { ok: true, captureId: c.id, observedAt: iso(observed), liveAccepted: !superseded && !archived, archived, liveReason: superseded ? 'superseded' : archived ? 'stale' : 'accepted' };
   }

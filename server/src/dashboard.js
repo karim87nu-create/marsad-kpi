@@ -1,5 +1,6 @@
 // Admin read endpoints. All numbers come from engine.js.
 import { businessDay, validDate, iso } from './time.js';
+import { unpackWaitState, waitsForDay } from './queue-wait.js';
 
 function setup(app) {
   const { db, fail } = app;
@@ -9,11 +10,16 @@ function setup(app) {
   app.route('GET', '/api/live', async ctx => {
     await app.requireAdmin(ctx);
     const [snap, employees, pending] = await Promise.all([app.latestLive(), app.live(ctx.now), db.prepare("SELECT COUNT(*) n FROM break_requests WHERE status = 'pending'").get()]);
-    const records = snap ? JSON.parse(snap.rows) : [];
+    const { waiting, uncertain } = waitsForDay(unpackWaitState(snap), ctx.now);
+    const shape = r => {
+      const s = r.enteredAt == null ? null : Math.max(0, Math.round((snap.observed_at - r.enteredAt) / 1000));
+      const wait = s == null ? null : [Math.floor(s / 3600), String(Math.floor(s % 3600 / 60)).padStart(2, '0'), String(s % 60).padStart(2, '0')].join(':');
+      return { queue: r.queue, phone: r.phone, enteredAt: r.enteredAt, wait };
+    };
     return {
       serverNow: iso(ctx.now), employees,
-      queue: snap ? { observedAt: iso(snap.observed_at), stale: ctx.now - snap.observed_at > 30000, waiting: records.filter(r => /^(on wait|waiting)$/i.test(String(r[10]).trim())).map(r => ({ queue: r[0], phone: r[9], wait: r[8] })),
-        active: records.filter(r => /^live call$/i.test(String(r[10]).trim())).length } : null,
+      queue: snap ? { observedAt: iso(snap.observed_at), stale: ctx.now - snap.observed_at > 30000,
+        waiting: waiting.map(shape), uncertain: uncertain.map(shape), active: snap.active } : null,
       pendingBreaks: pending.n,
     };
   });
