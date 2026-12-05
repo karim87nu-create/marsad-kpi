@@ -22,7 +22,8 @@
   const tries = new Map();
   const assign = (a, orders) => {
     const id = Number(a.orderId), o = orders.find(x => Number(x.id) === id);
-    if (!o || o.branchId) return;
+    // 12-05: «change» = the address names another branch than the panel's (server checked); only before the kitchen opens it.
+    if (!o || (o.branchId && !(a.change === true && o.branchId !== a.branchId && (Number(o.stage) || 0) <= 1 && !(typeof o.driver === 'string' ? o.driver.trim() : o.driver?.name)))) return;
     const t = tries.get(id) || { n: 0, at: 0 }, now = Date.now();
     if (t.n >= 3 || now - t.at < 90000) return;
     const select = document.querySelector('[data-branch-select="' + id + '"]');

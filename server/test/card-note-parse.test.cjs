@@ -122,3 +122,13 @@ test('an item promised with the next order is a gift line; other leftovers read 
   assert.deepEqual(u(p('العميل بيحب الشطة')), ['العميل بيحب الشطة']);
   assert.deepEqual(u(p('طلب خاص مع الاوردر الجاي')), ['طلب خاص مع الاوردر ده']);
 });
+
+test('branch by address: only one district named', async () => {
+  const { branchByAddress: b } = await import('../src/site-branch-rule.js');
+  assert.equal(b('التجمع الاول ،T78 محمد بن زايد'), 'tagamoa-cloud');
+  assert.equal(b('فندق الباربون مصر الجديدة'), 'nasr-city');
+  assert.equal(b('مدنتي B6'), 'madinaty-craft-zone');
+  assert.equal(b('التجمع الخامس ومدينة نصر'), null);
+  assert.equal(b('شارع التسعين'), null);
+  assert.equal(b(''), null);
+});

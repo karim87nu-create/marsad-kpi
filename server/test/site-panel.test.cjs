@@ -391,3 +391,31 @@ test('a website pickup loaded on Apex as «استلام فرع» is returned as 
     assert.deepEqual(r.body.dispatch, [{ orderId: 32001, pickup: true }]);
   } finally { await t.close(); }
 });
+
+// Karim 12-05 (#33099): the address says Tagamoa, the panel put the order on Nasr City.
+test('website central panel: an order whose address names another branch is moved there once, only before the kitchen opens it', async () => {
+  const t0 = cairoToUtc(2026, 11, 11, 21, 0, 0), s = m => Math.floor((t0 + m * 60000) / 1000);
+  const t = await start({ at: t0 + 10 * 60000 });
+  try {
+    const admin = await t.admin();
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const push = orders => t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': token }, body: { board: 'central', orders } });
+    const o = (id, address, extra = {}) => ({ id, number: String(id), status: 'app-new', stage: 0, fulfillment: 'delivery', createdAt: s(0), branchId: 'nasr-city', branchName: 'مدينة نصر', total: 300,
+      customer: { name: 'عميل', phone: '01000000000', address }, financial: { due: 300, onlinePaid: 0, rows: [] }, items: [], ...extra });
+    const r = (await push([
+      o(41001, 'التجمع الاول ،T78 محمد بن زايد، عمارة ر'),            // moved
+      o(41002, 'مدينه نصر الحي السابع'),                              // already right
+      o(41003, 'التجمع الخامس ومدينة نصر'),                           // two branches named: left alone
+      o(41004, 'التجمع الخامس', { stage: 1, status: 'app-preparing' }), // the kitchen opened it: stage 1 is still before cooking
+      o(41005, 'التجمع الخامس', { stage: 2 }),                        // prepared: left alone
+      o(41006, 'التجمع الخامس', { fulfillment: 'pickup' }),            // pickup: the customer chose the branch
+      o(41007, 'التجمع الخامس', { driver: { name: 'محمد' } }),         // has a driver
+      o(41008, 'شارع التسعين')                                        // no district named
+    ])).body.assign;
+    assert.deepEqual(r.map(a => [a.orderId, a.branchId, a.change]), [[41001, 'tagamoa-cloud', true], [41004, 'tagamoa-cloud', true]]);
+    t.advance(11 * 60000);
+    assert.deepEqual((await push([o(41001, 'التجمع الاول')])).body.assign, [], 'asked for 10 minutes at most');
+    // A person moved it back after the fix: not asked again.
+    assert.deepEqual((await push([o(41009, 'مدينتي B6')])).body.assign.map(a => [a.orderId, a.branchId]), [[41009, 'madinaty-craft-zone']]);
+  } finally { await t.close(); }
+});

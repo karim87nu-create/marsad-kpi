@@ -1,6 +1,7 @@
 import { TUNE } from './tune.js';
 import { withDeliveryPlaces } from './delivery-fields.js';
 import { wheelPrizeLabel } from './site-items.js';
+import { branchByAddress } from './site-branch-rule.js';
 import { apexOrderNumber, dispatchActorLabel, referenceEvidence, siteReference } from './order-identifiers.js';
 // الموقع (eldahan.com.eg): the server reads the WooCommerce orders and their notes with a read-only REST key, every
 // minute, and keeps per order only the times the reports need (received, sent to the branch, out with the driver,
@@ -433,6 +434,25 @@ function setup(app) {
           if (j.state === 'auto_done' && (p.db !== 'live' || (r.db && r.db !== 'live'))) continue;   // written on Apex's test copy: the real order is not on Apex
           const branchId = SITE_BRANCH_OF_APEX[Number(p.branchNo)];
           if (branchId) assign.push({ orderId: Number(j.ref), branchId });
+        }
+      }
+    }
+    // Karim 12-05 (#33099, address «التجمع الاول» sent to Madinet Nasr): a delivery order the panel put on one branch while its own
+    // address names exactly one other branch's district is moved to that branch, before the kitchen opens it and before Apex has it.
+    // At most 3 per push, each order asked for 10 minutes at most, and an order a person moves back is not asked again.
+    if (board === 'central') {
+      const cand = list.filter(o => Number.isInteger(Number(o?.id)) && Object.hasOwn(APEX_BRANCH_LABELS, o.branchId) && (Number(o.stage) || 0) <= 1 && !textOf(o.driver).trim() &&
+        /^delivery$/i.test(String(o.fulfillment || '').trim()) && !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
+      const want = cand.map(o => [o, branchByAddress(panelAddress(o))]).filter(([o, b]) => b && b !== o.branchId);
+      if (want.length) {
+        const ids = want.map(([o]) => String(Number(o.id)));
+        const done = new Set((await db.prepare(`SELECT ref FROM transfer_jobs WHERE source = 'site' AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids)).map(r => String(r.ref)));
+        for (const [o, b] of want) {
+          const id = Number(o.id); if (done.has(String(id)) || assign.length >= 3) continue;
+          const key = 'site_rebranch_' + id, first = Number(await setting(key)) || 0;
+          if (first && now - first > 10 * 60000) continue;
+          if (!first) await put(key, String(now)).catch(() => {});
+          assign.push({ orderId: id, branchId: b, change: true });
         }
       }
     }
