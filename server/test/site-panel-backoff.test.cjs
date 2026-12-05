@@ -37,10 +37,10 @@ test('silent panel: refresh button presses back off instead of every 10 s', () =
 
 test('branch panel selects only a unique Apex pilot and submits through the website controls', async () => {
   const { JSDOM } = require('jsdom');
-  const run = async (names, driver = 'زياد علي', retry = false) => {
+  const run = async (names, driver = 'زياد علي', retry = false, dialog = '') => {
     const dom = new JSDOM(`<button data-order="31837" data-action="prepare">Prepare</button>
       <button data-order="31837" data-action="ready-pickup" disabled>Ready</button>
-      <button data-order="31837" data-action="dispatch" disabled>Dispatch</button>`,
+      <button data-order="31837" data-action="dispatch" disabled>Dispatch</button>${dialog}`,
     { runScripts: 'outside-only', url: 'https://eldahan.com.eg/eldahan-branch-board/?branch=tagamoa-cloud' });
     const { window: w } = dom;
     try {
@@ -90,6 +90,9 @@ test('branch panel selects only a unique Apex pilot and submits through the webs
     } finally { w.close(); }
   };
   assert.deepEqual(await run(['عبدالله ربيع ذكي عثمان'], 'عبدالله ذكي'), ['prepare', 'ready', 'dispatch', 'عبدالله ربيع ذكي عثمان']);
+  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<section style="display:none"><div role="dialog"></div></section>'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
+  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<div role="dialog" aria-hidden="true"></div>'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
+  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<div role="dialog"></div>'), []);
   assert.deepEqual(await run(['عامر محمد خميس حسن', 'عامر علي خميس'], 'عامر خميس'), ['prepare', 'ready', 'dispatch']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد محمد - 01000000002']), ['prepare', 'ready', 'dispatch', 'زياد على - 01000000001']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد علي - 01000000002']), ['prepare', 'ready', 'dispatch']);

@@ -74,8 +74,24 @@
     });
     return matches.length === 1 ? matches[0].option : null;
   }
-  const isEditing = except => (document.activeElement !== except && document.activeElement?.matches('select,input,textarea,[contenteditable="true"]')) ||
-    document.querySelector('[role="dialog"]:not([hidden]),.eldahan-ops-modal.show,dialog[open]');
+  // The board keeps closed dialogs mounted. Presence in the DOM is not an edit lock.
+  const visibleForEditing = el => {
+    for (let node = el; node; node = node.parentElement) {
+      if (node.matches('[hidden],[inert],[aria-hidden="true"]')) return false;
+      const style = window.getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    }
+    return true;
+  };
+  const editingBlock = except => {
+    const active = document.activeElement;
+    if (active && active !== except && active.matches('select,input,textarea,[contenteditable="true"]') && visibleForEditing(active)) return 'typing';
+    for (const modal of document.querySelectorAll('[role="dialog"],.eldahan-ops-modal.show,dialog[open]')) {
+      if (!modal.matches('dialog:not([open]),.eldahan-ops-modal:not(.show)') && visibleForEditing(modal)) return 'dialog';
+    }
+    return null;
+  };
+  const isEditing = except => !!editingBlock(except);
   const dispatchTries = new Map();
   // 12-05: why an automatic driver load did not happen, sent with the next push so Marsad shows it (data-quality centre).
   const skips = {}; const skip = k => { skips[k] = (skips[k] || 0) + 1; };
@@ -129,7 +145,8 @@
     const focus = document.activeElement;
     const ownFocus = openedDriverForms.has(focus) && !operatorDriverForms.has(focus) ? focus : null;
     if (dispatching) return skip('busy');
-    if (isEditing(ownFocus)) return skip('typing');
+    const block = editingBlock(ownFocus);
+    if (block) return skip(block);
     if (!stillOpen(orderId)) return skip('notOpen');
     if (Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
     const button = action => {
