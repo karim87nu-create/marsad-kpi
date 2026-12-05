@@ -14,7 +14,7 @@ test('writer next: D1 overloaded answers «no job, busy», any other error still
     const db = t.app.db, real = db.prepare.bind(db);
     let boom = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
     db.prepare = sql => /FROM transfer_jobs WHERE state = 'auto_sending'/.test(sql)
-      ? { get: async () => { throw new Error(boom); } } : real(sql);
+      ? { all: async () => { throw new Error(boom); } } : real(sql);
     const busy = await next();
     assert.equal(busy.status, 200); assert.equal(busy.body.job, null); assert.equal(busy.body.busy, true);
     boom = 'something else broke';
