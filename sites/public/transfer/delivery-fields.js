@@ -153,13 +153,20 @@ export function deliveryAddress(value, zone = '') {
     pieces.push(extract(flatField, found.flat, extract(floorField, found.floor, address)));
     if (embedded.landmark) pieces.push(embedded.landmark);
   }
-  const fieldValue = values => {
+  // A written ordinal and its exact number are the same floor, not different floors.
+  // Keep the original value for display/printing and never apply this equivalence to flats.
+  const floorAliases = ['الاول', 'الثاني|التاني', 'الثالث|التالت', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن|التامن', 'التاسع', 'العاشر'];
+  const floorKey = value => {
+    const k = key(value), i = floorAliases.findIndex(aliases => aliases.split('|').includes(k));
+    return i >= 0 ? String(i + 1) : k;
+  };
+  const fieldValue = (values, compareKey = key) => {
     const ranked = values.filter(x => !/^[0٠۰]+$/.test(x.value)).sort((a, b) => b.rank - a.rank);
     const best = ranked[0];
-    return { value: best?.value || '', conflict: !!best && ranked.some(x => x.rank === best.rank && key(x.value) !== key(best.value)),
+    return { value: best?.value || '', conflict: !!best && ranked.some(x => x.rank === best.rank && compareKey(x.value) !== compareKey(best.value)),
       all: best ? [...new Set(ranked.filter(x => x.rank === best.rank).map(x => x.value))] : [] };
   };
-  const floorFieldValue = fieldValue(found.floor), flatFieldValue = fieldValue(found.flat);
+  const floorFieldValue = fieldValue(found.floor, floorKey), flatFieldValue = fieldValue(found.flat);
   const floor = floorFieldValue.value, flat = flatFieldValue.value;
   const parts = [], segments = pieces
     .map(seg => seg.replace(/^[\s.\-–:：\/]+|[\s.\-–:：\/]+$/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
