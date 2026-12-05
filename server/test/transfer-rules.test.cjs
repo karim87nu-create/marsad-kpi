@@ -110,11 +110,11 @@ test('Gardenia City and Taj Sultan use the receiving branch area and preserve th
   const { compoundArea } = await import('../src/transfer-rules.js');
   const locations = [{ no: 332, name: 'التجمع الأول', branch: 1, service: 40 }, { no: 355, name: 'التجمع الأول طلبات', branch: 1, service: 40 },
     { no: 218, name: 'التجمع الخامس', branch: 1, service: 40 }, { no: 364, name: 'جاردينيا سيتي', branch: 1, service: 46.5 },
-    { no: 410, name: 'كومبوند جاردينيا سيتي', branch: 2, service: 43 }, { no: 411, name: 'تاج سلطان', branch: 2, service: 44 },
+    { no: 223, name: 'زهراء مدينة نصر', branch: 2, service: 28.95 }, { no: 411, name: 'تاج سلطان', branch: 2, service: 44 },
     { no: 412, name: 'تاج سلطان طلبات', branch: 2, service: 44 }];
   assert.deepEqual(compoundArea('Building 5, Gardenia City', 'مصر الجديدة', 'talabat', 1, locations), { no: 355, addAddress: 'جاردينيا سيتي' });
   assert.deepEqual(compoundArea('عمارة 5', 'تاج سلطان', 'site', 1, locations), { no: 332, addAddress: 'تاج سلطان' });
-  assert.deepEqual(compoundArea('Building 5, Gardenia City', '', 'site', 2, locations), { no: 410, addAddress: 'جاردينيا سيتي' });
+  assert.deepEqual(compoundArea('Building 5, Gardenia City', '', 'site', 2, locations), { no: 223, addAddress: 'جاردينيا سيتي' });
   assert.deepEqual(compoundArea('عمارة 5', 'Tag-Sultan', 'talabat', 2, locations), { no: 412, addAddress: 'تاج سلطان' });
   // 12-03 (#7730): a Shorouk neighbourhood called «حي جاردينيا» is not the compound.
   assert.equal(compoundArea('حى جاردينيا المجاوره ٢, 46, القاهره, الشروق - المنطقة الرابعة', '', 'talabat', 3, locations), null);
@@ -153,20 +153,31 @@ test('website transfer queue and manual confirmation use the same receiving bran
     const { token: siteKey } = (await admin('POST', '/api/talabat/token')).body;
     const { token: apexKey } = (await admin('POST', '/api/orders/token')).body;
     const locations = [{ no: 332, name: 'التجمع الأول', branch: 1, service: 40 }, { no: 411, name: 'تاج سلطان', branch: 2, service: 44 },
-      { no: 15, name: 'منطقة أخرى', branch: 2, service: 44 }];
+      { no: 15, name: 'منطقة أخرى', branch: 2, service: 44 }, { no: 22, name: 'زهرأء م.نصر', branch: 2, service: 42.5 },
+      { no: 223, name: 'زهراء مدينة نصر', branch: 2, service: 28.95 }, { no: 364, name: 'جاردينيا سيتي', branch: 1, service: 46.5 }];
     assert.equal((await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': apexKey }, body: { day, online: [], locations } })).status, 200);
     const order = { id: 40101, status: 'app-preparing', stage: 1, createdAt: now / 1000 - 120, branchAssignedAt: now / 1000 - 90, fulfillment: 'delivery', branchId: 'nasr-city', branchName: 'مدينة نصر',
       paymentMethod: 'كاش', total: 344, customer: { name: 'عميل', phone: '01012345678', address: 'كمبوند تاج سلطان، عمارة 5' }, items: [{ name: 'ورق عنب', quantity: 1, total: 300 }] };
-    assert.equal((await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': siteKey }, body: { board: 'central', orders: [order] } })).status, 200);
+    const gardenia = { ...order, id: 40102, customer: { ...order.customer, address: 'كمبوند جاردينيا سيتي، عمارة ٥' } };
+    const ingest = await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': siteKey }, body: { board: 'central', orders: [order, gardenia] } });
+    assert.equal(ingest.status, 200);
+    assert.ok(!ingest.body.assign.some(a => a.orderId === 40102), 'assigned Gardenia is not rerouted to Tagamoa');
     t.advance(9000);
     const headers = { 'x-transfer-session': session };
-    const q = (await t.call('GET', '/api/transfer/queue?day=' + day, { headers })).body.orders.find(o => o.ref === '40101');
+    const queue = (await t.call('GET', '/api/transfer/queue?day=' + day, { headers })).body.orders;
+    const q = queue.find(o => o.ref === '40101');
     assert.ok(q, 'the order reaches the transfer queue');
     assert.equal(q.areaGuess.no, 411);
     assert.deepEqual(q.compound, { name: 'تاج سلطان', areas: { 1: 332, 2: 411, 3: null } });
     const confirm = locationNo => t.call('POST', '/api/transfer/job', { headers, body: { source: 'site', ref: '40101', action: 'entered', payment: 'cash', branchNo: 2, locationNo } });
     assert.match((await confirm(15)).body.error, /تاج سلطان/);
     assert.equal((await confirm(411)).status, 200);
+    assert.equal(queue.find(o => o.ref === '40102').areaGuess.no, 223);
+    const confirmGardenia = locationNo => t.call('POST', '/api/transfer/job', { headers, body: { source: 'site', ref: '40102', action: 'entered', payment: 'cash', branchNo: 2, locationNo } });
+    assert.match((await confirmGardenia(22)).body.error, /زهراء مدينة نصر/);
+    assert.equal((await confirmGardenia(223)).status, 200);
+    const z = JSON.parse(t.app.db.raw.prepare("SELECT payload FROM transfer_jobs WHERE source='site' AND ref='40102'").get().payload);
+    assert.deepEqual([z.branchNo, z.locationNo, z.areaService], [2,223,28.95]);
   } finally { await t.close(); }
 });
 

@@ -448,10 +448,12 @@ test('Gardenia City uses the incoming website branch and only its own Apex area 
   const order = base({ source: 'site', apexBranch: 2, branchRule: 1, customer: {
     name: 'عميل تجريبي', phone: '01000000001', address, siteArea: 'جاردينيا سيتي'
   } });
-  const wrongBranch = { no: 332, branch: 1, service: 40, name: 'التجمع الأول' };
-  const own = { no: 9901, branch: 2, service: 48, name: 'كومبوند جاردينيا سيتي (مدينة نصر)' };
-  const ownTalabat = { no: 9902, branch: 2, service: 52, name: 'جاردينيا سيتي طلبات - مدينة نصر' };
-  const cfg = { ...X, locations: [wrongBranch, own, ownTalabat] };
+  const wrongBranch = { no: 332, branch: 1, service: 54.15, name: 'التجمع الأول' };
+  const tagamoaTalabat = { ...wrongBranch, no: 355, name: 'التجمع الأول طلبات' };
+  const own = { no: 223, branch: 2, service: 28.95, name: 'زهراء مدينة نصر' };
+  const differentFee = { no: 22, branch: 2, service: 42.5, name: 'زهرأء م.نصر' };
+  const catalogLabel = { no: 364, branch: 1, service: 46.5, name: 'جاردينيا سيتي' };
+  const cfg = { ...X, locations: [wrongBranch, tagamoaTalabat, own, differentFee, catalogLabel] };
   const site = decide(order, cfg);
   assert.equal(site.ok, true, site.why.join(' '));
   assert.equal(site.body.branchNo, 2);
@@ -460,8 +462,13 @@ test('Gardenia City uses the incoming website branch and only its own Apex area 
   const talabat = decide({ ...order, source: 'talabat', customer: { ...order.customer, siteArea: null, talabatArea: 'Gardenia City' } }, cfg);
   assert.equal(talabat.ok, true, talabat.why.join(' '));
   assert.equal(talabat.body.branchNo, 2);
-  assert.equal(talabat.body.locationNo, ownTalabat.no);
-  for (const vals of [[wrongBranch], [own, { ...own, no: 9955, service: 55 }]]) {
+  assert.equal(talabat.body.locationNo, own.no);
+  assert.match(talabat.body.customer.address, /جاردينيا سيتي/);
+  const tagSite = decide({ ...order, apexBranch: 1, branchRule: 2 }, cfg);
+  assert.deepEqual([tagSite.ok, tagSite.body.branchNo, tagSite.body.locationNo], [true, 1, 332]);
+  const tagTal = decide({ ...order, source: 'talabat', apexBranch: 1 }, cfg);
+  assert.deepEqual([tagTal.ok, tagTal.body.branchNo, tagTal.body.locationNo], [true, 1, 355]);
+  for (const vals of [[wrongBranch, catalogLabel, differentFee], [{ ...own, branch: 1 }], [own, { ...own, service: 55 }]]) {
     const blocked = decide(order, { ...cfg, locations: vals });
     assert.equal(blocked.ok, false);
     assert.match(blocked.why.join(' '), /جاردينيا سيتي.*محتاجة تحديد/);

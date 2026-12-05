@@ -62,6 +62,15 @@ export function compoundArea(address, area, source, branch, locations = []) {
   if (!found) return null;
   const { name: addAddress, exact } = found;
   const branchNo = Number(branch);
+  // Business routing, not a search for a similarly named compound in Apex:
+  // same receiving branch, its approved delivery zone, and the compound in the address.
+  // 223 is «زهراء مدينة نصر»; 22 is a different catalog entry with a different fee.
+  if (addAddress === 'جاردينيا سيتي' && (branchNo === 1 || branchNo === 2)) {
+    const no = branchNo === 2 ? 223 : source === 'talabat' ? 355 : 332;
+    const rows = locations.filter(l => Number(l.no) === no && Number(l.branch) === branchNo);
+    const fees = new Set(rows.map(l => l.service == null ? null : Number(l.service)));
+    return { no: rows.length && fees.size === 1 ? no : null, addAddress };
+  }
   if (branchNo === 1) return { no: source === 'talabat' ? 355 : 332, addAddress };
   const title = l => {
     let s = compoundWords(l.name);

@@ -1089,7 +1089,7 @@ function setup(app) {
         }
       }
       // Unattended transfers follow the source. Staff may explicitly confirm a correction.
-      let paymentOverride = null, pickup = false;
+      let paymentOverride = null, pickup = false, talabatBranch = null;
       if (source === 'site') {
         const sp = parseJson((await db.prepare("SELECT data FROM match_profiles WHERE source = 'site' AND ref = ?").get(ref))?.data, {}), m = sp.payment?.method, so = await db.prepare('SELECT fulfillment, branch, total FROM site_orders WHERE id = ?').get(Number(ref));
         const decision = sitePaymentChoice(m, payment, b.paymentOverride, manual, Number(so?.total) === 0);
@@ -1100,8 +1100,9 @@ function setup(app) {
         if (siteBranch && siteBranch !== Number(b.branchNo)) fail(409, 'الأوردر على الموقع متحوّل لفرع ' + (so?.branch || APEX_BRANCHES.find(x => x.no === siteBranch)?.name) + ' — غيّر الفرع هنا أو على الموقع الأول');
       }
       if (source === 'talabat') {
-        const origin = await db.prepare('SELECT delivery_type FROM talabat_orders WHERE id = ?').get(ref);
+        const origin = await db.prepare('SELECT delivery_type, store FROM talabat_orders WHERE id = ?').get(ref);
         pickup = TALABAT_PICKUP.test(origin?.delivery_type || '');
+        talabatBranch = apexBranchOf(origin?.store);
       }
       // Trust the on-premises APEX note snapshot, never client-submitted discount numbers.
       const noteRecord = await db.prepare('SELECT cust_no, note, status, phone_hash, checked_at FROM apex_customer_notes WHERE source = ? AND ref = ?').get(source, ref);
@@ -1226,6 +1227,11 @@ function setup(app) {
       const originalArea = customer.talabatArea || customer.siteArea || customer.area;
       const addresses = app.toArabicAddress?.([rawAddress, originalArea, area?.name]) || new Map();
       const forcedCompound = !pickup && compoundArea(customer.address || rawAddress, originalArea, source, branchNo, locations);
+      if (forcedCompound?.addAddress === 'جاردينيا سيتي') {
+        const originBranch = talabatBranch;
+        if (originBranch && originBranch !== branchNo) fail(409, 'جاردينيا سيتي لازم تفضل على الفرع اللي الأوردر جاي منه');
+        if ([1, 2].includes(branchNo) && (!forcedCompound.no || areaService == null)) fail(409, 'منطقة جاردينيا سيتي المطلوبة للفرع أو رسومها مش متأكدة على Apex');
+      }
       if (forcedCompound?.no && forcedCompound.no !== locationNo)
         fail(409, 'اختار «' + (locations.find(l => Number(l.no) === forcedCompound.no)?.name || 'التجمع الأول') + '» على Apex للفرع ده');
       const explicitArea = forcedCompound || areaRule(originalArea, source) || areaRule(addresses.get(originalArea), source);
@@ -1321,7 +1327,7 @@ function setup(app) {
       const profile = parseJson((await db.prepare('SELECT data FROM match_profiles WHERE source = ? AND ref = ?').get(source, ref))?.data, {});
       const origin = source === 'site'
         ? await db.prepare('SELECT fulfillment, branch FROM site_orders WHERE id = ?').get(Number(ref))
-        : await db.prepare('SELECT delivery_type FROM talabat_orders WHERE id = ?').get(ref);
+        : await db.prepare('SELECT delivery_type, store FROM talabat_orders WHERE id = ?').get(ref);
       const assignedBranch = source === 'site' ? siteBranchOf(origin?.branch, profile.panel?.branchId) : null;
       if (assignedBranch && assignedBranch !== branchNo) fail(409, 'الأوردر على الموقع متحوّل لفرع تاني — غيّر الفرع قبل التأكيد');
       const pickup = TALABAT_PICKUP.test(source === 'site' ? origin?.fulfillment || profile.panel?.fulfillment || '' : origin?.delivery_type || '');
@@ -1336,6 +1342,11 @@ function setup(app) {
       if (!pickup && (!area || areaService == null)) fail(400, 'المنطقة مش موجودة أو سعر توصيلها مش ظاهر على Apex');
       const { phone, address, area: customerArea } = customerOf(source, profile);
       const forcedCompound = !pickup && compoundArea(address, customerArea, source, branchNo, locations);
+      if (forcedCompound?.addAddress === 'جاردينيا سيتي') {
+        const originBranch = (source === 'talabat' ? apexBranchOf(origin?.store) : null);
+        if (originBranch && originBranch !== branchNo) fail(409, 'جاردينيا سيتي لازم تفضل على الفرع اللي الأوردر جاي منه');
+        if ([1, 2].includes(branchNo) && (!forcedCompound.no || areaService == null)) fail(409, 'منطقة جاردينيا سيتي المطلوبة للفرع أو رسومها مش متأكدة على Apex');
+      }
       if (forcedCompound?.no && forcedCompound.no !== locationNo)
         fail(409, 'اختار «' + (locations.find(l => Number(l.no) === forcedCompound.no)?.name || 'التجمع الأول') + '» على Apex للفرع ده');
       const payload = JSON.stringify({ v: 1, source, ref, branchNo, locationNo, payment, areaService, ...(pickup ? { pickup: true } : {}),
