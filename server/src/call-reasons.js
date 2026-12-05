@@ -2,7 +2,7 @@
 // a branch, a wrong number, an area we do not deliver to, a price question, …), whether it succeeded, and a short detail (for
 // «اوت زون» the area). It is imported once (the file is read in the admin page, sent in parts) and shown next to the calls, so the
 // reasons behind the calls that never became orders can be seen. Phone numbers are not kept.
-import { businessDay, validDate } from './time.js';
+import { businessDay, validDate, dayWindow, addDays } from './time.js';
 
 const norm = v => String(v ?? '').normalize('NFKC').replace(/[\p{M}ـ\\]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
 // [pattern on the normalized text, reason, branch]
@@ -30,9 +30,60 @@ export function classify(input) {
   return { status, reason, branch, detail: rest.join(' ').replace(/\s+/g, ' ').slice(0, 80) || null };
 }
 
+// The reasons an employee picks after a call (Karim 12-05). `reason` / `branch` are the same words the old sheet is imported with.
+export const REASON_LIST = [
+  { key: 'order_tagamoa', label: 'أوردر تجمع', reason: 'أوردر', branch: 'التجمع' },
+  { key: 'order_nasr', label: 'أوردر مدينة نصر', reason: 'أوردر', branch: 'مدينة نصر' },
+  { key: 'order_madinaty', label: 'أوردر مدينتي', reason: 'أوردر', branch: 'مدينتي' },
+  { key: 'track_order', label: 'متابعة أوردر', reason: 'متابعة أوردر' },
+  { key: 'wrong_number', label: 'رقم خطأ', reason: 'رقم خطأ' },
+  { key: 'out_zone', label: 'أوت زون (برة النطاق)', reason: 'خارج نطاق التوصيل', detail: 'area' },
+  { key: 'other_dept', label: 'الإدارة الأخرى', reason: 'الإدارة الأخرى' },
+  { key: 'prices', label: 'استفسار عن الأسعار', reason: 'استفسار عن الأسعار' },
+  { key: 'menu', label: 'استفسار عن المنيو', reason: 'استفسار عن المنيو' },
+  { key: 'unavailable', label: 'أصناف غير متوفرة', reason: 'أصناف غير متوفرة' },
+  { key: 'complaint', label: 'شكوى', reason: 'شكاوى' },
+  { key: 'modify', label: 'تعديل أو إضافة', reason: 'تعديل أو إضافة' },
+  { key: 'line_cut', label: 'الخط فصل', reason: 'الخط فصل' },
+  { key: 'other', label: 'أسباب أخرى', reason: 'أسباب أخرى', detail: 'text' },
+];
+const MIN_CALL_SECONDS = 3, PENDING_WINDOW = 12 * 3600000;
+
 function setup(app) {
   const { db, fail } = app;
   let cache = new Map();
+  const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
+  const required = async () => (await setting('call_reason_required')) !== '0';
+  // Calls this employee finished (3 seconds or more, in the last 12 hours) that have no reason yet. Oldest first.
+  async function pending(employeeId, now, limit = 30) {
+    const rows = await db.prepare(`SELECT u.call_id, u.phone, u.occurred_at, u.duration_seconds FROM events u
+      WHERE u.employee_id = ? AND u.event_type = 'agentunlinked' AND u.call_id IS NOT NULL AND u.call_id <> '' AND u.occurred_at >= ? AND COALESCE(u.duration_seconds, 0) >= ?
+        AND NOT EXISTS (SELECT 1 FROM events r WHERE r.employee_id = u.employee_id AND r.event_type = 'call_reason' AND r.call_id = u.call_id)
+      GROUP BY u.call_id ORDER BY u.occurred_at LIMIT ?`).all(employeeId, now - PENDING_WINDOW, MIN_CALL_SECONDS, limit);
+    return rows.map(r => ({ callId: r.call_id, phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4), endedAt: r.occurred_at, seconds: r.duration_seconds || 0 }));
+  }
+  app.callReasonsPending = async (employeeId, now) => (await required()) ? (await pending(employeeId, now, 1)).length : 0;
+  // The event «call_reason» from the extension: validated here, written to the sheet table (the latest reason of a call wins).
+  app.callReasonStatement = (session, employee, ev, occurred) => {
+    const callId = String(ev.callId || '').slice(0, 80), item = REASON_LIST.find(r => r.key === String(ev.payload?.reasonKey || ''));
+    if (!callId || !item) fail(400, 'invalid_reason');
+    const detail = String(ev.payload?.detail ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+    if (item.detail && (!detail || detail.length < 2)) fail(400, 'detail_required');
+    const status = item.reason === 'أوردر' ? 'ناجحة' : 'غير ناجحة';
+    return db.prepare(`INSERT INTO call_reasons (day, status, reason, branch, detail, ext_key, created_at, employee_id, call_id, source) VALUES (?,?,?,?,?,?,?,?,?,'live')
+      ON CONFLICT(ext_key) DO UPDATE SET status = excluded.status, reason = excluded.reason, branch = excluded.branch, detail = excluded.detail, created_at = excluded.created_at`)
+      .bind(businessDay(occurred), status, item.reason, item.branch || null, detail, 'e|' + employee.id + '|' + callId, occurred, employee.id, callId);
+  };
+  app.route('GET', '/api/session/call-reasons', async ctx => {
+    const { session } = await app.requireSession(ctx);
+    return { reasons: REASON_LIST.map(({ key, label, detail }) => ({ key, label, detail: detail || null })), required: await required(), pending: await pending(session.employee_id, ctx.now) };
+  });
+  app.route('PUT', '/api/call-reasons/setting', async ctx => {
+    const who = await app.requireAdmin(ctx, 'admin');
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('call_reason_required', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(ctx.body?.required === false ? '0' : '1');
+    await app.audit('call_reason_required', null, { actor: who.name, required: ctx.body?.required !== false });
+    return { ok: true };
+  });
   app.route('POST', '/api/call-reasons/import', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
     const list = Array.isArray(ctx.body?.rows) ? ctx.body.rows.slice(0, 500) : [];
@@ -64,10 +115,19 @@ function setup(app) {
       db.prepare("SELECT detail, COUNT(*) AS n FROM call_reasons WHERE day BETWEEN ? AND ? AND reason = 'خارج نطاق التوصيل' AND detail IS NOT NULL GROUP BY detail ORDER BY n DESC LIMIT 40").all(from, to),
       db.prepare('SELECT MIN(day) AS first, MAX(day) AS last, COUNT(*) AS n FROM call_reasons').get(),
     ]);
+    // Per employee: the calls they finished, the ones with a reason, and the orders among them (the live record only).
+    const w0 = dayWindow(from).start, w1 = dayWindow(to).end;
+    const [tagged, calls] = await Promise.all([
+      db.prepare("SELECT cr.employee_id AS id, e.name, COUNT(*) AS n, SUM(cr.reason = 'أوردر') AS orders, SUM(cr.reason = 'رقم خطأ') AS wrong, SUM(cr.reason = 'خارج نطاق التوصيل') AS zone FROM call_reasons cr JOIN employees e ON e.id = cr.employee_id WHERE cr.day BETWEEN ? AND ? AND cr.source = 'live' GROUP BY cr.employee_id, e.name").all(from, to),
+      db.prepare("SELECT employee_id AS id, COUNT(DISTINCT call_id) AS n FROM events WHERE event_type = 'agentunlinked' AND occurred_at >= ? AND occurred_at < ? AND COALESCE(duration_seconds, 0) >= ? AND employee_id IS NOT NULL GROUP BY employee_id").all(w0, w1, MIN_CALL_SECONDS),
+    ]);
+    const callsBy = new Map(calls.map(r => [r.id, r.n]));
+    const people = tagged.map(r => ({ id: r.id, name: r.name, tagged: r.n, calls: Math.max(callsBy.get(r.id) || 0, r.n), orders: r.orders || 0, wrong: r.wrong || 0, zone: r.zone || 0 }))
+      .sort((a, b) => b.calls - a.calls);
     const total = byReason.reduce((n, r) => n + r.n, 0);
     const v = { from, to, total, coverage: { first: range?.first || null, last: range?.last || null, all: range?.n || 0 },
       reasons: byReason.map(r => ({ reason: r.reason, branch: r.branch, n: r.n, ok: r.ok || 0 })), days: byDay.map(r => ({ day: r.day, n: r.n, orders: r.orders || 0 })),
-      zones: zones.map(r => ({ area: r.detail, n: r.n })) };
+      required: await required(), people, zones: zones.map(r => ({ area: r.detail, n: r.n })) };
     cache.set(k, { at: ctx.now, v }); if (cache.size > 20) cache.delete(cache.keys().next().value);
     return v;
   });

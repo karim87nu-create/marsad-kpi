@@ -117,6 +117,7 @@
   function endCall() {
     if (!call) return;
     const c = call; call = null;
+    if (c.startedAt && (now() - c.startedAt) / 1000 >= 3) addPending({ callId: c.callId, phoneEnd: String(c.phone || '').replace(/\D/g, '').slice(-4), endedAt: now(), seconds: Math.round((now() - c.startedAt) / 1000) });
     if (c.startedAt) send('agentunlinked', { callId: c.callId, phone: c.phone, queue: c.queue, callType: c.callType, state: 'ready', durationSeconds: Math.round((now() - c.startedAt) / 1000), payload: { durationKnown: true } });
     else send('call_observed_end', { state: 'ready', payload: { callId: c.callId, durationKnown: false } });
   }
@@ -139,7 +140,7 @@
     snap = s; snapAt = performance.now();
     if (!id || passive) return;
     if (s.console && s.extension) {
-      if (!id.extension) { id.extension = s.extension; save(); send('session_login', { state: 'bound' }); setTimeout(() => { loadBreaks(); loadMessages(); }, 1000); }
+      if (!id.extension) { id.extension = s.extension; save(); send('session_login', { state: 'bound' }); setTimeout(() => { loadBreaks(); loadMessages(); loadReasons(); }, 1000); }
       else if (id.extension !== s.extension) return finish('extension_changed', 'تغيرت التحويلة؛ أدخل الباسورد لبدء جلسة على التحويلة الجديدة.');
     }
     if (s.console && s.connection === 'connected') {
@@ -233,6 +234,86 @@
 
   // ---------- breaks ----------
   let policy = null, request = null, breakNote = '', busy = false, passNative = false;
+  // ---------- the reason of each call (Karim 12-05: mandatory, but never in the way of a call) ----------
+  // After a call ends the employee picks its reason here. The pick travels as the event «call_reason» through the same safe queue as
+  // every other event (kept and resent if the network drops). A break waits until no finished call is without a reason; a call is
+  // never blocked, and if the server cannot be reached the list falls back to the built-in one and nothing is blocked.
+  const FALLBACK = [['order_tagamoa', 'أوردر تجمع'], ['order_nasr', 'أوردر مدينة نصر'], ['order_madinaty', 'أوردر مدينتي'], ['track_order', 'متابعة أوردر'], ['wrong_number', 'رقم خطأ'], ['out_zone', 'أوت زون (برة النطاق)', 'area'],
+    ['other_dept', 'الإدارة الأخرى'], ['prices', 'استفسار عن الأسعار'], ['menu', 'استفسار عن المنيو'], ['unavailable', 'أصناف غير متوفرة'], ['complaint', 'شكوى'], ['modify', 'تعديل أو إضافة'], ['line_cut', 'الخط فصل'], ['other', 'أسباب أخرى', 'text']]
+    .map(([key, label, detail]) => ({ key, label, detail: detail || null }));
+  const RKEY = 'marsad_reasons', DONE_MS = 10 * 60000;
+  let reasonCfg = { reasons: FALLBACK, required: true }, serverPending = [], localPending = [], reasonDone = new Map(), reasonEditing = null, reasonPick = null, reasonSig = '', lastTagged = null, reasonNote = '';
+  try { const v = JSON.parse(sessionStorage.getItem(RKEY) || '{}'); localPending = Array.isArray(v.local) ? v.local : []; reasonDone = new Map(Array.isArray(v.done) ? v.done : []); lastTagged = v.last || null; } catch {}
+  const saveReasons = () => { try { sessionStorage.setItem(RKEY, JSON.stringify({ local: localPending.slice(-30), done: [...reasonDone].slice(-60), last: lastTagged })); } catch {} };
+  const pendingList = () => {
+    const t = now(), seen = new Set(), out = [];
+    for (const c of [...serverPending, ...localPending]) {
+      if (!c?.callId || seen.has(c.callId) || (reasonDone.get(c.callId) || 0) > t - DONE_MS) continue;
+      seen.add(c.callId); out.push(c);
+    }
+    return out.sort((a, b) => a.endedAt - b.endedAt);
+  };
+  function addPending(c) {
+    if (!c.callId || localPending.some(x => x.callId === c.callId)) return;
+    localPending.push(c); saveReasons(); reasonSig = '';
+  }
+  async function loadReasons() {
+    if (!id?.extension || passive) return;
+    try {
+      const r = await api('/api/session/call-reasons');
+      if (!r.ok || !r.data) return;
+      if (Array.isArray(r.data.reasons) && r.data.reasons.length) reasonCfg = { reasons: r.data.reasons, required: r.data.required !== false }; else reasonCfg.required = r.data.required !== false;
+      serverPending = Array.isArray(r.data.pending) ? r.data.pending : [];
+      const t = now(), listed = new Set(serverPending.map(x => x.callId));
+      localPending = localPending.filter(x => !listed.has(x.callId) && t - x.endedAt < 5 * 60000 && (reasonDone.get(x.callId) || 0) <= t - DONE_MS);
+      for (const [k, at] of reasonDone) if (t - at > 60 * 60000) reasonDone.delete(k);
+      saveReasons(); reasonSig = ''; render();
+    } catch {}
+  }
+  setInterval(loadReasons, 30000);
+  async function submitReason(c, item, detail) {
+    const key = await send('call_reason', { callId: c.callId, payload: { reasonKey: item.key, detail: detail || '' } });
+    if (!key) { reasonNote = 'تعذر التسجيل دلوقتي؛ حاول تاني بعد ثواني'; reasonSig = ''; render(); return; }
+    reasonDone.set(c.callId, now()); localPending = localPending.filter(x => x.callId !== c.callId); serverPending = serverPending.filter(x => x.callId !== c.callId);
+    lastTagged = { callId: c.callId, label: item.label, endedAt: c.endedAt, phoneEnd: c.phoneEnd || '', seconds: c.seconds || 0 };
+    reasonEditing = null; reasonPick = null; reasonNote = ''; saveReasons(); reasonSig = ''; if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur(); render();
+  }
+  function renderReasons(b) {
+    const sec = $('[data-reasons]', b); if (!sec) return;
+    const list = reasonEditing ? [reasonEditing] : pendingList();
+    const sig = JSON.stringify([list.map(c => c.callId), reasonPick?.key || '', lastTagged?.callId || '', reasonNote, passive, !!id?.extension]);
+    if (sig === reasonSig || sec.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    reasonSig = sig;
+    if (passive || !id?.extension || (!list.length && !lastTagged)) { sec.replaceChildren(); sec.className = ''; return; }
+    const clock = t => new Date(t).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+    const kids = [];
+    if (list.length) {
+      const c = list[0], late = now() - c.endedAt > 10 * 60000;
+      sec.className = reasonCfg.required ? (late ? 'urgent late' : 'urgent') : '';
+      kids.push(el('strong', { textContent: (reasonEditing ? 'غيّر سبب المكالمة' : 'سجّل سبب المكالمة') + (list.length > 1 ? ' (' + list.length + ' متبقية)' : '') }),
+        el('p', { textContent: 'مكالمة ' + clock(c.endedAt) + (c.phoneEnd ? ' · …' + c.phoneEnd : '') + (c.seconds ? ' · ' + fmt(c.seconds) : '') }));
+      if (reasonPick) {
+        const input = el('input', { type: 'text', maxLength: 80, placeholder: reasonPick.detail === 'area' ? 'اكتب المنطقة' : 'اكتب السبب بكلمتين' });
+        const save = el('button', { type: 'button', textContent: 'حفظ' }), back = el('button', { type: 'button', textContent: 'رجوع', className: 'secondary' });
+        const go = () => { const v = input.value.trim(); if (v.length < 2) { input.blur(); reasonNote = 'اكتب ' + (reasonPick.detail === 'area' ? 'المنطقة' : 'السبب'); reasonSig = ''; render(); return; } submitReason(c, reasonPick, v); };
+        save.onclick = go; input.onkeydown = e => { if (e.key === 'Enter') go(); }; back.onclick = () => { reasonPick = null; reasonNote = ''; reasonSig = ''; render(); };
+        kids.push(el('p', { textContent: reasonPick.label }), input, save, back); setTimeout(() => input.focus(), 50);
+      } else {
+        const grid = el('div', { className: 'grid' });
+        for (const item of reasonCfg.reasons) { const bt = el('button', { type: 'button', textContent: item.label }); bt.onclick = () => item.detail ? (reasonPick = item, reasonNote = '', reasonSig = '', render()) : submitReason(c, item, ''); grid.append(bt); }
+        kids.push(grid);
+        if (reasonEditing) { const x = el('button', { type: 'button', textContent: 'إلغاء', className: 'secondary' }); x.onclick = () => { reasonEditing = null; reasonSig = ''; render(); }; kids.push(x); }
+      }
+      if (reasonNote) kids.push(el('p', { className: 'error', textContent: reasonNote }));
+    } else {
+      sec.className = '';
+      const redo = el('button', { type: 'button', textContent: 'تغيير', className: 'secondary link' });
+      redo.onclick = () => { reasonEditing = { callId: lastTagged.callId, endedAt: lastTagged.endedAt, phoneEnd: lastTagged.phoneEnd, seconds: lastTagged.seconds }; reasonSig = ''; render(); };
+      kids.push(el('p', { textContent: 'آخر مكالمة اتسجلت: ' + lastTagged.label }), redo);
+    }
+    sec.replaceChildren(...kids);
+  }
+
   async function loadBreaks() {
     if (!id?.extension || passive) return;
     if (permit && permit.until <= now()) { permit = null; breakNote = 'انتهى السماح غير المستخدم؛ تقدر تبدأ من جديد، ومتحسبش بريك.'; }
@@ -258,7 +339,7 @@
       await confirmReady();
       if (permit && permit.until > now()) { openNative(); breakNote = 'أكد بدء البريك من نافذة أرابيكس أو الغِ السماح من المرصد.'; return; }
       const r = await api('/api/break-requests', 'POST', kind === 'approved' ? { action: 'start', id: request.id } : { action: 'regular_start' });
-      if (!r.ok) throw Error({ approval_required: 'خلص رصيد البريكين؛ اطلب بريك إضافي من المشرف', not_ready: 'السيرفر شايفك مش متاح دلوقتي', permission_pending: 'فيه سماح بريك لسه مستخدمش' }[r.data?.error] || 'تعذر بدء البريك');
+      if (!r.ok) throw Error({ approval_required: 'خلص رصيد البريكين؛ اطلب بريك إضافي من المشرف', not_ready: 'السيرفر شايفك مش متاح دلوقتي', call_reasons_pending: 'سجّل سبب المكالمات اللي خلصت الأول', permission_pending: 'فيه سماح بريك لسه مستخدمش' }[r.data?.error] || 'تعذر بدء البريك');
       permit = { id: r.data.permissionId, until: Number(r.data.expiresAt), allowedSeconds: r.data.allowedSeconds, graceSeconds: r.data.graceSeconds, extension: id.extension, reasonId: kind === 'approved' ? String(request.reasonId || '2') : '2' };
       openNative();
       breakNote = 'أكد بدء البريك من نافذة أرابيكس. المتاح: ' + minutes(permit.allowedSeconds) + '.';
@@ -378,7 +459,7 @@
     let b = box;
     if (!b) {
       b = el('aside', { id: 'marsad-box', dir: 'rtl' });
-      b.innerHTML = '<header><strong data-name></strong><span data-state></span></header><p data-note></p><p data-alert></p><details data-breaks><summary>البريك</summary><p data-policy></p><p data-break-note></p><div data-actions></div></details>';
+      b.innerHTML = '<header><strong data-name></strong><span data-state></span></header><p data-note></p><p data-alert></p><section data-reasons></section><details data-breaks><summary>البريك</summary><p data-policy></p><p data-break-note></p><div data-actions></div></details>';
       document.body.append(b);
     }
     const set = (sel, text) => { const e = $(sel, b); text = String(text ?? ''); if (e.textContent !== text) e.textContent = text; };
@@ -389,7 +470,9 @@
     set('[data-alert]', id.extension ? alerts().join(' — ') : '');
     const p = policy;
     set('[data-policy]', !p ? 'جارٍ قراءة رصيد البريك…' : 'البريكات العادية: ' + Math.min(p.startsUsed, 2) + ' من 2 — المتبقي من 30 دقيقة: ' + minutes(p.remainingSeconds) + (p.regularAvailable ? ' — المتاح للبريك الجاي: ' + minutes(p.nextAllowedSeconds) : ''));
-    set('[data-break-note]', breakNote);
+    renderReasons(b);
+    const blocked = reasonCfg.required && pendingList().length > 0;
+    set('[data-break-note]', blocked && !brk ? 'سجّل سبب المكالمات اللي خلصت الأول (' + pendingList().length + ') عشان تقدر تبدأ البريك' : breakNote);
     const actions = $('[data-actions]', b), wanted = !id.extension || passive || brk ? 'none' : permit && permit.until > now() ? 'permission' : request?.status === 'approved' ? 'approved' : request?.status === 'pending' ? 'pending' : p?.regularAvailable ? 'regular' : p ? 'extra' : 'none';
     if (actions.dataset.mode !== wanted) {
       actions.dataset.mode = wanted; actions.replaceChildren();
@@ -403,7 +486,7 @@
         actions.append(sel, go);
       }
     }
-    for (const x of actions.querySelectorAll('button')) x.disabled = busy || (!x.dataset.cancelPermission && !readyNow());
+    for (const x of actions.querySelectorAll('button')) x.disabled = busy || (!x.dataset.cancelPermission && (blocked || !readyNow()));
   }
   setInterval(render, 1000);
 
@@ -422,7 +505,7 @@
       else { passive = !reg?.ok; restoreLive(); save(); }
     }
     // After a connector update the previous copy's panel is still on the page with buttons wired to the old script: rebuild it.
-    const ready = () => { for (const sel of ['#marsad-box', '#marsad-gate', '#marsad-later', '#marsad-messages']) $(sel)?.remove(); messagesKey = ''; render(); loadBreaks(); loadMessages(); };
+    const ready = () => { for (const sel of ['#marsad-box', '#marsad-gate', '#marsad-later', '#marsad-messages']) $(sel)?.remove(); messagesKey = ''; render(); loadBreaks(); loadMessages(); loadReasons(); };
     if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
   })();
 })();

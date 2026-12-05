@@ -144,6 +144,26 @@ test('extension 3: one password through the Arabicss logins, calls, breaks, mess
     const ended = after.filter(e => e.event_type === 'agentunlinked').pop();
     assert.ok(ended.duration_seconds >= 5, 'exact duration across the reload: ' + ended.duration_seconds);
 
+    // Karim 12-05: every finished call gets a reason from the employee; the break waits until they all have one. A call is never blocked.
+    await settle(2000);
+    const sec = () => w.document.querySelector('#marsad-box [data-reasons]');
+    assert.match(sec().textContent, /سجّل سبب المكالمة \(2 متبقية\)/, 'both finished calls wait for a reason: ' + sec().textContent);
+    await settle(3500);                                      // break policy loads
+    const held = [...w.document.querySelectorAll('#marsad-box [data-actions] button')].find(b => /بدء البريك/.test(b.textContent));
+    assert.ok(!held || held.disabled, 'break button held while calls have no reason');
+    assert.match(w.document.querySelector('[data-break-note]').textContent, /سجّل سبب المكالمات/);
+    const pickReason = label => { const b = [...sec().querySelectorAll('button')].find(x => x.textContent === label); assert.ok(b, 'reason button ' + label); b.click(); };
+    pickReason('أوردر تجمع'); await settle(2000);
+    assert.match(sec().textContent, /سجّل سبب المكالمة/);
+    pickReason('أوت زون (برة النطاق)'); await settle(500);
+    const input = sec().querySelector('input'); assert.ok(input, 'the area is asked for');
+    input.value = 'x'; [...sec().querySelectorAll('button')].find(x => x.textContent === 'حفظ').click(); await settle(500);
+    assert.match(sec().textContent, /اكتب المنطقة/, 'a one-letter area is refused');
+    sec().querySelector('input').value = 'اكتوبر'; [...sec().querySelectorAll('button')].find(x => x.textContent === 'حفظ').click(); await settle(2500);
+    assert.match(sec().textContent, /آخر مكالمة اتسجلت: أوت زون/);
+    const rows = t.app.db.raw.prepare('SELECT reason, branch, detail, source FROM call_reasons ORDER BY id').all();
+    assert.deepEqual(rows.map(r => [r.reason, r.branch, r.detail, r.source]), [['أوردر', 'التجمع', null, 'live'], ['خارج نطاق التوصيل', null, 'اكتوبر', 'live']]);
+
     // Arabicss's own break button is held until the server gives a permission.
     let nativeClicks = 0;
     w.document.getElementById('btn_togglebreak').addEventListener('click', () => { nativeClicks++; });

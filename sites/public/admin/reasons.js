@@ -17,6 +17,12 @@ window.MarsadReasons = function MarsadReasons(ctx) {
         kpi('الشيت اتنقل من/لحد', d.coverage.first ? d.coverage.first + ' → ' + d.coverage.last : 'لسه ما اتنقلش', d.coverage.first ? '' : 'warn', d.coverage.all ? d.coverage.all + ' سطر' : ''));
       table('reasonsTable', [{ title: 'السبب', get: x => x.reason }, { title: 'العدد', get: x => x.n, type: 'number' }, { title: 'النسبة', get: x => x.n / (d.total || 1), show: x => pct(x.n, d.total), type: 'number' }],
         [...by.values()].sort((a, b) => b.n - a.n), { empty: 'مفيش مكالمات متسجلة في الفترة دي' });
+      const req = $('reasonsRequired'); req.checked = d.required !== false; req.disabled = !ctx.isAdmin?.();
+      req.onchange = async () => { try { await api('/api/call-reasons/setting', { method: 'PUT', body: { required: req.checked } }); } catch (x) { req.checked = !req.checked; showError(x); } };
+      table('reasonsPeople', [{ title: 'الموظف', get: x => x.name }, { title: 'مكالمات خلصت', get: x => x.calls, type: 'number' }, { title: 'اتسجل سببها', get: x => x.tagged, type: 'number' },
+        { title: 'نسبة التسجيل', get: x => x.tagged / (x.calls || 1), show: x => pct(x.tagged, x.calls), type: 'number', cls: x => x.calls && x.tagged / x.calls < 0.9 ? 'warn' : '' },
+        { title: 'أوردرات', get: x => x.orders, type: 'number' }, { title: 'من المسجل', get: x => x.tagged ? x.orders / x.tagged : 0, show: x => pct(x.orders, x.tagged), type: 'number' },
+        { title: 'رقم خطأ', get: x => x.wrong, type: 'number' }, { title: 'أوت زون', get: x => x.zone, type: 'number' }], d.people, { empty: 'لسه مفيش تسجيل من الموظفين' });
       table('reasonsBranches', [{ title: 'الفرع', get: x => x.branch || '—' }, { title: 'أوردرات', get: x => x.n, type: 'number' }], orders.filter(r => r.branch).sort((a, b) => b.n - a.n), { empty: 'مفيش' });
       table('reasonsZones', [{ title: 'المنطقة (برة النطاق)', get: x => x.area }, { title: 'عدد المكالمات', get: x => x.n, type: 'number' }], d.zones, { empty: 'مفيش' });
     } catch (x) { showError(x); }

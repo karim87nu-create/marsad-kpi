@@ -97,6 +97,7 @@ function setup(app) {
     const p = await policy(session.employee_id, ctx.now);
     if (b.action === 'regular_start') {
       await requireReady(session, ctx.now);
+      if (app.callReasonsPending && await app.callReasonsPending(session.employee_id, ctx.now)) fail(409, 'call_reasons_pending');
       if (!p.regularAvailable) fail(409, 'approval_required');
       const grace = p.startsUsed === 0 ? p.graceSeconds : 0;
       return { ...await issuePermission(session, ctx.now, p.nextAllowedSeconds, grace), breakPolicy: p };
@@ -120,6 +121,7 @@ function setup(app) {
       const r = await db.prepare('SELECT * FROM break_requests WHERE id = ?').get(String(b.id));
       if (!r || r.employee_id !== session.employee_id || r.status !== 'approved') fail(409, 'request_changed');
       await requireReady(session, ctx.now);
+      if (app.callReasonsPending && await app.callReasonsPending(session.employee_id, ctx.now)) fail(409, 'call_reasons_pending');
       const permission = await issuePermission(session, ctx.now, r.requested_minutes * 60, 0, r.id);
       await db.prepare('UPDATE break_requests SET permission_id = ? WHERE id = ?').run(permission.permissionId, r.id);
       return { ...permission, breakPolicy: p };

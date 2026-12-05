@@ -107,6 +107,7 @@ function setup(app) {
 
     const existing = await db.prepare('SELECT id FROM events WHERE session_id = ? AND event_key = ?').get(session.id, key);
     if (existing) return { ok: true, duplicate: true, id: existing.id };
+    const reasonWrite = type === 'call_reason' ? app.callReasonStatement(session, employee, ev, occurred) : null;
 
     const writes = []; let permissionId = null;
     if (type === 'break_start') {
@@ -133,6 +134,7 @@ function setup(app) {
       ev.callType == null ? null : String(ev.callType).slice(0, 20),
       String(ev.clientVersion || '').slice(0, 20), payload, extra, permissionId, permissionId);
     writes.unshift(insert);
+    if (reasonWrite) writes.push(reasonWrite);
     // A logout event ends the session at its own time.
     if (!closed && (type === 'session_logout' || type === 'arabicss_logout'))
       writes.push(closeStatement(session.id, CLIENT_REASONS.includes(String(ev.state)) ? String(ev.state) : type, Math.min(occurred, ctx.now)));

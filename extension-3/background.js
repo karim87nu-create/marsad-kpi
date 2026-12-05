@@ -154,7 +154,7 @@ browser.runtime.onMessage.addListener(async (m, sender) => {
   switch (m.type) {
     case 'CLOCK': await clock.ensure(); return { offset: clock.offset };
     case 'API': {
-      if (!/^\/api\/(employees\/list|session\/start|break-requests|messages)(\?.*)?$/.test(m.path)) throw Error('invalid_path');
+      if (!/^\/api\/(employees\/list|session\/start|session\/call-reasons|break-requests|messages)(\?.*)?$/.test(m.path)) throw Error('invalid_path');
       const r = await api(m.path, { method: m.method || 'GET', headers: { 'content-type': 'application/json', 'x-device-token': globalThis.MARSAD.DEVICE_TOKEN, ...(m.token ? { 'x-employee-session': m.token } : {}) }, body: m.body ? JSON.stringify(m.body) : undefined });
       return { ok: r.ok, status: r.status, data: r.json(), offset: clock.offset };
     }

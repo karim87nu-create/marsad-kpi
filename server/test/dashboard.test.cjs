@@ -42,6 +42,7 @@ test('live state, calls, breaks and attendance from extension events', async () 
     await t.tick(s.token, 60000, 'on_call');
     await t.event(s.token, 'agentunlinked', { callId: '555', durationSeconds: 90, state: 'ready' });
     await t.event(s.token, 'heartbeat', { state: 'ready' });
+    await t.event(s.token, 'call_reason', { callId: '555', payload: { reasonKey: 'prices', detail: '' } });   // the break waits for the call's reason
 
     // Regular break of 12 minutes.
     const p = await t.device(s.token, 'POST', '/api/break-requests', { action: 'regular_start' });
