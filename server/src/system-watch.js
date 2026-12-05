@@ -43,6 +43,7 @@ function setup(app) {
         const last = await num('site_board_' + key + '_at'), linked = !!await num('site_panel_at'), st = parseJson(await setting('site_board_' + key), null);
         return { id: 'siteBoard-' + key, name: 'لوحة فرع ' + label + ' على الموقع (تحميل الطيارين وخطوات الأوردر)', last, after: 10, target: 'online', only: linked,
           bad: linked && (!last || (now - last) / 60000 > 10),
+          info: st?.dispatch ? 'آخر قراية: أوردرات الموقع ' + (st.orders ?? '؟') + '، مفتوح ' + st.dispatch.open + '، مفيش أوردر أبكس ' + st.dispatch.noApex + '، مش لاقي أوردر ' + st.dispatch.noMatch + '، أكتر من أوردر ' + st.dispatch.many + '، اسم طيار مرفوض ' + st.dispatch.invalid + '، اتحمّل ' + st.dispatch.sent : null,
           fix: 'افتح صفحة لوحة الفرع (eldahan-branch-board?branch=' + key + ') في نفس فايرفوكس اللي عليه الإضافة، واسيبها مفتوحة' + (st?.dispatch ? ' — آخر قراية: مفتوح ' + st.dispatch.open + '، مفيش أوردر أبكس ' + st.dispatch.noApex + '، مش لاقي أوردر ' + st.dispatch.noMatch + '، اتحمّل ' + st.dispatch.sent : '') };
       })),
       { id: 'monitor', name: 'مرصد Apex على جهاز الكاشير (أوردرات الفروع)', last: app.ordersSeen ? await app.ordersSeen() : await num('orders_last_push'), after: 10, target: 'online', only: !!await setting('orders_token_hash'),
@@ -73,7 +74,7 @@ function setup(app) {
   };
 
   const isBad = (p, now) => 'bad' in p ? !!p.bad : !!p.last && (now - p.last) / 60000 > p.after;
-  app.systemParts = async now => (await parts(now)).map(p => ({ id: p.id, name: p.name, last: p.last ?? p.since ?? null, bad: isBad(p, now), error: p.error || null, fix: p.fix, noData: !('bad' in p) && !p.last }));
+  app.systemParts = async now => (await parts(now)).map(p => ({ id: p.id, name: p.name, last: p.last ?? p.since ?? null, bad: isBad(p, now), error: p.error || null, info: p.info || null, fix: p.fix, noData: !('bad' in p) && !p.last }));
 
   // تقرير الصبح (Karim 08-11): once a day at 10 AM Cairo, one message: every part, yesterday's transfers, the night copy.
   let morningDay = null;

@@ -28,7 +28,7 @@ function setup(app) {
       if (['errors', 'autoTransfer', 'backup', 'disk', 'clock', 'telegram'].includes(p.id) && !p.bad) continue;
       const ago = mins(p.last);
       add('conn-' + p.id, p.name, p.bad ? 'bad' : p.noData ? 'warn' : 'ok',
-        p.noData ? 'مفيش بيانات لسه' : p.bad ? 'واقف' + (ago != null ? ' من ' + (ago >= 60 ? Math.round(ago / 60) + ' ساعة' : ago + ' دقيقة') : '') + (p.error ? ' — ' + p.error : '') : 'شغال' + (ago != null ? ' (آخر إشارة من ' + ago + ' دقيقة)' : ''),
+        p.noData ? 'مفيش بيانات لسه' : p.bad ? 'واقف' + (ago != null ? ' من ' + (ago >= 60 ? Math.round(ago / 60) + ' ساعة' : ago + ' دقيقة') : '') + (p.error ? ' — ' + p.error : '') : 'شغال' + (ago != null ? ' (آخر إشارة من ' + ago + ' دقيقة)' : '') + (p.info ? ' — ' + p.info : ''),
         p.fix, { group: 'connectors', lastSignal: iso(p.last) });
     }
 
