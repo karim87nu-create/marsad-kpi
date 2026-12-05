@@ -311,9 +311,10 @@ async function talabatMessage(m, sender) {
   }
   // Live screen orders (per branch, set in admin): what to do, what was done, and a sample of the screen's buttons.
   if (m.type === 'TALABAT_ACTIONS') {
-    if (!t) return { ok: false };
-    const r = await api('/api/talabat/actions', { headers: { ...auth(t) }, timeout: 20000 });
-    return r.ok ? { ok: true, ...r.json() } : { ok: false };
+    if (!t || !/^\/live-orders(?:\/|$)/.test(new URL(sender.url).pathname) || (talabatTabs.live != null && talabatTabs.live !== sender.tab.id)) return { ok: false, status: 403 };
+    const mode = ['accept', 'onTheWay'].includes(m.mode) ? m.mode : '';
+    const r = await api('/api/talabat/actions' + (mode ? '?mode=' + mode : ''), { headers: { ...auth(t) }, timeout: mode === 'accept' ? 6500 : 20000 });
+    return r.ok ? { ok: true, ...r.json() } : { ok: false, status: r.status };
   }
   if (m.type === 'TALABAT_STOCK') {
     if (!t) return { ok: false };

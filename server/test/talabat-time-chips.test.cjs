@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path');
 const { JSDOM } = require('jsdom');
 const src = fs.readFileSync(path.join(__dirname, '../../extension-3/talabat-monitor.js'), 'utf8');
-const code = src.slice(src.indexOf('const deliverIn'), src.indexOf('async function pickMinutes'));
+const code = src.slice(src.indexOf('const deliveryLabel'), src.indexOf('async function pickMinutes'));
 const page = `<div id="d"><div data-testid="time-picker"><button id="prev"></button><div><button>60</button><button>65</button><button>70</button></div><button id="next"></button></div>
 <button data-testid="base-accept-order-button">Deliver in 60 mins items 4</button></div>`;
 function run(html, minutes) {

@@ -10,7 +10,8 @@ import { TALABAT_PRODUCTS } from './menu-seed.js';
 import { knownNos } from './items.js';
 import { canonicalStore } from './store-names.js';
 
-const OUT = new Set(['PICKED_UP', 'PICKED UP', 'IN_DELIVERY', 'IN DELIVERY', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
+const OUT = new Set(['PICKED_UP', 'IN_DELIVERY', 'ON_THE_WAY', 'ON_ITS_WAY', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'CANCELED', 'REJECTED']);
+const actionStatus = v => String(v ?? '').trim().toUpperCase().replace(/[ -]+/g, '_');
 const clean = c => {
   const branches = {};
   // One entry per branch (Karim 01-11: «الفرع بيتقري كذا مره بكذا اسم»): English, live and Order History spellings
@@ -32,6 +33,7 @@ function setup(app) {
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
   const put = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
   const config = async () => clean(parseJson(await setting('talabat_actions'), {}));
+  const acceptTimes = c => Object.fromEntries(Object.entries(c.branches).filter(([, v]) => v.accept && v.minutes).map(([s, v]) => [s, v.minutes]));
   const screen = async ctx => {
     const hash = await setting('talabat_token_hash'), given = ctx.header('x-talabat-token'), extras = parseJson(await setting('talabat_token_extra'), []);
     if (!given && app.config.deviceTokens.includes(ctx.header('x-device-token') || '')) return;   // a Live Orders tab on any PC with the extension
@@ -49,7 +51,7 @@ function setup(app) {
     const ui = {};
     for (const k of ['new', 'newCard', 'accepted', 'onTheWay']) ui[k] = parseJson(await setting('talabat_ui:' + k), null);
     return { branches: [...new Set([...stores, ...Object.keys(c.branches)])].map(s => ({ store: s, ...(c.branches[s] || { accept: false, minutes: null, onTheWay: false }) })),
-      acceptReady: false, log: log.slice(0, 30), ui };
+      acceptReady: Object.keys(acceptTimes(c)).length > 0, log: log.slice(0, 30), ui };
   });
   app.route('POST', '/api/talabat/actions-config', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
@@ -63,7 +65,9 @@ function setup(app) {
   app.route('GET', '/api/talabat/actions', async ctx => {
     await screen(ctx);
     const c = await config(), day = businessDay(ctx.now);
-    const accept = Object.fromEntries(Object.entries(c.branches).filter(([, v]) => v.accept && v.minutes).map(([s, v]) => [s, v.minutes]));
+    const accept = acceptTimes(c);
+    // Accept is urgent and depends only on saved delivery times, not on the Apex match.
+    if (ctx.query.mode === 'accept') return { accept, serverNow: iso(ctx.now) };
     const wantOut = Object.entries(c.branches).filter(([, v]) => v.onTheWay).map(([s]) => s);
     let onTheWay = [];
     // The match of the whole day is heavy and every Talabat screen asks every few seconds (12-03: 4 s average, 8 s at worst).
@@ -77,7 +81,7 @@ function setup(app) {
       return null;
     })().catch(() => null) : null;
     if (cached) onTheWay = cached.rows.slice();
-    else if (wantOut.length && app.talabat) {
+    else if (wantOut.length && app.talabat) try {
       const tm = await app.talabat.matchDay(day);
       const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});
       const outOf = new Map([...(snap.lateOut || []), ...(snap.online || [])].filter(a => a.out).map(a => [String(a.no), a.out]));
@@ -85,15 +89,23 @@ function setup(app) {
       // filled the list, the screen skipped them all, and nothing was pressed since 03-11). The newest out first.
       const liveNow = parseJson(await setting('talabat_live_now'), {});
       for (const o of tm.rows) {
-        if (!wantOut.includes(canonicalStore(o.store)) || OUT.has(String(o.status || '').toUpperCase()) || o.picked_up_at || o.delivered_at) continue;
+        if (!wantOut.includes(canonicalStore(o.store)) || OUT.has(actionStatus(o.status)) || o.picked_up_at || o.delivered_at) continue;
         if (!(ctx.now - (liveNow[o.id] || 0) < 3 * 60000)) continue;
-        const a = tm.matches.get(o.id), out = a && outOf.get(String(a.no));
-        if (out) onTheWay.push({ id: String(o.id), code: o.code || null, out });
+        const a = tm.matches.get(o.id);
+        const out = a && !a.cancelled ? (a.out || outOf.get(String(a.no))) : null;
+        const at = Date.parse(out || '');
+        if (Number.isFinite(at) && at <= ctx.now + 15000)
+          onTheWay.push({ id: String(o.id), code: o.code || null, out });
       }
       onTheWay.sort((x, y) => String(y.out).localeCompare(String(x.out)));
       const entry = { key: cacheKey, at: ctx.now, rows: onTheWay.slice(0, 20) };
       onWayCache.set(cacheKey, entry); while (onWayCache.size > 4) onWayCache.delete(onWayCache.keys().next().value);
       await put('talabat_onway_cache', JSON.stringify(entry)).catch(() => {});
+    } catch (err) {
+      // Old connectors request both. Even on a matching error, continue giving them
+      // acceptance settings, but fail closed for dispatch and never return stale orders.
+      if (ctx.query.mode === 'onTheWay') throw err;
+      return { accept, onTheWay: [], onTheWayUnavailable: true, serverNow: iso(ctx.now) };
     }
     return { accept, onTheWay: onTheWay.slice(0, 20), serverNow: iso(ctx.now) };
   });

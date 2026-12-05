@@ -88,7 +88,8 @@ function setup(app) {
       const all = parseJson(await setting('talabat_screens'), {});
       all[sc.id] = { at: now, version: String(sc.version || '').slice(0, 12), kind: ['main', 'extra', 'device'].includes(sc.kind) ? sc.kind : null, live: Number(sc.live) || 0,
         readAt: sc.readAt ? String(sc.readAt).slice(0, 30) : all[sc.id]?.readAt ?? null, readCode: sc.readCode ? String(sc.readCode).replace(/\D/g, '').slice(0, 10) : all[sc.id]?.readCode ?? null,
-        readOk: sc.readAt ? sc.readOk === true : all[sc.id]?.readOk ?? null, readFail: sc.readAt ? (sc.readFail ? String(sc.readFail).slice(0, 80) : null) : all[sc.id]?.readFail ?? null };
+        readOk: sc.readAt ? sc.readOk === true : all[sc.id]?.readOk ?? null, readFail: sc.readAt ? (sc.readFail ? String(sc.readFail).slice(0, 80) : null) : all[sc.id]?.readFail ?? null,
+        actionError: sc.actionError ? String(sc.actionError).slice(0, 100) : null };
       const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
       await put('talabat_screens', JSON.stringify(Object.fromEntries(keep)));
     }

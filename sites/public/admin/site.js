@@ -280,7 +280,7 @@ window.MarsadSite = function MarsadSite(ctx) {
     const KIND = { main: 'الأساسية', extra: 'لايف فرع (مربوط)', device: 'لايف (من غير ربط)' };
     $('talScreens').replaceChildren(...(k.screens || []).map(x => h('div', { className: 'muted', textContent:
       (x.ageSeconds < 150 ? '🟢 ' : '⚪ ') + (KIND[x.kind] || 'شاشة') + ' · نسخة ' + (x.version || '?') + ' · ' + x.live + ' أوردر لايف · آخر ظهور ' + t12(x.at) +
-      (x.readAt ? ' · آخر قراية تفاصيل #' + (x.readCode || '') + ': ' + (x.readOk ? 'تمام ✓' : 'ماتقريتش ✗ — ' + (x.readFail || '')) : ' · لسه ماقريتش تفاصيل') })));
+      (x.readAt ? ' · آخر قراية تفاصيل #' + (x.readCode || '') + ': ' + (x.readOk ? 'تمام ✓' : 'ماتقريتش ✗ — ' + (x.readFail || '')) : ' · لسه ماقريتش تفاصيل') + (x.actionError ? ' · الأوامر: ' + x.actionError : '') })));
   }
   $('talLinkExtra').onclick = async () => {
     $('talKeyNote').textContent = 'جارٍ الربط…';
@@ -347,7 +347,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       h('label', {}, 'وقت التوصيل (دقيقة) ', h('input', { type: 'number', min: 5, max: 180, step: 5, value: b.minutes ?? '', className: 'talMin', style: 'width:80px' })),
       h('label', {}, h('input', { type: 'checkbox', checked: b.accept, className: 'talAccept' }), ' قبول آلي'),
       h('label', {}, h('input', { type: 'checkbox', checked: b.onTheWay, className: 'talOut' }), ' «في الطريق» لما يخرج مع الطيار')))));
-    $('talActNote').textContent = c.acceptReady ? '' : 'القبول الآلي لسه بيتجهز: الشاشة بتسجل شكل شباك الأوردر الجديد الأول، ولحد ما يخلص مش هتقبل أوردرات. وقت التوصيل بيتحفظ دلوقتي.';
+    $('talActNote').textContent = c.acceptReady ? 'القبول متفعّل للفروع اللي اتحدد لها وقت. راجع نتيجة التنفيذ لكل أوردر في السجل تحت.' : 'مفيش فرع عليه قبول آلي بوقت توصيل محفوظ.';
     $('talActLog').replaceChildren(...c.log.map(l => h('div', { textContent: t12(new Date(l.at).toISOString()) + ' — ' + (l.action === 'onTheWay' ? 'في الطريق' : l.action === 'accept' ? 'قبول' : l.action) + ' — ' + l.id + ' — ' + (l.ok ? '✓ ' : '✗ ') + l.note })));
   }
   $('talActSave').onclick = async () => {

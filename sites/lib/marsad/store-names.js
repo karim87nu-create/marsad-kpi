@@ -4,7 +4,7 @@
 // banner was once read as one): dropped.
 const CANON = [
   [/madinaty|مدينتي/i, 'الدهان, مدينتي - ساوث بارك'],
-  [/makram|city\s*stars?|مكرم|سيتي ستار/i, 'الدهان سيتي ستار مول، مكرم عبيد'],
+  [/makram|city\s*stars?|nasr\s*city|مكرم|سيتي ستار|مدينة نصر/i, 'الدهان سيتي ستار مول، مكرم عبيد'],
   [/tagam+o?a|banafs|التجمع|البنفسج/i, 'الدهان، التجمع الخامس - البنفسج 9,10,11,12'],
 ];
 export const canonicalStore = s => {

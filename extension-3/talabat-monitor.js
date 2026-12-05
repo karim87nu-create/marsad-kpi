@@ -349,17 +349,43 @@
     // Karim 11-15 «عايز الاضافه تقبل علي التايم المحدد في الادمن»: in the new-order window of a branch admin turned on, the
     // branch's delivery time is chosen and «قبول» pressed — nothing else (never «رفض»). The window must name exactly one
     // live order; the time must be offered as it is; otherwise nothing is pressed and admin gets why and the window's sample.
-    const txtOf = e => (e.innerText || e.value || e.getAttribute('aria-valuenow') || '').trim().replace(/\s+/g, ' ');
+    const txtOf = e => (e.innerText || e.value || e.getAttribute('aria-valuenow') || '').trim().replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\s+/g, ' ');
     const minutesOf = v => { const m = /^(\d{1,3})\s*(?:د|دق|دقيقة|دقيقه|دقائق|دقايق|min|mins|minutes)?\.?$/i.exec(String(v || '')); return m ? Number(m[1]) : null; };
-    const sameStore = (a, b) => { const n = x => String(x || '').replace(/[،,\-–_.]/g, ' ').replace(/\s+/g, ' ').trim(); return !!a && !!b && (n(a) === n(b) || n(a).includes(n(b)) || n(b).includes(n(a))); };
+    // The server stores canonical Arabic names, while the live page may use English.
+    const storeKey = value => {
+      const t = String(value || '').toLowerCase().replace(/[،,\-–_.]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (/الدهان|\bdahan\b/.test(t)) {
+        if (/madinaty|مدينتي/.test(t)) return 'dahan:madinaty';
+        if (/makram|city\s*stars?|nasr\s*city|مكرم|سيتي ستار|مدينة نصر/.test(t)) return 'dahan:nasr';
+        if (/tagam+o?a|banafs|التجمع|البنفسج/.test(t)) return 'dahan:tagamoa';
+      }
+      return t;
+    };
+    const acceptTimeFor = (map, name) => {
+      const key = storeKey(name);
+      if (!key) return null;
+      const hits = Object.entries(map || {}).filter(([k]) => storeKey(k) === key)
+        .map(([, v]) => Number(v)).filter(v => Number.isInteger(v) && v >= 5 && v <= 180);
+      return hits.length === 1 ? hits[0] : null;
+    };
+    const exactOrder = (text, id) => /^\d{6,20}$/.test(String(id)) && new RegExp('(?:^|\\D)' + id + '(?!\\d)').test(String(text || ''));
+    const actionable = b => !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.closest('[hidden],[aria-hidden="true"]');
+    const actionWord = state => String(state || '').trim().toUpperCase().replace(/[ -]+/g, '_');
+    const terminal = state => /^(?:PICKED_UP|IN_DELIVERY|ON_(?:THE|ITS)_WAY|DELIVERED|COMPLETED?|CANCELLED|CANCELED|REJECTED|FINISHED)$/.test(actionWord(state));
+    const accepted = state => /^(?:ACCEPTED|PREPARING|PREPARED|IN_PREPARATION|READY|READY_FOR_PICKUP|PICKED_UP|IN_DELIVERY|ON_(?:THE|ITS)_WAY|DELIVERED|COMPLETED?)$/.test(actionWord(state));
     // Talabat's newer order panel (Karim 12-02, screenshot): a row of minute chips (60 65 70 75 80, arrows for more) inside
     // data-testid="time-picker" and a green button «Deliver in N mins» (base-accept-order-button) that accepts on N.
-    const deliverIn = root => { for (const b of root.querySelectorAll('button,[role="button"],[data-testid*="accept-order-button"]')) { const m = /deliver in (\d{1,3})\s*mins?/i.exec(txtOf(b)); if (m) return Number(m[1]); } return null; };
+    const deliveryLabel = v => /deliver in\s+(\d{1,3})\s*min(?:s|utes)?\b|(?:توصيل|التوصيل)(?:\s+خلال|\s+في)?\s+(\d{1,3})\s*(?:دقيقة|دقائق)/i.exec(v);
+    const deliverIn = root => { for (const b of root.querySelectorAll('button,[role="button"],[data-testid*="accept-order-button"]')) { const m = deliveryLabel(txtOf(b)); if (m) return Number(m[1] || m[2]); } return null; };
     async function pickChip(dlg, picker, minutes) {
       if (deliverIn(dlg) === minutes) return { ok: true };
       const leaf = () => [...picker.querySelectorAll('*')].find(e => !e.children.length && minutesOf(txtOf(e)) === minutes);
       const seen = () => [...picker.querySelectorAll('*')].filter(e => !e.children.length && minutesOf(txtOf(e)) != null).map(e => minutesOf(txtOf(e))).join(',');
-      const arrows = () => [...picker.parentElement.querySelectorAll('button,[role="button"]')].filter(b => !/\d/.test(txtOf(b)) && !/accept-order|deliver/i.test((b.dataset?.testid || '') + txtOf(b)));
+      const arrows = () => [...picker.parentElement.querySelectorAll('button,[role="button"]')].filter(b => {
+        const hint = [b.id, b.dataset?.testid, b.getAttribute('aria-label'), b.title, txtOf(b)].join(' ');
+        return !b.disabled && !/reject|cancel|accept|deliver|delay|رفض|إلغاء|قبول|تأخير/i.test(hint)
+          && /prev|next|chevron|arrow|left|right|السابق|التالي|يمين|يسار/i.test(hint);
+      });
       for (let round = -1; round < 6; round++) {
         let hit = leaf();
         if (!hit && round >= 0) {
@@ -370,7 +396,7 @@
         if (hit) {
           (hit.closest('button,[role="button"],[role="option"],[role="radio"],label,li') || hit).click(); await sleep(700);
           const now = deliverIn(dlg);
-          return now == null || now === minutes ? { ok: true } : { ok: false, note: 'اخترت ' + minutes + ' بس الزرار لسه مكتوب عليه ' + now + ' دقيقة — مادستش قبول' };
+          return now === minutes ? { ok: true } : { ok: false, note: 'اخترت ' + minutes + ' بس الزرار لسه مكتوب عليه ' + now + ' دقيقة — مادستش قبول' };
         }
       }
       return { ok: false, note: 'وقت ' + minutes + ' دقيقة مش ظاهر في اختيارات طلبات (' + seen() + ')' };
@@ -406,97 +432,150 @@
     // Karim 11-15 «كارت قبول الاوردر قبل الشباك»: the time and «قبول» are on the order's card; the window that follows
     // («رفض» / «تأكيد», sample 15-11) only confirms. It is confirmed only right after our own «قبول» on that order's card.
     const ACCEPT_WORD = /^(?:قبول|اقبل|قبول الطلب|accept|accept order)$/i;
-    const isAccept = b => ACCEPT_WORD.test(txtOf(b)) || /accept/i.test(b.dataset?.testid || '') || /^deliver in \d{1,3}\s*mins?\b/i.test(txtOf(b));
+    const isAccept = b => ACCEPT_WORD.test(txtOf(b)) || /accept/i.test(b.dataset?.testid || '') || !!deliveryLabel(txtOf(b));
     const cardOf = (btn, live) => {
-      let el = btn;
-      for (let i = 0; i < 12 && el; i++, el = el.parentElement) {
-        const t = el.innerText || '';
-        const hits = (live || []).filter(o => o.externalId && (t.includes(String(o.externalId)) || (o.shortCode && new RegExp('#\\s*' + String(o.shortCode).replace(/\D/g, '') + '(?!\\d)').test(t))));
-        if (hits.length === 1) return { card: el, o: hits[0] };
+      for (let el = btn, i = 0; i < 12 && el; i++, el = el.parentElement) {
+        const t = el.innerText || el.textContent || '';
+        const full = (live || []).filter(o => exactOrder(t, o.externalId));
+        const hits = full.length ? full : (live || []).filter(o => o.externalId && /^\d{2,8}$/.test(String(o.shortCode || '')) && new RegExp('#\\s*' + o.shortCode + '(?!\\d)').test(t));
+        if (hits.length === 1) {
+          // Never select a time control outside the uniquely identified order's scope.
+          return { card: el, o: hits[0] };
+        }
         if (hits.length > 1) return null;
       }
       return null;
     };
+    const acceptButtons = () => [...document.querySelectorAll('button,[role="button"]')].filter(b => !b.closest('[role="dialog"]') && actionable(b) && isAccept(b));
+    const stateFor = id => (stateOrders() || []).find(o => String(o.externalId) === id)?.state;
+    const hasAccepted = id => accepted(stateFor(id));
+    const afterClick = (id, confirmed) => ({ id, ok: hasAccepted(id),
+      note: hasAccepted(id) ? confirmed : 'اتداس «قبول» لكن الحالة ما اتأكدتش — راجع طلبات', attempted: true });
+    const dialogs = () => [...document.querySelectorAll('[role="dialog"]')].filter(actionable);
+    const confirmAccept = (dlg, id, live) => {
+      const text = dlg.innerText || dlg.textContent || '';
+      const others = (live || []).some(o => String(o.externalId) !== id && exactOrder(text, o.externalId));
+      const ok = dlg.querySelector('button[data-testid="dialog_confirm_button"]');
+      return !others && actionable(ok) && /^(?:confirm|yes|accept|accept order|تأكيد|نعم|قبول|قبول الطلب)$/i.test(txtOf(ok))
+        && !/cancel (?:this |the )?order|reject (?:this |the )?order|[إا]لغاء (?:هذا )?الطلب|رفض (?:هذا )?الطلب/i.test(text)
+        && /accept (?:the |this )?order|قبول (?:هذا )?(?:الأوردر|الطلب)/i.test(text) ? ok : null;
+    };
     async function acceptFromCard(live, accept) {
-      for (const btn of [...document.querySelectorAll('button,[role="button"]')].filter(b => !b.closest('[role="dialog"]') && isAccept(b))) {
+      for (const btn of acceptButtons()) {
         const hit = cardOf(btn, live); if (!hit) continue;
+        const id = String(hit.o.externalId), minutes = acceptTimeFor(accept, hit.o.vendorName);
+        if (!minutes || accepted(hit.o.state) || terminal(hit.o.state) || tried.get('a' + id) > Date.now()) continue;
         sendUi('newCard', hit.card);
-        const id = String(hit.o.externalId), store = Object.keys(accept || {}).find(s => sameStore(s, hit.o.vendorName));
-        if (!store || btn.disabled || tried.get('a' + id) > Date.now() - 10 * 60000) continue;
-        tried.set('a' + id, Date.now());
-        const minutes = Number(accept[store]), t = await pickMinutes(hit.card, minutes);
+        tried.set('a' + id, Date.now() + 30000);
+        const t = await pickMinutes(hit.card, minutes);
         if (!t.ok) { uiSent.newCard = 0; sendUi('newCard', hit.card); return { id, ok: false, note: t.note }; }
-        btn.click(); await sleep(1500);
-        const dlg = newOrderDialog();
-        if (dlg) {
-          const ok = dlg.querySelector('button[data-testid="dialog_confirm_button"]');
-          if (!ok || /رفض|reject|cancel|إلغاء/i.test(txtOf(ok))) return { id, ok: false, note: 'ظهر شباك بعد «قبول» مش واضح — مادستش حاجة' };
+        const after = stateOrders() || live;
+        const liveOrder = after.find(o => String(o.externalId) === id);
+        const buttons = acceptButtons().filter(b => String(cardOf(b, after)?.o?.externalId) === id);
+        const visibleMinutes = buttons.length === 1 ? deliverIn(cardOf(buttons[0], after).card) : null;
+        if (!liveOrder || accepted(liveOrder.state) || terminal(liveOrder.state) || acceptTimeFor(accept, liveOrder.vendorName) !== minutes
+          || buttons.length !== 1 || (visibleMinutes != null && visibleMinutes !== minutes))
+          return { id, ok: false, note: 'زرار قبول الأوردر أو وقته اتغيّر قبل التنفيذ — مادستش قبول' };
+        const existing = new Set(dialogs());
+        tried.set('a' + id, Date.now() + 10 * 60000);
+        buttons[0].click(); await sleep(1500);
+        const opened = dialogs().filter(d => !existing.has(d));
+        if (opened.length) {
+          const ok = opened.length === 1 && confirmAccept(opened[0], id, after);
+          if (!ok) return { id, ok: false, note: 'ظهر تأكيد قبول غير واضح — ماتأكدش تلقائيًا' };
           ok.click(); await sleep(2000);
-          return { id, ok: true, note: 'اتقبل على ' + minutes + ' دقيقة (من الكارت واتأكد)' };
         }
-        return { id, ok: true, note: 'اتقبل على ' + minutes + ' دقيقة (من الكارت)' };
+        return afterClick(id, 'طلبات أكد القبول على ' + minutes + ' دقيقة');
       }
       return null;
     }
     async function acceptNew(dlg, live, accept) {
-      const text = dlg.innerText || '';
-      const inIt = (live || []).filter(o => o.externalId && (text.includes(String(o.externalId)) || (o.shortCode && new RegExp('#\\s*' + String(o.shortCode).replace(/\D/g, '') + '(?!\\d)').test(text))));
-      if (inIt.length !== 1) return null;   // not sure which order: nothing pressed
-      const o = inIt[0], id = String(o.externalId);
-      const store = Object.keys(accept || {}).find(s => sameStore(s, o.vendorName));
-      if (!store || tried.get('a' + id) > Date.now() - 10 * 60000) return null;
-      tried.set('a' + id, Date.now());
-      const minutes = Number(accept[store]);
+      const text = dlg.innerText || dlg.textContent || '';
+      const full = (live || []).filter(o => exactOrder(text, o.externalId));
+      const inIt = full.length ? full : (live || []).filter(o => o.externalId && /^\d{2,8}$/.test(String(o.shortCode || '')) && new RegExp('#\\s*' + o.shortCode + '(?!\\d)').test(text));
+      if (inIt.length !== 1) return null;
+      const o = inIt[0], id = String(o.externalId), minutes = acceptTimeFor(accept, o.vendorName);
+      if (!minutes || accepted(o.state) || terminal(o.state) || tried.get('a' + id) > Date.now()) return null;
+      tried.set('a' + id, Date.now() + 30000);
       const t = await pickMinutes(dlg, minutes);
       if (!t.ok) { uiSent.new = 0; sendUi('new', dlg); return { id, ok: false, note: t.note }; }
-      const btn = [...dlg.querySelectorAll('button,[role="button"]')].find(b => isAccept(b) && !b.disabled);
-      if (!btn) { uiSent.new = 0; sendUi('new', dlg); return { id, ok: false, note: 'زرار «قبول» مش موجود في الشباك' }; }
+      const controls = [...dlg.querySelectorAll('button,[role="button"]')].filter(b => isAccept(b) && actionable(b));
+      const btn = controls.length === 1 ? controls[0] : null, after = stateOrders() || live;
+      const current = after.find(o => String(o.externalId) === id);
+      if (!btn || !dlg.isConnected || !current || accepted(current.state) || terminal(current.state)
+        || acceptTimeFor(accept, current.vendorName) !== minutes || (deliverIn(dlg) != null && deliverIn(dlg) !== minutes))
+        return { id, ok: false, note: 'زرار قبول الأوردر أو وقته اتغيّر قبل التنفيذ — مادستش قبول' };
+      tried.set('a' + id, Date.now() + 10 * 60000);
       btn.click(); await sleep(2500);
-      const still = [...document.querySelectorAll('[role="dialog"]')].some(d => (d.innerText || '').includes(id) && d.contains(btn));
-      return { id, ok: !still, note: still ? 'اتداس «قبول» والشباك لسه مفتوح' : 'اتقبل على ' + minutes + ' دقيقة' };
+      return afterClick(id, 'طلبات أكد القبول على ' + minutes + ' دقيقة');
     }
     const drawer = () => T('details-order-id')?.closest('[data-testid*="drawer"], [role="dialog"], aside') || T('order-details-drawer__content') || null;
-    // «في الطريق» for one order whose Apex order left with the pilot: open it (a click on its number), press the button
-    // with exactly these words, confirm only a dialog that asks about it, close. Anything unexpected: stop and report.
-    async function pressOnTheWay(id) {
-      // The card's own «في الطريق» button (data-testid seen on the real page 01-11): no need to open the order.
-      for (const b of document.querySelectorAll('[data-testid="order-list-item-order-on-its-way-button"]')) {
-        let card = b; for (let i = 0; i < 10 && card && !(card.innerText || '').includes(id); i++) card = card.parentElement;
-        if (!card || !(card.innerText || '').includes(id) || (card.innerText.match(/(?<!\d)\d{9,12}(?!\d)/g) || []).filter((x, k, a) => a.indexOf(x) === k).length > 1) continue;
-        if (b.disabled) return { ok: false, note: 'زرار «في الطريق» مقفول' };
-        b.click(); await sleep(1500);
-        const dlg = [...document.querySelectorAll('[role="dialog"]')].find(d => d.querySelector('[data-testid="dialog_confirm_button"]') && !/notification|إشعار/i.test(d.innerText || ''));
-        if (dlg) { sendUi('onTheWay', dlg); dlg.querySelector('[data-testid="dialog_confirm_button"]').click(); await sleep(1500); return { ok: true, note: 'اتداس «في الطريق» من الكارت واتأكد' }; }
-        return { ok: true, note: 'اتداس «في الطريق» من الكارت' };
+    // Require one rendered control tied to the full order ID, not a short hashtag.
+    const WAY_BUTTON = '[data-testid="order-list-item-order-on-its-way-button"]';
+    const WAY_TEXT = /في الطريق|on (?:the|its) way/i;
+    function wayCardButton(id, live) {
+      const ids = (live || []).map(o => String(o.externalId)).filter(x => x !== id);
+      const candidates = [...document.querySelectorAll(WAY_BUTTON)].filter(b => !b.closest('[role="dialog"]') && actionable(b)).filter(b => {
+        for (let el = b, n = 0; el && el !== document.body && n < 10; n++, el = el.parentElement) {
+          if (el.querySelectorAll(WAY_BUTTON).length > 1) return false;
+          const text = el.innerText || el.textContent || '';
+          if (ids.some(x => exactOrder(text, x))) return false;
+          if (exactOrder(text, id)) return true;
+        }
+        return false;
+      });
+      return candidates.length === 1 ? candidates[0] : null;
+    }
+    async function clickWay(btn, id, live) {
+      const previous = new Set(dialogs());
+      btn.click(); await sleep(1400);
+      const opened = dialogs().filter(d => !previous.has(d));
+      if (opened.length) {
+        if (opened.length !== 1) return { ok: false, note: 'ظهر أكتر من شباك — ماتأكدش في الطريق', attempted: true };
+        const d = opened[0], text = d.innerText || d.textContent || '';
+        const other = (live || []).some(o => String(o.externalId) !== id && exactOrder(text, o.externalId));
+        const confirm = [...d.querySelectorAll('button,[role="button"]')].filter(x => actionable(x) && /^(?:تأكيد|نعم|confirm|yes|في الطريق|on (?:the|its) way)$/i.test(txtOf(x)));
+        if (other || !WAY_TEXT.test(text) || /notification|إشعار|cancel (?:this |the )?order|reject (?:this |the )?order|[إا]لغاء (?:هذا )?الطلب|رفض (?:هذا )?الطلب/i.test(text) || confirm.length !== 1)
+          return { ok: false, note: 'تأكيد «في الطريق» مش واضح — ما اتداسش تأكيد', attempted: true };
+        sendUi('onTheWay', d); confirm[0].click(); await sleep(1500);
       }
+      const st = stateFor(id);
+      const ok = terminal(st) && !/CANCEL|REJECT/i.test(st || '');
+      return { ok, note: ok ? 'طلبات أكد خروج الأوردر' : 'اتداس «في الطريق» لكن الحالة ما اتأكدتش — راجع طلبات', attempted: true };
+    }
+    async function pressOnTheWay(id, live, domCodes) {
+      if (terminal(stateFor(id))) return { ok: false, note: 'الأوردر خلاص مش في مرحلة التجهيز' };
+      const cardButton = wayCardButton(id, live);
+      if (cardButton) return clickWay(cardButton, id, live);
+      // Retain the known-details fallback for a rendered card identified by the old scanner.
+      if (!domCodes.some(c => c.id === id && !c.fromData)) return { ok: false, note: 'الأوردر أو زرار «في الطريق» مش ظاهر على اللايف' };
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let target = null;
-      for (let n; (n = w.nextNode());) if (n.nodeValue.includes(id) && !n.parentElement.closest('button,[role="button"] button,a,[data-testid="details-order-id"]')) { target = n.parentElement; break; }
+      for (let n; (n = w.nextNode());) if (exactOrder(n.nodeValue, id) && !n.parentElement.closest('button,a,[data-testid="details-order-id"],[role="dialog"],[hidden],[aria-hidden="true"]')) { target = n.parentElement; break; }
       if (!target || ACTION.test((target.innerText || '').trim())) return { ok: false, note: 'الأوردر مش ظاهر على اللايف' };
       target.click();
       let box = null;
-      for (let i = 0; i < 25 && !box; i++) { await sleep(200); box = (T('details-order-id')?.innerText || '').includes(id) ? drawer() || document.body : null; }
-      if (!box) return { ok: false, note: 'تفاصيل الأوردر ماتفتحتش' };
+      for (let i = 0; i < 25 && !box; i++) { await sleep(200); box = exactOrder(T('details-order-id')?.innerText || T('details-order-id')?.textContent, id) ? drawer() : null; }
+      if (!box) return { ok: false, note: 'تفاصيل الأوردر ماتفتحتش برقم مؤكد' };
       sendUi('accepted', box);
-      const btn = [...box.querySelectorAll('button,[role="button"]')].find(b => /^(?:في الطريق|on the way)$/i.test((b.innerText || '').trim()));
-      let res;
-      if (!btn) res = { ok: false, note: 'زرار «في الطريق» مش موجود' };
-      else {
-        btn.click(); await sleep(1200);
-        const dlg = [...document.querySelectorAll('[role="dialog"]')].find(d => d !== box && !d.contains(box) && /في الطريق|on the way|تأكيد|confirm/i.test(d.innerText || ''));
-        if (dlg) {
-          sendUi('onTheWay', dlg);
-          const ok = [...dlg.querySelectorAll('button,[role="button"]')].find(b => /^(?:تأكيد|نعم|confirm|yes|في الطريق|on the way)$/i.test((b.innerText || '').trim()));
-          if (ok) { ok.click(); await sleep(1200); res = { ok: true, note: 'اتداس «في الطريق» واتأكد' }; }
-          else res = { ok: false, note: 'ظهرت رسالة تأكيد مش معروفة — اتبعتت عينتها للإدارة' };
-        } else res = { ok: true, note: 'اتداس «في الطريق»' };
-      }
-      const close = T('close-button') || [...document.querySelectorAll('button,[role="button"]')].find(b => /^(?:close|إغلاق|×|✕)$/i.test((b.getAttribute('aria-label') || b.innerText || '').trim()));
-      if (close && !ACTION.test((close.innerText || '').trim())) close.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      await sleep(400);
+      const buttons = [...box.querySelectorAll('button,[role="button"]')].filter(b => actionable(b) && /^(?:في الطريق|on (?:the|its) way)$/i.test(txtOf(b)));
+      const res = buttons.length === 1 ? await clickWay(buttons[0], id, live) : { ok: false, note: 'زرار «في الطريق» مش موجود بشكل واضح' };
+      const close = box.querySelector('[data-testid="close-button"]') || [...box.querySelectorAll('button,[role="button"]')].find(b => /^(?:close|إغلاق|×|✕)$/i.test((b.getAttribute('aria-label') || b.innerText || '').trim()));
+      if (actionable(close) && !ACTION.test((close.innerText || '').trim())) close.click();
       return res;
     }
-    let actions = null, actionsAt = 0, lastDiag = {}; const tried = new Map();
-    let lastKey = '', lastAt = 0;
+    let lastDiag = {}; const tried = new Map();
+    const feeds = { accept: {}, onTheWay: {} };
+    const refreshActions = (mode, gap) => {
+      const f = feeds[mode];
+      if (f.busy || Date.now() - (f.started || 0) < gap) return;
+      f.started = Date.now(); f.busy = true;
+      bg({ type: 'TALABAT_ACTIONS', mode }).then(a => {
+        f.value = a?.ok && !a.onTheWayUnavailable ? a[mode] : null;
+        f.at = Date.now(); f.error = a?.ok && !a.onTheWayUnavailable ? '' : a?.status === 401 ? 'ربط شاشة طلبات محتاج يتجدد' : 'أوامر ' + (mode === 'accept' ? 'القبول' : 'في الطريق') + ' مش واصلة';
+      }).catch(() => { f.value = null; f.error = 'أوامر طلبات مش واصلة'; }).finally(() => { f.busy = false; });
+    };
+    const currentActions = mode => Date.now() - (feeds[mode].at || 0) < 40000 ? feeds[mode].value : null;
+    let lastKey = '', lastAt = 0, reporting = false;
     for (;;) {
       try {
         // «Please allow notifications»: close it (English or Arabic), only inside that window.
@@ -511,48 +590,55 @@
         // for the orders still running (not cancelled, rejected or delivered).
         for (const o of live || []) {
           const id = String(o.externalId || ''), code = String(o.shortCode || '').replace(/\D/g, '');
-          if (!id || !code || codes.some(c => c.id === id) || /CANCEL|REJECT|DELIVER|COMPLETE|PICKED_UP|FINISH/i.test(o.state || '')) continue;
+          if (!/^\d{6,20}$/.test(id) || codes.some(c => c.id === id) || terminal(o.state)) continue;
           codes.push({ id, code, ...(o.vendorName ? { store: o.vendorName } : {}), ...(o.payment?.paymentType ? { pay: String(o.payment.paymentType).slice(0, 40) } : {}), fromData: true });
         }
         const avail = availability();
         const key = JSON.stringify([codes, avail?.map(x => [x.outlet, x.state, JSON.stringify(x.raw)])]);   // a branch closing or opening is sent at once
-        // From the page's data: each live order's full details, sent again only when something in it changed.
-        if (live) {
-          const fresh = [];
-          for (const o of live) {
-            if (!o.externalId || /CANCEL|REJECT/i.test(o.state || '')) continue;
-            const p = fromState(o), sig = JSON.stringify(p);
-            if (statePushed.get(p.id) !== sig) fresh.push([p, sig]);
-          }
-          for (let i = 0; i < fresh.length; i += 20) {
-            const part = fresh.slice(i, i + 20), r = await bg({ type: 'TALABAT_PUSH', orders: part.map(x => x[0]), codes: [] }).catch(() => null);
-            if (r?.ok) for (const [p, sig] of part) statePushed.set(p.id, sig);
-          }
-          lastDiag = { ...lastDiag, source: 'page-data', readAt: new Date().toISOString(), readOk: true, readFail: null, readCode: live.length ? String(live[live.length - 1].shortCode || '') : null };
+        if (!reporting) {
+          reporting = true;
+          void (async () => {
+            // From the page's data: each live order's full details, sent again only when something in it changed.
+            if (live) {
+              const fresh = [];
+              for (const o of live) {
+                if (!o.externalId || /CANCEL|REJECT/i.test(o.state || '')) continue;
+                const p = fromState(o), sig = JSON.stringify(p);
+                if (statePushed.get(p.id) !== sig) fresh.push([p, sig]);
+              }
+              for (let i = 0; i < fresh.length; i += 20) {
+                const part = fresh.slice(i, i + 20), r = await bg({ type: 'TALABAT_PUSH', orders: part.map(x => x[0]), codes: [] }).catch(() => null);
+                if (r?.ok) for (const [p, sig] of part) statePushed.set(p.id, sig);
+              }
+              lastDiag = { ...lastDiag, source: 'page-data', readAt: new Date().toISOString(), readOk: true, readFail: null, readCode: live.length ? String(live[live.length - 1].shortCode || '') : null };
+            }
+            // Every minute even with no orders: the screen tells admin it is alive (version, last detail read and why it failed).
+            if (key !== lastKey || Date.now() - lastAt > 60000) {
+              const r = await bg({ type: 'TALABAT_PUSH', orders: [], codes, diag: { live: codes.length, ...lastDiag, actionError: feeds.accept.error || feeds.onTheWay.error || null }, ...(avail ? { availability: avail } : {}) }).catch(() => null);
+              if (r?.ok) { lastKey = key; lastAt = Date.now(); }
+            }
+          })().catch(() => null).finally(() => { reporting = false; });
         }
-        // Every minute even with no orders: the screen tells admin it is alive (version, last detail read and why it failed).
-        if (key !== lastKey || Date.now() - lastAt > 60000) {
-          const r = await bg({ type: 'TALABAT_PUSH', orders: [], codes, diag: { live: codes.length, ...lastDiag }, ...(avail ? { availability: avail } : {}) }).catch(() => null);
-          if (r?.ok) { lastKey = key; lastAt = Date.now(); }
-        }
-        // Orders from admin (every 30 s): the branches' delivery times, and the orders to mark «في الطريق».
-        if (Date.now() - actionsAt > 30000) { actionsAt = Date.now(); const a = await bg({ type: 'TALABAT_ACTIONS' }).catch(() => null); if (a?.ok) actions = a; }
+        // Separate feeds: slow matching never blocks a newly arrived order's acceptance.
+        refreshActions('accept', 12000); refreshActions('onTheWay', 16000);
         const nd = newOrderDialog();
         if (nd) {
           sendUi('new', nd);
           // A window with a time to choose is a new-order window of its own; «رفض» / «تأكيد» alone is someone's card click: left alone.
-          const hasTime = [...nd.querySelectorAll('button,[role="option"],[role="radio"],select,[role="combobox"]')].some(e => minutesOf(txtOf(e)) != null || e.matches('select,[role="combobox"]'));
-          const r = hasTime ? await acceptNew(nd, live, actions?.accept).catch(e => ({ ok: false, note: 'خطأ: ' + String(e?.message || e).slice(0, 80) })) : null;
-          if (r?.id) await bg({ type: 'TALABAT_ACTION_RESULT', body: { id: r.id, action: 'accept', ok: r.ok, note: r.note } }).catch(() => null);
+          const hasTime = !!nd.querySelector('[data-testid="time-picker"]') || [...nd.querySelectorAll('button,[role="option"],[role="radio"],select,[role="combobox"]')].some(e => minutesOf(txtOf(e)) != null || e.matches('select,[role="combobox"]'));
+          const r = hasTime ? await acceptNew(nd, live, currentActions('accept')).catch(e => ({ ok: false, note: 'خطأ: ' + String(e?.message || e).slice(0, 80) })) : null;
+          if (r?.id) void bg({ type: 'TALABAT_ACTION_RESULT', body: { id: r.id, action: 'accept', ok: r.ok, note: r.note } }).catch(() => null);
         } else {
-          const r = await acceptFromCard(live, actions?.accept).catch(e => ({ ok: false, note: 'خطأ: ' + String(e?.message || e).slice(0, 80) }));
-          if (r?.id) await bg({ type: 'TALABAT_ACTION_RESULT', body: { id: r.id, action: 'accept', ok: r.ok, note: r.note } }).catch(() => null);
+          const r = await acceptFromCard(live, currentActions('accept')).catch(e => ({ ok: false, note: 'خطأ: ' + String(e?.message || e).slice(0, 80) }));
+          if (r?.id) void bg({ type: 'TALABAT_ACTION_RESULT', body: { id: r.id, action: 'accept', ok: r.ok, note: r.note } }).catch(() => null);
         }
-        if (!newOrderDialog()) for (const o of actions?.onTheWay || []) {
-          if (tried.get(o.id) > Date.now() - 10 * 60000 || !codes.some(c => c.id === o.id && !c.fromData)) continue;
-          tried.set(o.id, Date.now());
-          const r = await pressOnTheWay(o.id);
-          await bg({ type: 'TALABAT_ACTION_RESULT', body: { id: o.id, action: 'onTheWay', ok: r.ok, note: r.note } }).catch(() => null);
+        if (!newOrderDialog()) for (const o of currentActions('onTheWay') || []) {
+          if (tried.get(o.id) > Date.now()) continue;
+          tried.set(o.id, Date.now() + 30000);
+          const r = await pressOnTheWay(o.id, live, codes);
+          if (r.attempted) tried.set(o.id, Date.now() + 10 * 60000);
+          void bg({ type: 'TALABAT_ACTION_RESULT', body: { id: o.id, action: 'onTheWay', ok: r.ok, note: r.note } }).catch(() => null);
+          if (r.attempted) break;
         }
         // Payment and bill come only from the live screen (Order History shows them a day later): open each live
         // order's details once (a click on its number, never on a button), read, and close. Nothing is changed.
@@ -564,7 +650,8 @@
           if (d?.detail) { await bg({ type: 'TALABAT_PUSH', orders: [{ ...d, store: c.store || d.store || undefined }], codes: [] }).catch(() => null); }
           else liveRead.set(c.id, Date.now() - 9 * 60000);   // not read: try again in a minute, not ten
         }
-        say(codes.length + ' أوردر لايف · ' + new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        for (const [key, until] of tried) if (until <= Date.now()) tried.delete(key);
+        say((feeds.accept.error || feeds.onTheWay.error ? (feeds.accept.error || feeds.onTheWay.error) + ' · ' : '') + codes.length + ' أوردر لايف · ' + new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       } catch {}
       await sleep(4000);
     }
