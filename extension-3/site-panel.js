@@ -76,6 +76,8 @@
   const isEditing = except => (document.activeElement !== except && document.activeElement?.matches('select,input,textarea,[contenteditable="true"]')) ||
     document.querySelector('[role="dialog"]:not([hidden]),.eldahan-ops-modal.show,dialog[open]');
   const dispatchTries = new Map();
+  // 12-05: why an automatic driver load did not happen, sent with the next push so Marsad shows it (data-quality centre).
+  const skips = {}; const skip = k => { skips[k] = (skips[k] || 0) + 1; };
   const EVENT_KEY = 'marsadSiteDispatchEvents';
   const savedEvents = () => {
     try { const saved = JSON.parse(sessionStorage.getItem(EVENT_KEY) || '[]'); return Array.isArray(saved) ? saved : []; } catch { return []; }
@@ -125,14 +127,18 @@
   const dispatchOrder = async ({ orderId, driver }) => {
     const focus = document.activeElement;
     const ownFocus = openedDriverForms.has(focus) && !operatorDriverForms.has(focus) ? focus : null;
-    if (dispatching || isEditing(ownFocus) || !stillOpen(orderId) || Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
+    if (dispatching) return skip('busy');
+    if (isEditing(ownFocus)) return skip('typing');
+    if (!stillOpen(orderId)) return skip('notOpen');
+    if (Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
     const button = action => {
       const b = document.querySelector('button[data-order="' + orderId + '"][data-action="' + action + '"]');
       return b && !b.disabled ? b : null;
     };
     const form = () => document.querySelector('input[data-driver-search="' + orderId + '"]');
     const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')].some(input => !openedDriverForms.has(input) || operatorDriverForms.has(input));
-    if (unownedForm() || !['prepare', 'ready-pickup', 'dispatch'].some(button) && !form()) return;
+    if (unownedForm()) return skip('otherForm');
+    if (!['prepare', 'ready-pickup', 'dispatch'].some(button) && !form()) return skip('noButton');
     const waitFor = async lookup => {
       for (let i = 0; i < 40; i++) {
         const value = lookup();
@@ -153,28 +159,31 @@
         let ready = button('ready-pickup');
         if (!ready) {
           const prepare = button('prepare');
-          if (!prepare) return;
+          if (!prepare) return skip('noPrepare');
           click(prepare);
           ready = await waitFor(() => button('ready-pickup'));
         }
-        if (!ready || interrupted()) return;
+        if (!ready) return skip('noReadyBtn');
+        if (interrupted()) return skip('interrupted');
         click(ready);
         dispatch = await waitFor(() => button('dispatch'));
       }
       input = form();
       if (!input) {
-        if (!dispatch || interrupted()) return;
+        if (!dispatch) return skip('noDispatchBtn');
+        if (interrupted()) return skip('interrupted');
         click(dispatch);
         input = await waitFor(form);
         if (input) openedDriverForms.add(input);
       }
-      if (!input || !openedDriverForms.has(input) || interrupted()) return;
+      if (!input || !openedDriverForms.has(input)) return skip('noForm');
+      if (interrupted()) return skip('interrupted');
       if (!input.list?.options.length) await waitFor(() => input.list?.options.length || interrupted());
-      if (interrupted()) return;
+      if (interrupted()) return skip('interrupted');
       const selected = selectDriver(input, driver);
       if (!selected) {
         if (document.activeElement === input) input.blur();
-        return;
+        return skip('noDriverMatch');
       }
       const value = selected.value;
       input.value = value;
@@ -183,15 +192,15 @@
       const submit = await waitFor(() => form()?.value === value && button('dispatch-submit'));
       if (submit && !interrupted()) {
         if (document.activeElement === input) input.blur();
-        if (form()?.value !== value || interrupted()) return;
+        if (form()?.value !== value || interrupted()) return skip('interrupted');
         const confirm = button('dispatch-submit');
-        if (!confirm) return;
+        if (!confirm) return skip('noSubmit');
         dispatchTries.set(orderId, Date.now());
         recordDispatch(orderId, 'extension', value);
         click(confirm);
         // A disabled submit button can just mean the request is in flight. Check the refreshed order.
-        await waitFor(() => !stillOpen(orderId));
-      }
+        if (await waitFor(() => !stillOpen(orderId))) skip('done'); else skip('notConfirmed');
+      } else skip('noSubmit');
     } finally {
       dispatching = false;
     }
@@ -253,7 +262,7 @@
     // Karim 11-19 «اوردرات الويب سايت بتتأخر … وساعات مش بتظهر»: a picture the Marsad did not take (server busy) used
     // to count as sent, so the same orders waited a minute or more. Now it is sent again with the panel's next refresh.
     const forget = () => { if (last === key) { last = ''; lastAt = 0; } };
-    browser.runtime.sendMessage({ type: 'SITE_PANEL', board, dispatchFromApex: board === 'branch', orders, serverTime: e.data.data.serverTime || null })
+    browser.runtime.sendMessage({ type: 'SITE_PANEL', board, dispatchFromApex: board === 'branch', dispatchSkips: { ...skips }, orders, serverTime: e.data.data.serverTime || null })
       .then(async r => {
         if (!r?.ok) return forget();
         if (board === 'central' && Array.isArray(r.assign)) r.assign.forEach(a => assign(a, orders));

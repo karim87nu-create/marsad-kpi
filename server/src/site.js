@@ -406,7 +406,7 @@ function setup(app) {
       if (key && /^[a-z0-9-]{2,40}$/.test(key) && now - (boardBeat.get(key) || 0) > 60000) {
         boardBeat.set(key, now);
         await put('site_board_' + key + '_at', String(now)).catch(() => {});
-        await put('site_board_' + key, JSON.stringify({ at: now, orders: list.length, dispatch: dispatch.diag || null })).catch(() => {});
+        await put('site_board_' + key, JSON.stringify({ at: now, orders: list.length, dispatch: dispatch.diag || null, skips: ctx.body?.dispatchSkips && typeof ctx.body.dispatchSkips === 'object' ? Object.fromEntries(Object.entries(ctx.body.dispatchSkips).filter(([k, n]) => /^[A-Za-z]{2,20}$/.test(k) && Number.isSafeInteger(n) && n >= 0).slice(0, 16)) : null })).catch(() => {});
       }
     }
     // The branch already supplied the current order state. It can act on an exact Apex match

@@ -207,7 +207,7 @@ async function siteMessage(m, sender) {
   const t = await store.get(TALABAT, null);
   const branch = new URL(sender.url).searchParams.get('branch');
   const dispatchEvents = dispatchFromApex && SITE_BRANCHES.includes(branch) && Array.isArray(m.dispatchEvents) ? m.dispatchEvents.slice(0, 20) : [];
-  const body = JSON.stringify({ board: m.board === 'central' ? 'central' : 'branch', dispatchFromApex, orders: Array.isArray(m.orders) ? m.orders.slice(0, 300) : [], ...(dispatchEvents.length ? { dispatchEvents, branch } : {}), serverTime: m.serverTime || null });
+  const body = JSON.stringify({ board: m.board === 'central' ? 'central' : 'branch', dispatchFromApex, orders: Array.isArray(m.orders) ? m.orders.slice(0, 300) : [], ...(dispatchEvents.length ? { dispatchEvents, branch } : {}), ...(dispatchFromApex && m.dispatchSkips && typeof m.dispatchSkips === 'object' ? { dispatchSkips: Object.fromEntries(Object.entries(m.dispatchSkips).filter(([k, v]) => /^[A-Za-z]{2,20}$/.test(k) && Number.isSafeInteger(v) && v >= 0).slice(0, 16)) } : {}), serverTime: m.serverTime || null });
   const push = auth => api('/api/site/panel', { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body, timeout: 30000 });
   const deviceAuth = { 'x-device-token': globalThis.MARSAD.DEVICE_TOKEN };
   const linkedToken = t?.token && t.token !== siteRejectedLink ? t.token : null;
