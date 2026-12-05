@@ -5,7 +5,7 @@
 import { businessDay, validDate, iso } from './time.js';
 
 export const PLATFORMS = ['طلبات', 'الموقع', 'الكول سنتر', 'وفرها'];
-export const COMPLAINT_TYPES = ['جودة الأكل', 'تأخير التجهيز', 'تأخير التوصيل', 'تأخير غير محدد', 'صنف ناقص أو غلط', 'تغليف أو انسكاب', 'تعامل وخدمة', 'دفع أو سعر', 'إلغاء الطلب', 'أخرى'];
+export const COMPLAINT_TYPES = ['جودة الأكل', 'تأخير التجهيز', 'تأخير التوصيل', 'تأخير غير محدد', 'صنف ناقص أو غلط', 'تغليف أو انسكاب', 'تعامل وخدمة', 'دفع أو سعر', 'أخرى'];
 export const DEPARTMENTS = ['المطبخ', 'التجهيز والتغليف', 'التوصيل', 'الكاشير', 'الهوت لاين', 'الأونلاين', 'خدمة العملاء', 'الصالة', 'الإدارة'];
 export const REACHED = ['تم التواصل', 'عدم الرد', 'مقفول', 'لا'];
 // The three branches as the page writes them (Apex writes «مدينتى»; Talabat «سيتي ستار»).
@@ -150,6 +150,48 @@ function setup(app) {
     await db.prepare('DELETE FROM cs_links WHERE entry_id = ?').run(id);
     await app.audit('cs_deleted', null, { actor: who.name, id });
     return { ok: true };
+  });
+  // Karim 12-05 (the team's old complaints sheet): each row once. The sheet's columns «المنصة» and «الفرع» are mixed in many rows,
+  // so each value is read for what it is. A row of type «الغاء» is a cancellation, not a complaint: cancellations come from the
+  // Talabat portal and the Apex cancel reports, never from this sheet, so they are counted and left out.
+  const platformOf = v => { const t = String(v || ''); return /هوت|لاين|لابن/.test(t) ? 'الكول سنتر' : /وفرها/.test(t) ? 'وفرها' : /طل?با?ات|طليات|اطلب|talabat/i.test(t) ? 'طلبات' : /موقع/.test(t) ? 'الموقع' : null; };
+  const branchOfText = v => { const t = String(v || ''); return /تجمع/.test(t) ? 'التجمع' : /نصر/.test(t) ? 'مدينة نصر' : /مد[ي]?نت[يى]|مديني/.test(t) ? 'مدينتي' : null; };
+  const TYPE_MAP = [
+    [/الغاء|إلغاء/, 'cancel'], [/جود/, ['جودة الأكل', 'المطبخ']], [/مفقود|ناقص/, ['صنف ناقص أو غلط', 'التجهيز والتغليف']], [/صنف خاط|خطا في (?:ال)?تحضير|خطأ في (?:ال)?تحضير/, ['صنف ناقص أو غلط', 'المطبخ']],
+    [/تاخير|تأخير/, ['تأخير غير محدد', null]], [/طيار|مندوب/, ['تعامل وخدمة', 'التوصيل']], [/مسئول|مسؤول/, ['تعامل وخدمة', 'الإدارة']], [/تغليف|انسكاب/, ['تغليف أو انسكاب', 'التجهيز والتغليف']],
+  ];
+  app.route('POST', '/api/cs/import', async ctx => {
+    const who = await app.requireAdmin(ctx, 'admin');
+    const list = Array.isArray(ctx.body?.rows) ? ctx.body.rows.slice(0, 300) : [];
+    const writes = [], keys = [], out = { added: 0, skipped: 0, cancellations: 0, bad: 0 };
+    const seen = new Set();
+    for (const x of list) {
+      const day = String(x.day || '').slice(0, 10), norm = t => String(t || '').normalize('NFKC').replace(/[\p{M}ـ\\]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+      if (!validDate(day) || day > businessDay(ctx.now)) { out.bad++; continue; }
+      const t = norm(x.type), hit = TYPE_MAP.find(([re]) => re.test(t));
+      if (hit?.[1] === 'cancel') { out.cancellations++; continue; }
+      const cells = [x.platform, x.branch].map(norm), platform = cells.map(platformOf).find(Boolean), branch = cells.map(branchOfText).find(Boolean) || 'غير محدد';
+      const text = clean(x.complaint, 500), action = clean(x.action, 500);
+      if (!platform || !text || text.length < 3) { out.bad++; continue; }
+      const [type, dept] = hit?.[1] || ['أخرى', null];
+      const key = ['cs', day, platform, branch, norm(x.customer), norm(text).slice(0, 120)].join('|');
+      if (seen.has(key)) { out.skipped++; continue; }
+      seen.add(key); keys.push(key);
+      writes.push({ key, day, platform, branch, customer: clean(x.customer, 80), text, type, dept, action });
+    }
+    if (writes.length) {
+      const have = new Set();
+      for (let i = 0; i < keys.length; i += 90) for (const r of await db.prepare('SELECT key FROM cs_import_keys WHERE key IN (' + keys.slice(i, i + 90).map(() => '?').join(',') + ')').all(...keys.slice(i, i + 90))) have.add(r.key);
+      for (const w of writes) {
+        if (have.has(w.key)) { out.skipped++; continue; }
+        const r = await db.prepare('INSERT INTO cs_entries (day, platform, branch, customer, phone, order_no, rating, comment, complaint, complaint_type, department, reached, action, by_name, created_at, updated_at) VALUES (?,?,?,?,NULL,NULL,NULL,NULL,?,?,?,NULL,?,?,?,?)')
+          .run(w.day, w.platform, w.branch, w.customer, w.text, w.type, w.dept, w.action, 'الشيت', ctx.now, ctx.now);
+        await db.prepare('INSERT OR IGNORE INTO cs_import_keys (key, entry_id) VALUES (?, ?)').run(w.key, r.lastInsertRowid);
+        out.added++;
+      }
+    }
+    if (out.added) await app.audit('cs_import', null, { actor: who.name, added: out.added });
+    return { ok: true, ...out };
   });
   // The branch's rating of the day on Talabat and the competitor's (empty removes it).
   app.route('POST', '/api/cs/rating', async ctx => {
