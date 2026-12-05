@@ -67,7 +67,9 @@ export function parseApexCustomerNote(raw) {
       const n = money(Number(m[1]));
       if (n > 0 && n <= 100000) directives.push({ kind: 'amount', value: n, text: own, status: 'review', reason: 'يجب تأكيد أنه خصم إضافي وغير مطبق على سعر المصدر' });
       else other.push(own);
-    } else if (GIFT_WORDS.test(section)) {
+    } else if (GIFT_WORDS.test(section) || NEXT_ITEM.test(section) && itemOf(own).suggest?.length) {
+      // Karim 12-05 (#7015768, «اسلطه خضرا مع الاوردر القادم» went to the kitchen comment word for word): a menu item promised
+      // «with the next order» is a gift line on this order, the same as a «هدية» note, not text for the branch.
       directives.push({ kind: 'item', text: own, status: 'review', reason: 'اختار كود الصنف والكمية من APEX قبل إضافته' });
     } else other.push(own);
     kinds.push(directives.length > before);
@@ -137,6 +139,7 @@ export function parseApexCustomerNote(raw) {
 // A free item on the card is given once (a compensation), unless the card says always.
 // Karim 10-11: «العميل ليه صنف معين» however it is written — other words, other order, spelling mistakes. The words that
 // say «a free item for him»; what is left is the dish, matched to Apex's menu by its letters, not by exact wording.
+const NEXT_ITEM = /(?:مع|ع|على|علي|في|ف)\s*(?:ال)?[اأ]?(?:ول\s*)?[اأ]?ورد[ا]?ر\s*(?:ال)?(?:قادم|جاي|جاى|جايه|جاية|الجاي|التاني|بعده)|(?:مع|في)\s*اول\s*[اأ]وردر|للاوردر\s*(?:ال)?(?:قادم|جاي|الجاي)/;
 const GIFT_WORDS = /(?:^|[\s،:.,(])[وب]?(?:ل[هي]|ليه|ليها|لها|يستحق|مستحق|يتضاف|تتضاف|هيتضاف|ضيف|ضيفو|ضيفوا|[اإأ]ضاف[هةو]?|زياد[هة]|هدي[هة]|هدا?يا|كادو|جيفت|gift|فر[يى]|free|مجان[اًي]?|ببلاش|بلاش|ع(?:لى|لي)?\s*حساب|عالحساب|تعويض|اعتذار|تراض[يى])(?=$|[\s،:.,)])/i;
 const FILLER = /(?:^|\s)[و]?(?:ل[هي]|ليه|ليها|لها|يستحق|مستحق|يتضاف|تتضاف|هيتضاف|ضيف|ضيفو|ضيفوا|[اإأ]ضاف[هةو]?|زياد[هة]|هدي[هة]|هدا?يا|كادو|جيفت|gift|فر[يى]|free|مجان[اًي]?|ببلاش|بلاش|ع(?:لى|لي)?\s*حساب\s*(?:المطعم|الفرع)?|عالحساب|تعويض|اعتذار|تراض[يى]|العميل|عميل|صنف|اصناف|أصناف|مع|في|ف|ع|على|علي|عل|ال?[اأ]?وردر|ا*لقادم|القادمه|الجاي|الجاى|اللي|جاي|طلب|الطلب|الكومنت|كومنت|يتمسح|تتمسح|بعد|كده|و|او|أو|مره|مرة|واحده|واحدة)(?=$|\s)/gi;
 const QTY = { واحد: 1, واحده: 1, واحدة: 1, اتنين: 2, اثنين: 2, تلاته: 3, تلاتة: 3, ثلاثة: 3, تلات: 3, اربعه: 4, اربعة: 4 };
@@ -210,6 +213,7 @@ const CARD_NOISE = [
   /^من+ي+و+[\s.]*$/
 ];
 export function usefulCardNotes(parsed) {
-  return (parsed?.other || []).map(x => String(x).replace(/\s+/g, ' ').trim())
+  // The order being written is the «next order» the card spoke of: the branch reads «مع الاوردر ده».
+  return (parsed?.other || []).map(x => String(x).replace(/\s+/g, ' ').trim().replace(/(?:مع|ع|على|علي)\s*(?:ال)?[اأ]?ورد[ا]?ر\s*(?:ال)?(?:قادم|جاي|جاى|جايه|جاية)/g, 'مع الاوردر ده'))
     .filter(x => normArabic(x).replace(/[^\u0621-\u064a]/g, '').length >= 4 && !CARD_NOISE.some(r => r.test(normArabic(x).replace(/^[.\s]+/, ''))));
 }

@@ -111,3 +111,14 @@ test('card notes: unknown money words wait for a person; staff words after the d
   assert.equal(p('خصم 20% يتقسم ع اوردرين - العميل vip').next.note, 'خصم 10% ع الاوردر القادم والكومنت يتمسح. - العميل vip');
   assert.equal(p('خصم 20% لمده 3 اوردرات، بيحب الشطة').next.note, 'خصم 20% لمده 2 اوردرات. بيحب الشطة');
 });
+
+// Karim 12-05 (#7015768): «اسلطه خضرا مع الاوردر القادم» is a gift line on this order, never kitchen text word for word.
+test('an item promised with the next order is a gift line; other leftovers read «مع الاوردر ده»', async () => {
+  const { parseApexCustomerNote: p, usefulCardNotes: u } = await import('../src/apex-customer-notes.js');
+  const a = p('اسلطه خضرا مع الاوردر القادم');
+  assert.deepEqual(a.directives.map(d => d.kind), ['item']);
+  assert.deepEqual(u(a), []);
+  assert.deepEqual(p('خصم 15% ع الاوردر القادم').directives.map(d => d.kind), ['percent']);
+  assert.deepEqual(u(p('العميل بيحب الشطة')), ['العميل بيحب الشطة']);
+  assert.deepEqual(u(p('طلب خاص مع الاوردر الجاي')), ['طلب خاص مع الاوردر ده']);
+});
