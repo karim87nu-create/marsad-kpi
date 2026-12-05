@@ -265,6 +265,46 @@ window.MarsadSite = function MarsadSite(ctx) {
       { title: 'الإجمالي', get: x => x.subtotal ?? x.total, type: 'number' }, { title: 'نوع التوصيل', get: x => x.deliveryType }], tal.orders);
   }
 
+  let rollout = null, rolloutPending = false;
+  const rolloutPath = '/api/admin/extension-rollout';
+  const setRolloutButtons = () => {
+    $('extensionRolloutDeploy').disabled = rolloutPending || !rollout ||
+      (!rollout.paused && $('extensionRolloutVersion').value === rollout.version);
+    $('extensionRolloutPause').disabled = rolloutPending || !rollout || rollout.paused;
+    $('extensionRolloutRefresh').disabled = rolloutPending;
+  };
+  async function renderExtensionRollout(isAdmin) {
+    $('extensionRolloutPanel').hidden = !isAdmin;
+    if (!isAdmin) { rollout = null; setRolloutButtons(); return; }
+    const data = await api(rolloutPath);
+    rollout = data;
+    const releases = data.releases.slice(0, data.releases.findIndex(x => x.version === data.version) + 1);
+    $('extensionRolloutVersion').replaceChildren(...releases.map(x => h('option', { value: x.version, textContent: x.version })));
+    $('extensionRolloutVersion').value = data.version;
+    $('extensionRolloutState').textContent = 'الإصدار المعتمد: ' + data.version + (data.paused ? ' · الطرح موقوف' : ' · الطرح شغال');
+    $('extensionRolloutCalls').textContent = 'الإصدارات المُبلّغ عنها في جلسات الموظفين المفتوحة (آخر ٢٤ ساعة، مش عدد أجهزة): ' +
+      (data.calls.map(x => x.version + ': ' + x.sessions).join(' | ') || 'مفيش بيانات');
+    setRolloutButtons();
+  }
+  async function saveRollout(paused) {
+    if (!rollout || rolloutPending) return;
+    const version = paused ? rollout.version : $('extensionRolloutVersion').value;
+    if (!window.confirm(paused ? 'توقف عرض التحديث لأجهزة قناة المرصد؟ النسخ المثبتة هتفضل شغالة.' :
+      'تعتمد الإصدار ' + version + ' للتحديث على أجهزة قناة المرصد؟')) return;
+    rolloutPending = true;
+    setRolloutButtons();
+    try {
+      await api(rolloutPath, { method: 'PUT', body: { version, paused, expected: rollout.changedAt } });
+      $('extensionRolloutNote').textContent = paused ? 'الطرح اتوقف.' : 'الإصدار اتعمد. لسه التثبيت على الأجهزة مش متأكد.';
+      await renderExtensionRollout(true);
+    } catch (e) { $('extensionRolloutNote').textContent = e.message; }
+    finally { rolloutPending = false; setRolloutButtons(); }
+  }
+  $('extensionRolloutVersion').onchange = setRolloutButtons;
+  $('extensionRolloutDeploy').onclick = () => saveRollout(false);
+  $('extensionRolloutPause').onclick = () => saveRollout(true);
+  $('extensionRolloutRefresh').onclick = () => renderExtensionRollout(true).catch(e => { $('extensionRolloutNote').textContent = e.message; });
+
   // ---------- الإدارة: شاشة مراقبة طلبات ----------
   async function renderTalabatKey(isAdmin) {
     $('talKeyPanel').hidden = !isAdmin;
@@ -455,7 +495,7 @@ window.MarsadSite = function MarsadSite(ctx) {
     catch (e) { $('apexWriterNote').textContent = e.message; }
   };
 
-  return { renderBranches, renderTransfer, renderTalabat, renderBranchTalabatCancels, renderTalabatKey, exportKind, renderKey, renderWhatsApp, renderApexWriter, branchRows, transferRows, perBranch };
+  return { renderBranches, renderTransfer, renderTalabat, renderBranchTalabatCancels, renderTalabatKey, renderExtensionRollout, exportKind, renderKey, renderWhatsApp, renderApexWriter, branchRows, transferRows, perBranch };
 };
 
 

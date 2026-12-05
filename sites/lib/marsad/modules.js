@@ -45,8 +45,9 @@ import * as reports from './reports.js';
 import * as talabatRatings from './talabat-ratings.js';
 import * as stock from './stock.js';
 import * as opsSettings from './ops-settings.js';
+import * as extensionUpdates from './extension-updates.js';
 import * as migrate from './migrate.js';
 
-const MODULES = [translate, opsSettings, admin, employees, sessions, dashboard, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, orders, names, couriers, learn, reviews, site, talabat, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, migrate];
+const MODULES = [translate, opsSettings, admin, employees, sessions, dashboard, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, orders, names, couriers, learn, reviews, site, talabat, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, extensionUpdates, migrate];
 export { MODULES };
 

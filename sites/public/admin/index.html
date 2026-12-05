@@ -504,6 +504,21 @@
         <div id="stockActual" class="muted"></div>
         <details><summary class="muted">آخر اللي اتطبق</summary><div id="stockLog" class="muted"></div></details>
       </article>
+      <article class="panel" id="extensionRolloutPanel" hidden>
+        <h2>تحديث إضافة المرصد</h2>
+        <p class="muted">اعتمد إصدارًا لأجهزة فايرفوكس اللي انتقلت لقناة المرصد. التثبيت يحصل لما فايرفوكس يفحص التحديث، مش فور الضغط. الإيقاف يمنع العرض الجديد ولا يرجّع النسخة اللي اتثبتت. النسخ القديمة على قناة GitHub مش بتتأثر بالأزرار دي.</p>
+        <p id="extensionRolloutState"></p>
+        <div class="row">
+          <label for="extensionRolloutVersion">الإصدار الموقّع</label>
+          <select id="extensionRolloutVersion" dir="ltr"></select>
+          <button type="button" id="extensionRolloutDeploy" disabled>اعتماد لكل أجهزة قناة المرصد</button>
+          <button type="button" id="extensionRolloutPause" class="secondary" disabled>إيقاف الطرح</button>
+          <button type="button" id="extensionRolloutRefresh" class="secondary">تحديث الحالة</button>
+        </div>
+        <p id="extensionRolloutNote" role="status"></p>
+        <p id="extensionRolloutCalls" class="muted"></p>
+        <p class="muted">الإصدارات اللي أبلغت عنها شاشات طلبات ظاهرة في القسم التالي.</p>
+      </article>
       <article class="panel" id="talKeyPanel"><h2>شاشة مراقبة طلبات</h2>
         <p class="muted">جهاز واحد فاضل شغال، عليه فايرفوكس بإضافة المرصد ومتسجل فيه حساب الكول سنتر على طلبات (اللي شايف كل الفروع). افتح الصفحة دي على الجهاز ده ودوس ربط. الشاشة بتقرا Order History وتفاصيل كل أوردر لوحدها، ومش بتدوس على قبول أو رفض أو أي حاجة تغيّر الأوردر.</p>
         <p id="talKeyStatus"></p>
@@ -607,7 +622,7 @@
 <script src="charts.js?v=4"></script>
 <script src="now-arc.js?v=4"></script>
 <script src="orders.js?v=5"></script>
-<script src="site.js?v=18"></script>
+<script src="site.js?v=19"></script>
 <script src="insights.js?v=4"></script>
 <script src="kpi.js?v=4"></script>
 <script src="bot.js?v=1"></script>
@@ -622,7 +637,7 @@
 <script src="daily.js?v=4"></script>
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=3"></script>
-<script src="app.js?v=76"></script>
+<script src="app.js?v=77"></script>
 </body>
 </html>
 

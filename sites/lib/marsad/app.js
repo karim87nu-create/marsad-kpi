@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken } from './securi
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-12-05.21';
+const BUILD = '2026-12-05.22';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -171,7 +171,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     // of their own; the many small requests (the extension, the writer) carry it.
     const heavy = config.lightBackground && /^\/api\/(orders\/push|apex-stock|migrate\/|archive\/|backup|talabat\/push|history)/.test(url.pathname);
     const reportRead = request.method === 'GET' &&
-      /^\/api\/(?:reports\/|orders\/period$|kpi$|auto-transfer\/report$)/.test(url.pathname);
+      /^\/api\/(?:firefox\/updates$|admin\/extension-rollout$|reports\/|orders\/period$|kpi$|auto-transfer\/report$)/.test(url.pathname);
     if (!config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { try { const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
     return response;
   };

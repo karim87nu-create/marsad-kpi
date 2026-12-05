@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Arabicss KPI Connector",
-  "version": "3.1.73",
+  "version": "3.1.74",
   "description": "يربط جلسات ومكالمات وبريكات أرابيكس بمرصد الأداء",
   "permissions": [
     "storage",
@@ -105,7 +105,7 @@
     "gecko": {
       "id": "arabicss-kpi@eldahan.local",
       "strict_min_version": "142.0",
-      "update_url": "https://karim87nu-create.github.io/marsad-kpi/firefox-updates.json",
+      "update_url": "https://marsad-v2.karim87nu.chatgpt.site/api/firefox/updates",
       "data_collection_permissions": {
         "required": [
           "personallyIdentifyingInfo",

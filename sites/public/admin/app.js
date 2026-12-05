@@ -766,6 +766,7 @@
   async function renderAuto() {
     OR.renderKey(isAdmin()).catch(e => say('ordersKeyNote', e.message));
     SITE.renderKey(isAdmin()).catch(e => say('siteKeyNote', e.message));
+    SITE.renderExtensionRollout(isAdmin()).catch(e => say('extensionRolloutNote', e.message));
     SITE.renderTalabatKey(isAdmin()).catch(e => say('talKeyNote', e.message));
     SITE.renderWhatsApp(isAdmin()).catch(e => say('waNote', e.message));
     SITE.renderApexWriter(isAdmin()).catch(e => say('apexWriterNote', e.message));
