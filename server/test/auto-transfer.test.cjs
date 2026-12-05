@@ -430,3 +430,15 @@ test('Talabat plain white rice add-on keeps its Apex code and quantity despite a
     assert.ok(!compareItems([dish], [chicken, { no: '0103009', name: 'ارز ابيض بالكبدة', qty: 2 }]).ok);
   } finally { await t.close(); }
 });
+
+// Karim 12-05 (#33099): address «التجمع الاول», zone «النادي الاهلي» listed on Apex only for Madinet Nasr → it was written under Nasr.
+test('auto transfer: a website order with no branch yet follows the district its address names, not the owner of the zone', () => {
+  const site = (address, over = {}) => base({ source: 'site', apexBranch: null, areaGuess: { no: 400, seen: 3, share: 1 }, customer: { name: 'احمد', phone: '01000000001', address, siteArea: 'النادي الاهلي' }, ...over });
+  const Y = { ...X, locations: [...X.locations, { no: 400, name: 'النادي الاهلي', branch: 2, service: 20 }] };
+  const wrong = decide(site('التجمع الاول ،T78 محمد بن زايد، عمارة ر شارع 90'), Y);
+  assert.equal(wrong.ok, false, 'the Tagamoa branch has no copy of that zone: staff pick, nothing is written under Nasr');
+  assert.match(wrong.why.join(' '), /تبع فرع تاني/);
+  const right = decide(site('مدينه نصر الحي السابع شارع 90'), Y);
+  assert.equal(right.ok, true, right.why.join());
+  assert.equal(right.body.branchNo, 2);
+});

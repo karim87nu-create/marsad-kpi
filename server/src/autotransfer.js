@@ -16,6 +16,7 @@ import { TUNE } from './tune.js';
 import { businessDay, iso } from './time.js';
 import { parseJson } from './order-match.js';
 import { deliveryComment, formatDeliveryAddress, withDeliveryPlaces } from './delivery-fields.js';
+import { branchByAddress } from './site-branch-rule.js';
 import { normArabic } from './apex-customer-notes.js';
 import { areaGroups, areaForBranch, PICKUP_AREAS } from './apex-areas.js';
 import { compoundArea } from './transfer-rules.js';
@@ -154,7 +155,11 @@ export function decide(o, x) {
     const said = String(normArabic([o.customer?.siteArea, o.customer?.talabatArea, o.customer?.address].filter(Boolean).join(' ')) || '');
     const areaName = String(normArabic((x.locations || []).find(l => Number(l.no) === loc)?.name || ''));
     const ofArea = SITE_PLACES.filter(p => p.re.test(areaName)).map(p => p.no), named = SITE_PLACES.filter(p => p.re.test(said)).map(p => p.no);
-    if (ofArea.length === 1 && named.every(n => n === ofArea[0]) && owners.length !== 1 || (ofArea.length === 1 && owners.length === 1 && owners[0] !== ofArea[0] && named.every(n => n === ofArea[0]))) {
+    // Karim 12-05 (#33099: address «التجمع الاول», zone «النادي الاهلي» which Apex lists only for Madinet Nasr → written under Nasr): an address
+    // that names exactly one branch's district decides the branch. If that branch has no copy of the area, the check below stops it for staff.
+    const byAddress = { 'tagamoa-cloud': 1, 'nasr-city': 2, 'madinaty-craft-zone': 3 }[branchByAddress(o.customer?.address)];
+    if (byAddress && owners.length === 1 && owners[0] !== byAddress) { branch = byAddress; loc = x.groups ? areaForBranch(loc, branch, x.locations, x.groups) : loc; }
+    else if (ofArea.length === 1 && named.every(n => n === ofArea[0]) && owners.length !== 1 || (ofArea.length === 1 && owners.length === 1 && owners[0] !== ofArea[0] && named.every(n => n === ofArea[0]))) {
       branch = ofArea[0]; loc = x.groups ? areaForBranch(loc, branch, x.locations, x.groups) : loc;
     } else if (owners.length === 1) branch = owners[0];
   }
