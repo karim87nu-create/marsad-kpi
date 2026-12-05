@@ -362,7 +362,7 @@ test('a failed or stuck live automatic transfer is told to the call center at on
   } finally { await t.close(); }
 });
 
-test('the cashier note hold retries once for automatic jobs and preserves the original instruction', async () => {
+test('the cashier note hold waits for staff and preserves the original instruction', async () => {
   const t = await start({ at: Date.now() });
   try {
     const admin = await t.admin();
@@ -374,12 +374,11 @@ test('the cashier note hold retries once for automatic jobs and preserves the or
       body: { source, ref, ok: false, db: 'live', error: 'العميل طالب «فريك» ومش موجود في أصناف Apex — كلّم العميل وبعدين ابعته تاني' } });
     const job = () => db.prepare('SELECT state, payload, result FROM transfer_jobs WHERE source = ? AND ref = ?').get(source, ref);
     assert.equal((await result()).status, 200);
-    assert.equal(job().state, 'auto_retry_pending');
+    assert.equal(job().state, 'auto_failed');
     assert.equal(JSON.parse(job().payload).note, note);
-    assert.equal(JSON.parse(job().result).noteRetried, true);
-    db.prepare("UPDATE transfer_jobs SET state = 'auto_sending' WHERE source = ? AND ref = ?").run(source, ref);
-    assert.equal((await result()).status, 200);
-    assert.equal(job().state, 'auto_failed', 'no permanent automatic retry loop');
+    assert.match(JSON.parse(job().result).error, /كلّم العميل/);
+    assert.equal((await result()).status, 409, 'not in flight anymore');
+    assert.equal(job().state, 'auto_failed', 'no automatic retry without staff');
   } finally { await t.close(); }
 });
 

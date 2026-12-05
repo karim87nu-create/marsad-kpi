@@ -1398,7 +1398,6 @@ function setup(app) {
   app.route('POST', '/api/apex-writer/customer-notes/pending', async ctx => {
     await writer(ctx);
     const day = businessDay(ctx.now), due = ctx.now - 5 * 60000, out = [];
-    const sent = new Set((await db.prepare("SELECT source, ref FROM transfer_jobs WHERE day = ? AND state IN ('auto_pending', 'auto_sending', 'auto_done', 'entered')").all(day)).map(j => j.source + ':' + j.ref));
     for (const source of ['talabat', 'site']) {
       const orderTable = source === 'talabat' ? 'talabat_orders' : 'site_orders';
       const join = source === 'talabat' ? 'o.id = p.ref' : 'CAST(o.id AS TEXT) = p.ref';
@@ -1408,17 +1407,29 @@ function setup(app) {
       const dayFilter = source === 'site'
         ? "((o.scheduled_at IS NULL AND o.day = ?) OR (o.scheduled_at >= ? AND o.scheduled_at < ?))"
         : 'o.day = ?';
-      const rows = await db.prepare(`SELECT p.ref, p.data, n.checked_at, n.phone_hash, n.status AS note_status, o.day, ${source === 'site' ? 'o.scheduled_at' : 'NULL AS scheduled_at'} FROM ${orderTable} o
-        JOIN match_profiles p ON p.source = ? AND ${join}
+      const start = dayWindow(day).start, end = dayWindow(day).end;
+      const candidates = db.prepare(`SELECT p.ref, p.data, n.checked_at, n.phone_hash, n.status AS note_status, ${source === 'site' ? 'o.scheduled_at' : 'NULL AS scheduled_at'}
+        FROM ${orderTable} o JOIN match_profiles p ON p.source = ? AND ${join}
         LEFT JOIN apex_customer_notes n ON n.source = p.source AND n.ref = p.ref
-        WHERE ${dayFilter} ${terminal} ORDER BY o.id DESC LIMIT 35`).all(...(source === 'site' ? [source, day, dayWindow(day).start, dayWindow(day).end] : [source, day]));
-      for (const row of rows) {
-        const phone = profilePhone(source, parseJson(row.data, {}));
-        if (!phone || sent.has(source + ':' + row.ref)) continue;
-        // Karim 12-02 (Talabat #7755 waited 5 minutes): a read that failed (the lookup timed out on a busy Apex) was kept like a good
-        // one, so the card was tried again only 5 minutes later. A failed read is tried again after 30 seconds.
-        if (row.phone_hash === sha256(phone) && Number(row.checked_at) >= (row.note_status === 'error' ? ctx.now - 30000 : due)) continue;
-        out.push({ source, ref: row.ref, day: source === 'site' && row.scheduled_at ? businessDay(Number(row.scheduled_at)) : day, phone, last: row.phone_hash === sha256(phone) ? Number(row.checked_at) || 0 : 0 });
+        WHERE ${dayFilter} ${terminal} AND NOT EXISTS (SELECT 1 FROM transfer_jobs j WHERE j.source = p.source AND j.ref = p.ref
+          AND j.state IN ('auto_pending','auto_sending','auto_retry_pending','auto_done','entered'))
+        ORDER BY COALESCE(n.checked_at, 0), o.id ASC LIMIT ? OFFSET ?`);
+      const args = source === 'site' ? [source, day, start, end] : [source, day];
+      // Remove already-queued jobs before paging. Pass over fresh notes and invalid numbers
+      // without letting them consume the first page. Bounded pages keep the writer poll cheap.
+      let found = 0;
+      for (let skip = 0; skip < 192 && found < 25; skip += 48) {
+        const rows = await candidates.all(...args, 48, skip);
+        for (const row of rows) {
+          const phone = profilePhone(source, parseJson(row.data, {}));
+          if (!phone) continue;
+          const same = row.phone_hash === sha256(phone);
+          if (same && Number(row.checked_at) >= (row.note_status === 'error' ? ctx.now - 30000 : due)) continue;
+          out.push({ source, ref: row.ref, day: source === 'site' && row.scheduled_at ? businessDay(Number(row.scheduled_at)) : day,
+            phone, last: same ? Number(row.checked_at) || 0 : 0 });
+          found++;
+        }
+        if (rows.length < 48) break;
       }
     }
     // 11-11: Talabat's 35 always filled the 25 places, so a website order's card was never read again. Orders already
@@ -1508,8 +1519,14 @@ function setup(app) {
     await writer(ctx); if (ctx.now - seenWritten > 60000) { seenWritten = ctx.now; await put('apex_writer_seen', ctx.now); }
     const mode = await setting('apex_bridge_mode') || 'shadow';
     if (mode === 'off') return { mode, job: null };
-    const stuck = await db.prepare("SELECT source, ref, payload FROM transfer_jobs WHERE state = 'auto_sending' ORDER BY at LIMIT 1").get();
-    if (stuck) return { mode, job: { ...parseJson(stuck.payload, {}), resume: true } };   // finish (or confirm) the one in flight first
+    // The current mode is an execution instruction for the installed cashier writer.
+    // Resume only a job frozen in that exact mode; a previous mode needs reconciliation,
+    // not a new write or a retry in today's database.
+    const inFlight = await db.prepare("SELECT source, ref, payload FROM transfer_jobs WHERE state = 'auto_sending' AND json_extract(payload, '$.db') = ? ORDER BY at LIMIT 8").all(mode);
+    for (const stuck of inFlight) {
+      if (!await sourceCanTransfer(db, stuck.source, stuck.ref)) continue;
+      return { mode, job: { ...parseJson(stuck.payload, {}), resume: true } };
+    }
     const j = await db.prepare("SELECT source, ref, payload FROM transfer_jobs WHERE state = 'auto_pending' ORDER BY at LIMIT 1").get();
     if (j) {
       if (!await sourceCanTransfer(db, j.source, j.ref)) {
@@ -1631,19 +1648,20 @@ function setup(app) {
       gap: Number(b.gap) || 0, short: Number(b.short) || 0, before: Number(b.before) || null, service: Number.isFinite(Number(b.service)) ? Number(b.service) : null, target: Number(b.target) || null,
       cardDiscount: Number(b.cardDiscount) || 0, cardNoteCleared: b.cardNoteCleared === true };
     // A shadow preview writes nothing: the employee still enters the order by hand; the preview is kept for comparison.
-    const previous = await db.prepare("SELECT result, employee_name FROM transfer_jobs WHERE source = ? AND ref = ? AND state = 'auto_sending'").get(source, ref);
+    const receipt = await db.prepare("SELECT state, result, employee_name, payload FROM transfer_jobs WHERE source = ? AND ref = ?").get(source, ref);
+    const frozenMode = parseJson(receipt?.payload, {})?.db;
+    if (result.db && frozenMode && result.db !== frozenMode)
+      fail(409, 'رد جهاز الكاشير من قاعدة مختلفة عن الأوردر؛ راجع التسجيل قبل الإعادة');
+    const previous = receipt?.state === 'auto_sending' ? receipt : null;
     const previousResult = parseJson(previous?.result, {});
     const retryCount = Number(previousResult?.retryCount) || 0;
     const cardChanged = !result.ok && /customer note changed|customer changed before/i.test(result.error || '');
     if (cardChanged && previous?.employee_name === 'المرصد آلي') result.cardRefresh = true;
     const canRetryConnection = isCashierDbConnectionFailure(result);
-    // Older cashier writers ask for a person on ordinary substitutions in the note. They mark the
-    // order locally as reviewed after accepting this result, so a second delivery carries the same note.
-    const retryNote = !result.ok && result.db === 'live' && previous?.employee_name === 'المرصد آلي'
-      && !previousResult?.noteRetried && /^العميل طالب «[^»]+» ومش موجود في أصناف Apex — كلّم العميل وبعدين ابعته تاني$/.test(result.error || '');
-    const shouldRetry = retryNote || (canRetryConnection && retryCount < 2);
-    const retryAt = shouldRetry ? ctx.now + (canRetryConnection && retryCount > 0 ? 45000 : 15000) : null;
-    if (retryNote || previousResult?.noteRetried) result.noteRetried = true;
+    // A substitution that requires contacting the customer is a staff decision, not a
+    // network failure. Do not requeue it automatically, even on an older cashier writer.
+    const shouldRetry = canRetryConnection && retryCount < 2;
+    const retryAt = shouldRetry ? ctx.now + (retryCount > 0 ? 45000 : 15000) : null;
     if (canRetryConnection || retryCount) result.retryCount = Math.min(2, retryCount + Number(canRetryConnection));
     if (retryAt) result.retryAt = retryAt;
     const state = result.preview ? 'auto_preview' : result.ok ? 'auto_done' : shouldRetry ? 'auto_retry_pending' : 'auto_failed';

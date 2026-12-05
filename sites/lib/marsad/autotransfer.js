@@ -462,7 +462,7 @@ function setup(app) {
           how: auto ? 'auto' : j?.state === 'auto_done' ? 'page' : 'hand', enteredAt: e.at || (j?.state === 'auto_done' ? iso(j.at) : null), out: !!o.out });
       } else if (o.out) Object.assign(x, { state: 'out' });
       else if (j?.state === 'auto_failed') Object.assign(x, { state: 'failed', by: j.employee_name, why: res.error || 'ماتسجلش' });
-      else if (j && ['auto_pending', 'auto_sending'].includes(j.state)) Object.assign(x, { state: 'writing', by: j.employee_name === 'المرصد آلي' ? 'آلي' : j.employee_name, since: iso(j.at) });
+      else if (j && ['auto_pending', 'auto_sending', 'auto_retry_pending'].includes(j.state)) Object.assign(x, { state: 'writing', by: j.employee_name === 'المرصد آلي' ? 'آلي' : j.employee_name, since: iso(j.at) });
       else if (j?.state === 'claimed' && now - j.at < 15 * 60000) Object.assign(x, { state: 'claimed', by: j.employee_name, since: iso(j.at), why: n?.decision === 'wait' ? n.reasons : null });
       else Object.assign(x, { state: 'waiting', why: n ? (n.decision === 'wait' ? activeReasons(n.reasons).join(' · ') : n.decision === 'would' ? 'كان هيتحوّل (تجربة)' : '') : 'لسه ما اتراجعش' });
       list.push(x);

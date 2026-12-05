@@ -278,17 +278,22 @@ function setup(app) {
       }
       const previousProfile = parseJson(profs.get(String(id)), {});
       const f = o.financial || {}, rows = Array.isArray(f.rows) ? f.rows : [];
-      const onlinePaid = num(f.onlinePaid) || 0, due = num(f.due) ?? num(o.total) ?? 0;
-      // The panel's own payment words decide (11-11, live: «الدفع أون لاين - Visa / Card» with nothing paid yet and
-      // «متبقي للدفع أونلاين» is an online order whose payment is not complete — never cash). «المحفظة + الباقي كاش» = cash
-      // (the wallet is a discount line). Paid = online with nothing left to pay; part paid online = mixed (by hand).
-      const payText = String(o.paymentMethod || '') + ' ' + String(f.dueLabel || '');
-      const saysOnline = /أون\s*لاين|أونلاين|اونلاين|online|visa|card|فيزا|بطاقة|instapay|انستاباي|محفظة إلكترونية|vodafone|فودافون/i.test(String(o.paymentMethod || ''));
-      const saysCash = /كاش|نقد|cash|عند الاستلام/i.test(String(o.paymentMethod || ''));
-      const method = onlinePaid > 0.01 && due > 0.01 ? 'mixed'
-        : onlinePaid > 0.01 ? 'online'
-        : saysOnline && !saysCash ? (due <= 0.01 && !/متبقي/.test(payText) ? 'online' : 'online-unpaid')
-        : saysCash && !saysOnline ? 'cod' : 'unknown';
+      const onlinePaid = Math.max(0, num(f.onlinePaid) || 0);
+      const explicitDue = num(f.due), totalDue = num(o.total);
+      const payText = String(o.paymentMethod || ''), dueText = String(f.dueLabel || '');
+      const saysOnline = /أون\s*لاين|أونلاين|اونلاين|online|visa|card|فيزا|بطاقة|instapay|انستاباي|محفظة إلكترونية|vodafone|فودافون/i.test(payText);
+      const saysCash = /كاش|نقد|cash|عند الاستلام/i.test(payText);
+      const cashDue = /(?:المطلوب تحصيله|متبقي كاش|باقي كاش|نقد|cash|عند الاستلام)/i.test(dueText);
+      const onlineDue = /(?:متبق[يى]|متبقي|باقي|المطلوب).*(?:[أا]ون\s*لاين|online|فيزا|بالكارت)|(?:due|balance|remaining).*(?:online|card)/i.test(dueText);
+      const paidInFull = /(?:مدفوع|تم الدفع|مدفوعة).*بالكامل|paid in full/i.test(dueText);
+      const due = explicitDue ?? (paidInFull && !onlineDue && (saysOnline || onlinePaid > 0.01) ? 0 : totalDue ?? 0);
+      // Never turn an outstanding online balance into cash for the driver. Mixed needs
+      // an explicit remaining amount and positive evidence that it is collected in cash.
+      const method = onlineDue ? 'online-unpaid'
+        : onlinePaid > 0.01 && due > 0.01 ? (explicitDue != null && (saysCash || cashDue) ? 'mixed' : 'unknown')
+        : onlinePaid > 0.01 && (explicitDue != null || paidInFull) && due >= 0 ? 'online'
+        : saysOnline && !saysCash ? (explicitDue === 0 || paidInFull && explicitDue == null ? 'online' : 'online-unpaid')
+        : (saysCash && !saysOnline || cashDue && !saysOnline && onlinePaid <= 0.01) ? 'cod' : 'unknown';
       const shipping = rows.filter(r => /توصيل|delivery|shipping/i.test(r?.label || '') && num(r.amount) > 0).reduce((a, r) => a + num(r.amount), 0);
       const minus = rows.filter(r => (num(r?.amount) || 0) < 0);
       const panelPay = { method, title: String(o.paymentMethod || '').slice(0, 120) || null, dueLabel: String(f.dueLabel || '').slice(0, 60) || null, paid: method === 'online', onlinePaid, due,
@@ -426,7 +431,12 @@ function setup(app) {
       const open = list.filter(o => Number.isInteger(Number(o?.id)) && !o.branchId && (Number(o.stage) || 0) < 3 && !/cancel|failed|refund/i.test(String(o.status || '')));
       if (open.length) {
         const ids = open.map(o => String(Number(o.id)));
-        const jobs = await db.prepare(`SELECT ref, state, payload, result FROM transfer_jobs WHERE source = 'site' AND state IN ('auto_done', 'entered') AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids);
+        const jobs = [];
+        for (let i = 0; i < ids.length; i += 60) {
+          const group = ids.slice(i, i + 60);
+          jobs.push(...await db.prepare(`SELECT ref, state, payload, result FROM transfer_jobs WHERE source = 'site'
+            AND state IN ('auto_done', 'entered') AND ref IN (${group.map(() => '?').join(',')})`).all(...group));
+        }
         for (const j of jobs) {
           let p = {}, r = {}; try { p = JSON.parse(j.payload || '{}'); r = JSON.parse(j.result || '{}') || {}; } catch {}
           // Karim 11-30: an order an employee entered on Apex by hand («سجلته على Apex») goes to its branch too. Only an automatic write
@@ -446,7 +456,24 @@ function setup(app) {
       const want = cand.map(o => [o, branchByAddress(panelAddress(o), o.branchId, panelArea(o))]).filter(([o, b]) => b && b !== o.branchId);
       if (want.length) {
         const ids = want.map(([o]) => String(Number(o.id)));
-        const done = new Set((await db.prepare(`SELECT ref FROM transfer_jobs WHERE source = 'site' AND ref IN (${ids.map(() => '?').join(',')})`).all(...ids)).map(r => String(r.ref)));
+        const done = new Set();
+        for (let i = 0; i < ids.length; i += 40) {
+          const group = ids.slice(i, i + 40), q = group.map(() => '?').join(',');
+          const rows = await db.prepare(`SELECT ref FROM transfer_jobs WHERE source = 'site' AND ref IN (${q})
+            UNION SELECT CAST(site_id AS TEXT) FROM site_links WHERE apex_no IS NOT NULL AND site_id IN (${q})`).all(...group, ...group);
+          for (const r of rows) done.add(String(r.ref));
+        }
+        // A manual write on Apex may exist without a transfer job. A full source reference
+        // in the monitor is sufficient to leave the current branch alone; never use receipt number alone.
+        const days = [...new Set([businessDay(now), ...want.filter(([o]) => Number(o.createdAt) > 1e9).map(([o]) => businessDay(Number(o.createdAt) * 1000))])].slice(0, 14);
+        const known = new Set(ids);
+        for (const day of days) {
+          const snapshot = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {}) || {};
+          for (const a of [...(snapshot.online || []), ...(snapshot.cancels || [])]) {
+            const ref = String(a.sourceRefs?.site?.orderId || '');
+            if (a.kind === 'الموقع' && a.no && known.has(ref)) done.add(ref);
+          }
+        }
         for (const [o, b] of want) {
           const id = Number(o.id); if (done.has(String(id)) || assign.length >= 3) continue;
           const key = 'site_rebranch_' + id, first = Number(await setting(key)) || 0;

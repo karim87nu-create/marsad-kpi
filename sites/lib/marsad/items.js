@@ -61,6 +61,7 @@ export function riceItemNo(name) {
   const label = key(ar(name)).replace(/[\p{P}\p{S}]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (/^(?:ارز|رز) (?:ابيض|ساده)$|^(?:white|plain) rice$/.test(label)) return '0103007';
   if (/^(?:ارز|رز) ابيض (?:بالكبده|مع الكبده)$|^white rice with liver$/.test(label)) return '0103009';
+  if (/^(?:ارز|رز) بسمتي (?:بالكبده|مع (?:ال)?كبده)$|^basmati rice with liver$/.test(label)) return '0103013';
   return null;
 }
 
