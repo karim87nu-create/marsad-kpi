@@ -135,6 +135,7 @@ function setup(app) {
       String(ev.clientVersion || '').slice(0, 20), payload, extra, permissionId, permissionId);
     writes.unshift(insert);
     if (reasonWrite) writes.push(reasonWrite);
+    if (app.callReasonPendingWrites) writes.push(...app.callReasonPendingWrites(employee, type, ev, occurred));
     // A logout event ends the session at its own time.
     if (!closed && (type === 'session_logout' || type === 'arabicss_logout'))
       writes.push(closeStatement(session.id, CLIENT_REASONS.includes(String(ev.state)) ? String(ev.state) : type, Math.min(occurred, ctx.now)));

@@ -227,6 +227,7 @@ CREATE TABLE IF NOT EXISTS cs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, day
 CREATE INDEX IF NOT EXISTS cs_entries_day ON cs_entries(day);
 CREATE TABLE IF NOT EXISTS cs_import_keys (key TEXT PRIMARY KEY, entry_id INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS call_reasons (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, hour INTEGER, status TEXT, reason TEXT NOT NULL, branch TEXT, detail TEXT, ext_key TEXT UNIQUE, created_at INTEGER NOT NULL, employee_id INTEGER, call_id TEXT, source TEXT);
+CREATE TABLE IF NOT EXISTS call_reason_pending (employee_id INTEGER NOT NULL, call_id TEXT NOT NULL, phone TEXT, ended_at INTEGER NOT NULL, seconds INTEGER, PRIMARY KEY (employee_id, call_id));
 CREATE INDEX IF NOT EXISTS call_reasons_day ON call_reasons(day);
 CREATE TABLE IF NOT EXISTS cs_links (entry_id INTEGER PRIMARY KEY, platform TEXT, apex_no TEXT, sn TEXT, branch TEXT, employee TEXT, pilot TEXT, at INTEGER, out_at INTEGER);
 CREATE TABLE IF NOT EXISTS cs_branch_day (day TEXT NOT NULL, branch TEXT NOT NULL, rating REAL, competitor REAL, by_name TEXT, at INTEGER NOT NULL, PRIMARY KEY(day, branch));

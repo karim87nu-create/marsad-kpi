@@ -55,13 +55,22 @@ function setup(app) {
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
   const required = async () => (await setting('call_reason_required')) !== '0';
   // Calls this employee finished (3 seconds or more, in the last 12 hours) that have no reason yet. Oldest first.
+  // 12-05: kept in a small table of its own (a call joins it when it ends, leaves it when its reason is given). The first version
+  // looked for «ended and no reason» inside the events table for every poll of every employee and overloaded D1.
   async function pending(employeeId, now, limit = 30) {
-    const rows = await db.prepare(`SELECT u.call_id, u.phone, u.occurred_at, u.duration_seconds FROM events u
-      WHERE u.employee_id = ? AND u.event_type = 'agentunlinked' AND u.call_id IS NOT NULL AND u.call_id <> '' AND u.occurred_at >= ? AND COALESCE(u.duration_seconds, 0) >= ?
-        AND NOT EXISTS (SELECT 1 FROM events r WHERE r.employee_id = u.employee_id AND r.event_type = 'call_reason' AND r.call_id = u.call_id)
-      GROUP BY u.call_id ORDER BY u.occurred_at LIMIT ?`).all(employeeId, now - PENDING_WINDOW, MIN_CALL_SECONDS, limit);
-    return rows.map(r => ({ callId: r.call_id, phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4), endedAt: r.occurred_at, seconds: r.duration_seconds || 0 }));
+    const rows = await db.prepare('SELECT call_id, phone, ended_at, seconds FROM call_reason_pending WHERE employee_id = ? AND ended_at >= ? ORDER BY ended_at LIMIT ?')
+      .all(employeeId, now - PENDING_WINDOW, limit);
+    return rows.map(r => ({ callId: r.call_id, phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4), endedAt: r.ended_at, seconds: r.seconds || 0 }));
   }
+  // The statements sessions.js adds beside an event: a finished call waits for its reason; a reason clears it.
+  app.callReasonPendingWrites = (employee, type, ev, occurred) => {
+    const callId = String(ev?.callId ?? '').slice(0, 80); if (!callId) return [];
+    if (type === 'call_reason') return [db.prepare('DELETE FROM call_reason_pending WHERE employee_id = ? AND call_id = ?').bind(employee.id, callId)];
+    const seconds = Math.round(Number(ev?.durationSeconds));
+    if (type !== 'agentunlinked' || !(seconds >= MIN_CALL_SECONDS)) return [];
+    return [db.prepare(`INSERT OR IGNORE INTO call_reason_pending (employee_id, call_id, phone, ended_at, seconds) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM call_reasons WHERE ext_key = ?)`)
+      .bind(employee.id, callId, ev?.phone == null ? null : String(ev.phone).slice(0, 40), occurred, seconds, 'e|' + employee.id + '|' + callId)];
+  };
   app.callReasonsPending = async (employeeId, now) => (await required()) ? (await pending(employeeId, now, 1)).length : 0;
   // The event «call_reason» from the extension: validated here, written to the sheet table (the latest reason of a call wins).
   app.callReasonStatement = (session, employee, ev, occurred) => {
