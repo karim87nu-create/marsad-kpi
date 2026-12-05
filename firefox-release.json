@@ -1,8 +1,8 @@
 {
   "status": "ready",
   "addon_id": "arabicss-kpi@eldahan.local",
-  "version": "3.1.69",
-  "sha256": "71a4006d812b106d7fa207f67c328186f85527f8a1f3b4bfa6d297444723b79e",
+  "version": "3.1.70",
+  "sha256": "a872ba2c9ac7b45151a10e711cdc7fbfb3dc8f15756816555b7fcdc6f26a636b",
   "install_url": "https://karim87nu-create.github.io/marsad-kpi/arabicss-kpi-latest.xpi",
   "update_manifest_url": "https://karim87nu-create.github.io/marsad-kpi/firefox-updates.json",
   "minimum_firefox_version": "142.0"
