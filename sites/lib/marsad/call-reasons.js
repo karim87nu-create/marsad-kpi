@@ -112,10 +112,47 @@ function setup(app) {
     return { ok: true, added, skipped: writes.length - added, bad };
   });
 
+  // Use the call's completion time for coverage; a reason saved after the 09:00 Cairo
+  // rollover still covers that call. Repeated end events for the same agent/call count once.
+  const completedCalls = extra => `WITH completed AS (
+    SELECT employee_id, call_id, MIN(id) AS event_id
+      FROM events
+      WHERE event_type = 'agentunlinked' AND occurred_at >= ? AND occurred_at < ?
+        AND duration_seconds >= ? AND employee_id IS NOT NULL
+        AND call_id IS NOT NULL AND call_id <> '' ${extra}
+      GROUP BY employee_id, call_id
+  )`;
+  const reasonJoin = "cr.ext_key = ('e|' || c.employee_id || '|' || c.call_id) AND cr.source = 'live'";
+  function rangeFor(query) {
+    const from = String(query.from || ''), to = String(query.to || '');
+    if (!validDate(from) || !validDate(to) || from > to) fail(400, 'اختار فترة صحيحة');
+    return { from, to, args: [dayWindow(from).start, dayWindow(to).end, MIN_CALL_SECONDS] };
+  }
+
+  app.route('GET', '/api/call-reasons/missing', async ctx => {
+    await app.requireAdmin(ctx);
+    const { args } = rangeFor(ctx.query);
+    const employee = String(ctx.query.employee || ''), cursor = String(ctx.query.cursor || '0');
+    if ((employee && (!/^\d+$/.test(employee) || !Number.isSafeInteger(+employee) || +employee < 1))
+      || !/^\d+$/.test(cursor) || !Number.isSafeInteger(+cursor)) fail(400, 'اختيارات التقرير غير صحيحة');
+    if (employee) args.push(+employee);
+    const pageSize = 100;
+    const rows = await db.prepare(`${completedCalls(employee ? 'AND employee_id = ?' : '')}
+      SELECT ev.id, ev.occurred_at, ev.duration_seconds, ev.extension, ev.phone, e.name, c.employee_id
+        FROM completed c JOIN events ev ON ev.id = c.event_id
+        LEFT JOIN employees e ON e.id = c.employee_id
+        LEFT JOIN call_reasons cr ON ${reasonJoin}
+      WHERE cr.id IS NULL AND c.event_id > ? ORDER BY c.event_id LIMIT ?`).all(...args, +cursor, pageSize + 1);
+    return { nextCursor: rows.length > pageSize ? rows[pageSize - 1].id : null,
+      rows: rows.slice(0, pageSize).map(r => ({ employeeId: r.employee_id,
+        name: r.name || 'موظف #' + r.employee_id, day: businessDay(r.occurred_at), endedAt: r.occurred_at,
+        seconds: r.duration_seconds, extension: r.extension || null,
+        phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4) || null })) };
+  });
+
   app.route('GET', '/api/call-reasons', async ctx => {
     await app.requireAdmin(ctx);
-    const from = String(ctx.query.from || ''), to = String(ctx.query.to || '');
-    if (!validDate(from) || !validDate(to) || from > to) fail(400, 'اختار فترة صحيحة');
+    const { from, to, args } = rangeFor(ctx.query);
     const k = from + '|' + to, hit = cache.get(k);
     if (hit && ctx.now - hit.at < 60000) return hit.v;
     const [byReason, byDay, zones, range] = await Promise.all([
@@ -124,19 +161,21 @@ function setup(app) {
       db.prepare("SELECT detail, COUNT(*) AS n FROM call_reasons WHERE day BETWEEN ? AND ? AND reason = 'خارج نطاق التوصيل' AND detail IS NOT NULL GROUP BY detail ORDER BY n DESC LIMIT 40").all(from, to),
       db.prepare('SELECT MIN(day) AS first, MAX(day) AS last, COUNT(*) AS n FROM call_reasons').get(),
     ]);
-    // Per employee: the calls they finished, the ones with a reason, and the orders among them (the live record only).
-    const w0 = dayWindow(from).start, w1 = dayWindow(to).end;
-    const [tagged, calls] = await Promise.all([
-      db.prepare("SELECT cr.employee_id AS id, e.name, COUNT(*) AS n, SUM(cr.reason = 'أوردر') AS orders, SUM(cr.reason = 'رقم خطأ') AS wrong, SUM(cr.reason = 'خارج نطاق التوصيل') AS zone FROM call_reasons cr JOIN employees e ON e.id = cr.employee_id WHERE cr.day BETWEEN ? AND ? AND cr.source = 'live' GROUP BY cr.employee_id, e.name").all(from, to),
-      db.prepare("SELECT employee_id AS id, COUNT(DISTINCT call_id) AS n FROM events WHERE event_type = 'agentunlinked' AND occurred_at >= ? AND occurred_at < ? AND COALESCE(duration_seconds, 0) >= ? AND employee_id IS NOT NULL GROUP BY employee_id").all(w0, w1, MIN_CALL_SECONDS),
-    ]);
-    const callsBy = new Map(calls.map(r => [r.id, r.n]));
-    const people = tagged.map(r => ({ id: r.id, name: r.name, tagged: r.n, calls: Math.max(callsBy.get(r.id) || 0, r.n), orders: r.orders || 0, wrong: r.wrong || 0, zone: r.zone || 0 }))
-      .sort((a, b) => b.calls - a.calls);
+    const coverageRows = await db.prepare(`${completedCalls('')}
+      SELECT c.employee_id AS id, e.name, COUNT(*) AS calls, COUNT(cr.id) AS tagged,
+        SUM(cr.reason = 'أوردر') AS orders, SUM(cr.reason = 'رقم خطأ') AS wrong,
+        SUM(cr.reason = 'خارج نطاق التوصيل') AS zone
+      FROM completed c LEFT JOIN employees e ON e.id = c.employee_id
+        LEFT JOIN call_reasons cr ON ${reasonJoin}
+      GROUP BY c.employee_id, e.name ORDER BY calls DESC, c.employee_id`).all(...args);
+    const people = coverageRows.map(r => ({ id: r.id, name: r.name || 'موظف #' + r.id,
+      calls: r.calls, tagged: r.tagged, missing: r.calls - r.tagged, orders: r.orders || 0, wrong: r.wrong || 0, zone: r.zone || 0 }));
+    const liveCoverage = people.reduce((a, r) => ({ calls: a.calls + r.calls, tagged: a.tagged + r.tagged, missing: a.missing + r.missing }),
+      { calls: 0, tagged: 0, missing: 0 });
     const total = byReason.reduce((n, r) => n + r.n, 0);
     const v = { from, to, total, coverage: { first: range?.first || null, last: range?.last || null, all: range?.n || 0 },
       reasons: byReason.map(r => ({ reason: r.reason, branch: r.branch, n: r.n, ok: r.ok || 0 })), days: byDay.map(r => ({ day: r.day, n: r.n, orders: r.orders || 0 })),
-      required: await required(), people, zones: zones.map(r => ({ area: r.detail, n: r.n })) };
+      required: await required(), liveCoverage, people, zones: zones.map(r => ({ area: r.detail, n: r.n })) };
     cache.set(k, { at: ctx.now, v }); if (cache.size > 20) cache.delete(cache.keys().next().value);
     return v;
   });

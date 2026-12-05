@@ -181,6 +181,18 @@
       <article class="panel"><h2>كل موظف: التسجيل والأوردرات <span class="muted">(من التسجيل جوه المرصد)</span></h2>
         <label class="inline"><input type="checkbox" id="reasonsRequired"> تسجيل السبب إجباري قبل البريك</label>
         <div id="reasonsPeople"></div></article>
+      <article class="panel"><h2>مكالمات خلصت من غير سبب</h2>
+        <p id="reasonsMissingSummary" class="muted" aria-live="polite"></p>
+        <p class="muted">العدد من المكالمات المسجلة آليًا في المرصد ومدتها ٣ ثوانٍ أو أكتر في الفترة المختارة. الشيت القديم مش داخل في الحساب.</p>
+        <div class="inline"><label>الموظف <select id="reasonsMissingEmployee"><option value="">كل الموظفين</option></select></label>
+          <button type="button" id="reasonsMissingOpen">عرض التفاصيل</button></div>
+        <div id="reasonsMissingTable"></div>
+        <div id="reasonsMissingPages" class="inline" hidden>
+          <button type="button" id="reasonsMissingPrev">السابق</button>
+          <span id="reasonsMissingPage" aria-live="polite"></span>
+          <button type="button" id="reasonsMissingNext">التالي</button>
+        </div>
+      </article>
       <article class="panel"><h2>مناطق برة نطاق التوصيل</h2><div id="reasonsZones"></div></article>
       <details class="panel more"><summary>نقل شيت أسباب المكالمات</summary>
         <p class="muted">اختار ملف تسجيل المكالمات (شيت «سجل المكالمات»). كل سطر بيتنقل مرة واحدة، وأرقام التليفونات مش بتتخزن.</p>
@@ -600,7 +612,7 @@
 <script src="roster.js?v=1"></script>
 <script src="qa.js?v=2"></script>
 <script src="cs.js?v=5"></script>
-<script src="reasons.js?v=3"></script>
+<script src="reasons.js?v=4"></script>
 <script src="exports.js?v=16"></script>
 <script src="forecast.js?v=1"></script>
 <script src="transfer-live.js?v=2"></script>

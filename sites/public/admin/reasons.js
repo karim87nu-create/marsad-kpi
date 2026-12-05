@@ -8,9 +8,72 @@ window.MarsadReasons = function MarsadReasons(ctx) {
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const asDay = v => typeof v === 'number' ? new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null;
 
+  let renderToken = 0, detailToken = 0;
+  const cairo = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+  const number = new Intl.NumberFormat('ar-EG');
+
+  function configureMissing(d, period) {
+    const people = d.people.filter(x => x.missing);
+    const select = $('reasonsMissingEmployee'), summary = $('reasonsMissingSummary');
+    const open = $('reasonsMissingOpen'), pages = $('reasonsMissingPages'), box = $('reasonsMissingTable');
+    const prev = $('reasonsMissingPrev'), next = $('reasonsMissingNext');
+    const across = d.liveCoverage.calls
+      ? 'إجمالي من غير سبب: ' + number.format(d.liveCoverage.missing) + ' من ' + number.format(d.liveCoverage.calls) + ' مكالمة خلصت (' + pct(d.liveCoverage.missing, d.liveCoverage.calls) + ')'
+      : 'مفيش مكالمات مؤهلة للحساب في الفترة دي';
+    select.replaceChildren(h('option', { value: '', textContent: 'كل الموظفين' }),
+      ...people.map(x => h('option', { value: String(x.id), textContent: x.name + ' (' + number.format(x.missing) + ')' })));
+    select.disabled = open.disabled = !d.liveCoverage.missing;
+    summary.textContent = across;
+    let cursors = [0], page = 0;
+    const reset = () => { ++detailToken; cursors = [0]; page = 0; box.replaceChildren(); pages.hidden = true; };
+    reset();
+    select.onchange = () => {
+      reset(); open.disabled = !d.liveCoverage.missing;
+      const person = people.find(x => String(x.id) === select.value);
+      summary.textContent = person ? person.name + ': ' + number.format(person.missing) + ' من ' + number.format(person.calls) + ' من غير سبب' : across;
+    };
+    async function load(target) {
+      const request = ++detailToken;
+      const employee = select.value;
+      open.disabled = prev.disabled = next.disabled = true;
+      try {
+        const q = new URLSearchParams({ ...period, employee, cursor: String(cursors[target]) });
+        const data = await api('/api/call-reasons/missing?' + q);
+        if (request !== detailToken) return;
+        page = target; cursors.length = page + 1;
+        if (data.nextCursor != null) cursors.push(data.nextCursor);
+        table('reasonsMissingTable', [
+          { title: 'الموظف', get: x => x.name },
+          { title: 'يوم التشغيل', get: x => x.day },
+          { title: 'وقت انتهاء المكالمة (القاهرة)', get: x => x.endedAt, show: x => cairo.format(x.endedAt), type: 'datetime' },
+          { title: 'المدة (ثانية)', get: x => x.seconds, type: 'number' },
+          { title: 'التحويلة', get: x => x.extension },
+          { title: 'آخر أرقام التليفون', get: x => x.phoneEnd ? '•• ' + x.phoneEnd : null },
+        ], data.rows, { empty: 'مفيش مكالمات من غير سبب في الاختيار ده' });
+        $('reasonsMissingPage').textContent = 'صفحة ' + number.format(page + 1);
+        pages.hidden = page === 0 && data.nextCursor == null;
+      } catch (x) { if (request === detailToken) showError(x); }
+      finally {
+        if (request === detailToken) {
+          open.disabled = false; prev.disabled = page === 0; next.disabled = cursors[page + 1] == null;
+        }
+      }
+    }
+    open.onclick = () => load(0);
+    prev.onclick = () => load(page - 1);
+    next.onclick = () => load(page + 1);
+  }
+
   async function render() {
+    const request = ++renderToken, period = { from: state.day, to: state.to };
+    ++detailToken;
+    $('reasonsMissingEmployee').disabled = $('reasonsMissingOpen').disabled = true;
+    $('reasonsMissingTable').replaceChildren();
+    $('reasonsMissingPages').hidden = true;
+    $('reasonsMissingSummary').textContent = 'جاري حساب المكالمات…';
     try {
-      const d = await api('/api/call-reasons?from=' + state.day + '&to=' + state.to);
+      const d = await api('/api/call-reasons?' + new URLSearchParams(period));
+      if (request !== renderToken) return;
       const orders = d.reasons.filter(r => r.reason === 'أوردر'), ordersN = orders.reduce((n, r) => n + r.n, 0), fail = d.total - ordersN;
       const by = new Map(); for (const r of d.reasons) { const x = by.get(r.reason) || { reason: r.reason, n: 0, ok: 0 }; x.n += r.n; x.ok += r.ok; by.set(r.reason, x); }
       $('reasonsCards').replaceChildren(kpi('مكالمات متسجلة', d.total, 'info'), kpi('أوردرات', ordersN, 'good', pct(ordersN, d.total) + ' من المكالمات'), kpi('من غير أوردر', fail, fail ? 'warn' : '', pct(fail, d.total)),
@@ -20,12 +83,14 @@ window.MarsadReasons = function MarsadReasons(ctx) {
       const req = $('reasonsRequired'); req.checked = d.required !== false; req.disabled = !ctx.isAdmin?.();
       req.onchange = async () => { try { await api('/api/call-reasons/setting', { method: 'PUT', body: { required: req.checked } }); } catch (x) { req.checked = !req.checked; showError(x); } };
       table('reasonsPeople', [{ title: 'الموظف', get: x => x.name }, { title: 'مكالمات خلصت', get: x => x.calls, type: 'number' }, { title: 'اتسجل سببها', get: x => x.tagged, type: 'number' },
+        { title: 'من غير سبب', get: x => x.missing, type: 'number', cls: x => x.missing ? 'warn' : '' },
         { title: 'نسبة التسجيل', get: x => x.tagged / (x.calls || 1), show: x => pct(x.tagged, x.calls), type: 'number', cls: x => x.calls && x.tagged / x.calls < 0.9 ? 'warn' : '' },
         { title: 'أوردرات', get: x => x.orders, type: 'number' }, { title: 'من المسجل', get: x => x.tagged ? x.orders / x.tagged : 0, show: x => pct(x.orders, x.tagged), type: 'number' },
-        { title: 'رقم خطأ', get: x => x.wrong, type: 'number' }, { title: 'أوت زون', get: x => x.zone, type: 'number' }], d.people, { empty: 'لسه مفيش تسجيل من الموظفين' });
+        { title: 'رقم خطأ', get: x => x.wrong, type: 'number' }, { title: 'أوت زون', get: x => x.zone, type: 'number' }], d.people, { empty: 'مفيش مكالمات مؤهلة للموظفين في الفترة دي' });
+      configureMissing(d, period);
       table('reasonsBranches', [{ title: 'الفرع', get: x => x.branch || '—' }, { title: 'أوردرات', get: x => x.n, type: 'number' }], orders.filter(r => r.branch).sort((a, b) => b.n - a.n), { empty: 'مفيش' });
       table('reasonsZones', [{ title: 'المنطقة (برة النطاق)', get: x => x.area }, { title: 'عدد المكالمات', get: x => x.n, type: 'number' }], d.zones, { empty: 'مفيش' });
-    } catch (x) { showError(x); }
+    } catch (x) { if (request === renderToken) { $('reasonsMissingSummary').textContent = 'تعذّر تحميل العدد'; showError(x); } }
   }
 
   const sendAll = async (url, list, size, msg) => {
