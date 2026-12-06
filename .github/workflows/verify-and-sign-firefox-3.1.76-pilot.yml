@@ -1,0 +1,74 @@
+name: Verify and sign Firefox 3.1.76 pilot
+on:
+  push:
+    branches: [fix/site-dispatch-branch-diagnostics-20261206]
+    paths: ['.github/workflows/verify-and-sign-firefox-3.1.76-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: verify-and-sign-firefox-3.1.76-pilot
+  cancel-in-progress: false
+jobs:
+  verify-and-sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - name: Verify server copies and package version
+        run: |
+          node scripts/check-same-server.cjs
+          test "$(node -p "require('./extension-3/manifest.json').version")" = "3.1.76"
+          for file in extension-3/*.js; do node --check "$file"; done
+      - name: Install test dependencies
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+      - name: Run complete server and extension test suite
+        working-directory: server
+        run: npm test
+      - name: Parse Windows Apex scripts without running them
+        shell: pwsh
+        run: |
+          foreach ($f in @('apex-writer/marsad_apex_writer.ps1','deployment/apex/marsad_monitor.ps1')) {
+            if (-not (Test-Path $f)) { continue }
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { Write-Host $_ }; exit 1 }
+          }
+      - name: Sign pilot as unlisted, only after tests
+        env:
+          AMO_KEY: ${{ secrets.AMO_JWT_ISSUER || secrets.WEB_EXT_API_KEY || secrets.AMO_API_KEY || secrets.MOZILLA_API_KEY }}
+          AMO_SECRET: ${{ secrets.AMO_JWT_SECRET || secrets.WEB_EXT_API_SECRET || secrets.AMO_API_SECRET || secrets.MOZILLA_API_SECRET }}
+        run: |
+          test -n "$AMO_KEY" && test -n "$AMO_SECRET"
+          npx --yes web-ext sign --source-dir extension-3 --artifacts-dir signed-artifacts --api-key "$AMO_KEY" --api-secret "$AMO_SECRET" --channel unlisted
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          manifest = json.loads(Path('extension-3/manifest.json').read_bytes())
+          files = list(Path('signed-artifacts').glob('*.xpi'))
+          if len(files) != 1:
+              raise SystemExit('Expected exactly one signed XPI')
+          with zipfile.ZipFile(files[0]) as z:
+              signed = json.loads(z.read('manifest.json'))
+              if z.testzip() is not None or 'META-INF/mozilla.rsa' not in z.namelist():
+                  raise SystemExit('Missing Mozilla signature or damaged package')
+              if signed.get('browser_specific_settings') != manifest.get('browser_specific_settings') or signed['version'] != '3.1.76':
+                  raise SystemExit('Unexpected signed manifest identity')
+              for path in ('site-panel.js','background.js'):
+                  if z.read(path) != (Path('extension-3') / path).read_bytes():
+                      raise SystemExit('Signed package does not contain tested ' + path)
+          dest = Path('signed-artifacts/arabicss-kpi-3.1.76.xpi')
+          files[0].replace(dest)
+          dest.with_suffix('.sha256').write_text(hashlib.sha256(dest.read_bytes()).hexdigest() + '  ' + dest.name + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firefox-3.1.76-signed-pilot
+          path: |
+            signed-artifacts/arabicss-kpi-3.1.76.xpi
+            signed-artifacts/arabicss-kpi-3.1.76.sha256
+          if-no-files-found: error
+          retention-days: 30
