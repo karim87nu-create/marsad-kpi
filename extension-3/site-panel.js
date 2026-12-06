@@ -87,7 +87,7 @@
     const active = document.activeElement;
     if (active && active !== except && active.matches('select,input,textarea,[contenteditable="true"]') && visibleForEditing(active)) return 'typing';
     for (const modal of document.querySelectorAll('[role="dialog"],.eldahan-ops-modal.show,dialog[open]')) {
-      if (!modal.matches('dialog:not([open]),.eldahan-ops-modal:not(.show)') && visibleForEditing(modal)) return 'dialog';
+      if (!modal.matches('dialog:not([open]),.eldahan-ops-modal:not(.show)') && visibleForEditing(modal) && !(except && modal.contains(except))) return 'dialog';
     }
     return null;
   };
@@ -141,6 +141,12 @@
     const id = Number(button.dataset.order), input = document.querySelector('input[data-driver-search="' + id + '"]');
     if (input?.value.trim() && (!currentOrders.has(id) || stillOpen(id))) recordDispatch(id, 'branch', input.value);
   }, true);
+  const confirmedDriver = (order, value) => {
+    if (!order || /cancel|refund|failed/i.test(String(order.status || ''))) return false;
+    const observed = rosterName(order.driver?.name || (typeof order.driver === 'string' ? order.driver : ''));
+    const wanted = rosterName(value);
+    return !!wanted && observed === wanted && (Number(order.stage) >= 3 || /app-delivering|app-delivered|completed/i.test(String(order.status || '')));
+  };
   const dispatchOrder = async ({ orderId, driver }) => {
     const focus = document.activeElement;
     const ownFocus = openedDriverForms.has(focus) && !operatorDriverForms.has(focus) ? focus : null;
@@ -149,16 +155,15 @@
     if (block) return skip(block);
     if (!stillOpen(orderId)) return skip('notOpen');
     if (Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
-    const button = action => {
-      const b = document.querySelector('button[data-order="' + orderId + '"][data-action="' + action + '"]');
-      return b && !b.disabled ? b : null;
-    };
-    const form = () => document.querySelector('input[data-driver-search="' + orderId + '"]');
-    const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')].some(input => !openedDriverForms.has(input) || operatorDriverForms.has(input));
+    const button = action => [...document.querySelectorAll('button[data-order="' + orderId + '"][data-action="' + action + '"]')]
+      .find(b => !b.disabled && visibleForEditing(b));
+    const form = () => [...document.querySelectorAll('input[data-driver-search="' + orderId + '"]')].find(visibleForEditing);
+    const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')]
+      .some(input => visibleForEditing(input) && (!openedDriverForms.has(input) || operatorDriverForms.has(input)));
     if (unownedForm()) return skip('otherForm');
     if (!['prepare', 'ready-pickup', 'dispatch'].some(button) && !form()) return skip('noButton');
-    const waitFor = async lookup => {
-      for (let i = 0; i < 40; i++) {
+    const waitFor = async (lookup, polls = 40) => {
+      for (let i = 0; i < polls; i++) {
         const value = lookup();
         if (value) return value;
         await new Promise(resolve => setTimeout(resolve, 200));
@@ -217,7 +222,8 @@
         recordDispatch(orderId, 'extension', value);
         click(confirm);
         // A disabled submit button can just mean the request is in flight. Check the refreshed order.
-        if (await waitFor(() => !stillOpen(orderId))) skip('done'); else skip('notConfirmed');
+        if (await waitFor(() => confirmedDriver(currentOrders.get(orderId), value), 80)) skip('done');
+        else skip('notConfirmed');
       } else skip('noSubmit');
     } finally {
       dispatching = false;
