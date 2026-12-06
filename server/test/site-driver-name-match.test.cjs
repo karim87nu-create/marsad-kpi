@@ -39,3 +39,14 @@ test('single first name still needs one prefix choice',()=>{
 test('full exact name keeps precedence over longer candidates',()=>{
  assert.equal(pick('عامر محمد خميس',['عامر محمد خميس','عامر محمد خميس حسن']),'عامر محمد خميس');
 });
+
+test('dispatch is confirmed only when the same driver is observed after departure',()=>{
+ const ctx={rosterName:v=>String(v || '').trim()}; vm.createContext(ctx);
+ vm.runInContext(src.slice(src.indexOf('  const confirmedDriver ='),src.indexOf('  const dispatchOrder =')),ctx);
+ const confirmed=vm.runInContext('confirmedDriver',ctx);
+ assert.equal(confirmed(undefined,'أحمد'),false,'a disappeared order is not proof');
+ assert.equal(confirmed({stage:4,status:'cancelled',driver:'أحمد'},'أحمد'),false);
+ assert.equal(confirmed({stage:3,driver:{name:'محمد'}},'أحمد'),false);
+ assert.equal(confirmed({stage:2,status:'app-preparing',driver:'أحمد'},'أحمد'),false);
+ assert.equal(confirmed({stage:3,status:'app-delivering',driver:{name:'أحمد'}},'أحمد'),true);
+});
