@@ -84,6 +84,10 @@ test('central reroute never requests moving an order with a confirmed Apex sourc
     const r=await t.call('POST','/api/site/panel',{headers:{'x-talabat-token':token},body:{board:'central',orders:[o(88001),o(88002)]}});
     assert.equal(r.status,200);
     assert.deepEqual(r.body.assign,[{orderId:88002,branchId:'tagamoa-cloud',change:true}]);
+    // load: the day's snapshot is read once a minute, not on every push — the Apex row going away between two pushes is not seen inside the minute
+    raw.prepare('DELETE FROM orders_days WHERE day = ?').run(day);
+    const again=await t.call('POST','/api/site/panel',{headers:{'x-talabat-token':token},body:{board:'central',orders:[o(88001),o(88002)]}});
+    assert.deepEqual(again.body.assign,[{orderId:88002,branchId:'tagamoa-cloud',change:true}]);
   } finally {await t.close();}
 });
 

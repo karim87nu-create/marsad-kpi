@@ -388,6 +388,7 @@ function setup(app) {
 
   let shapeAt = 0;
   const boardBeat = new Map();
+  const dayRefs = new Map();   // day → { at, refs: site order ids already on Apex }, one snapshot read a minute at most
   app.route('POST', '/api/site/panel', async ctx => {
     await app.extensionAuth(ctx);
     const list = (Array.isArray(ctx.body?.orders) ? ctx.body.orders : []).slice(0, 300), now = ctx.now, board = ctx.body?.board;
@@ -480,15 +481,29 @@ function setup(app) {
         }
         // A manual write on Apex may exist without a transfer job. A full source reference
         // in the monitor is sufficient to leave the current branch alone; never use receipt number alone.
-        const days = [...new Set([businessDay(now), ...want.filter(([o]) => Number(o.createdAt) > 1e9).map(([o]) => businessDay(Number(o.createdAt) * 1000))])].slice(0, 14);
-        const known = new Set(ids);
-        for (const day of days) {
-          const snapshot = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {}) || {};
-          for (const a of [...(snapshot.online || []), ...(snapshot.cancels || [])]) {
-            const ref = String(a.sourceRefs?.site?.orderId || '');
-            if (a.kind === 'الموقع' && a.no && known.has(ref)) done.add(ref);
+        // One snapshot read per day a minute at most (the snapshot is a large JSON row, and this runs on every central push).
+        // Only while some wanted order is still not settled; a read that fails settles nothing this round — never a guess.
+        let unsure = false;
+        if (ids.some(id => !done.has(id))) {
+          const days = [...new Set([businessDay(now), ...want.filter(([o]) => Number(o.createdAt) > 1e9).map(([o]) => businessDay(Number(o.createdAt) * 1000))])].slice(0, 14);
+          for (const day of days) {
+            try {
+              let hit = dayRefs.get(day);
+              if (!hit || now - hit.at > 60000) {
+                const snapshot = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {}) || {};
+                const refs = new Set();
+                for (const a of [...(snapshot.online || []), ...(snapshot.cancels || [])]) {
+                  const ref = String(a.sourceRefs?.site?.orderId || '');
+                  if (a.kind === 'الموقع' && a.no && ref) refs.add(ref);
+                }
+                hit = { at: now, refs }; dayRefs.set(day, hit);
+                if (dayRefs.size > 20) dayRefs.delete(dayRefs.keys().next().value);
+              }
+              for (const id of ids) if (hit.refs.has(id)) done.add(id);
+            } catch { unsure = true; }
           }
         }
+        if (unsure) want.length = 0;
         for (const [o, b] of want) {
           const id = Number(o.id); if (done.has(String(id)) || assign.length >= 3) continue;
           const key = 'site_rebranch_' + id, first = Number(await setting(key)) || 0;

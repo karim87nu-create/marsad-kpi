@@ -140,6 +140,12 @@ test('admin report reconciles stops with real Apex evidence without rewriting th
     assert.equal(reason.orders,2); assert.equal(reason.recovered,2);
     assert.ok(reason.recoveredCodes.includes('الموقع #88901')); assert.ok(reason.codes.includes('الموقع #88902'));
     assert.equal(raw.prepare("SELECT decision FROM auto_transfer_log WHERE ref='88901'").get().decision,'wait');
+    // load: the same range a second time comes from the minute cache (an Apex row added in between is not read again); a range over two months is refused
+    raw.prepare('DELETE FROM orders_days WHERE day = ?').run(day);
+    const again = await admin('GET','/api/auto-transfer/report?from='+day+'&to='+day);
+    assert.deepEqual(again.body.totals.site,k,'cached for the minute');
+    assert.equal((await admin('GET','/api/auto-transfer/report?from=2026-01-01&to=2026-12-05')).status,400);
+    assert.equal((await admin('GET','/api/auto-transfer/report?from=2026-12-05&to=2026-12-01')).status,400);
     assert.equal((await t.call('GET','/api/auto-transfer/report')).status,401);
   } finally { await t.close(); }
 });

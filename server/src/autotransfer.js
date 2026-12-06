@@ -496,10 +496,16 @@ function setup(app) {
       toApexMin: n ? Math.round(out.minutes.reduce((a, b) => a + b, 0) / n * 10) / 10 : null,
       autoPct: out.all ? Math.round(out.auto / out.all * 1000) / 10 : null, waited5Pct: n ? Math.round(out.waited5 / n * 1000) / 10 : null, waited5: out.waited5 };
   };
+  const reportCache = new Map();
   app.route('GET', '/api/auto-transfer/report', async ctx => {
     await app.requireAdmin(ctx);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.from || '')) ? ctx.query.from : to;
+    if (from > to) fail(400, 'اختار فترة صحيحة');
+    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 62) fail(400, 'اختار فترة اقصاها شهرين');
+    // The report reads every day's snapshot of the range: one answer a minute per range is enough for a screen that is looked at, not polled.
+    const ck = from + '|' + to, hit = reportCache.get(ck);
+    if (hit && ctx.now - hit.at < 60000) return hit.v;
     const rows = await db.prepare(`SELECT a.source, a.ref, a.day, a.code, a.decision, a.reasons,
       j.state AS job_state, j.employee_name, json_extract(j.payload, '$.db') AS job_mode,
       json_extract(j.result, '$.db') AS job_result_mode, json_extract(j.result, '$.orderNo') AS job_order_no,
@@ -528,7 +534,9 @@ function setup(app) {
       ) OR EXISTS (
         SELECT 1 FROM talabat_links tl WHERE ids.kind = 'طلبات' AND tl.day = ids.day AND tl.apex_no = ids.no
       )`).all(from, to, from, to) : [];
-    return { from, to, ...autoReport(transferReportOutcomes(rows, apexRows)) };
+    const v = { from, to, ...autoReport(transferReportOutcomes(rows, apexRows)) };
+    reportCache.set(ck, { at: ctx.now, v }); if (reportCache.size > 10) reportCache.delete(reportCache.keys().next().value);
+    return v;
   });
   app.route('POST', '/api/auto-transfer', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin'), b = ctx.body;
