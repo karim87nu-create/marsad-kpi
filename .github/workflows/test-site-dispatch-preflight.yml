@@ -1,0 +1,29 @@
+name: Site dispatch preflight tests
+on:
+  push:
+    branches: [fix/site-dispatch-branch-diagnostics-20261206]
+    paths: ['.github/workflows/test-site-dispatch-preflight.yml', 'server/test/site-dispatch-preflight.test.cjs']
+permissions:
+  contents: read
+concurrency:
+  group: site-dispatch-preflight
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: node scripts/check-same-server.cjs
+      - name: Run dispatch safety matrix
+        working-directory: server
+        run: node --test test/site-dispatch-preflight.test.cjs
+      - name: Install full test dependencies
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+      - name: Run full regression
+        working-directory: server
+        run: npm test
