@@ -165,7 +165,11 @@ function setup(app) {
       (/^delivery$/i.test(String(o.fulfillment || '').trim()) ? !textOf(o.driver).trim() && (Number(o.stage) || 0) < 3
         : /^pickup$/i.test(String(o.fulfillment || '').trim()) && (Number(o.stage) || 0) < 4) &&
       !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
-    const diag = { open: open.length, noApex: 0, noMatch: 0, many: 0, invalid: 0, sent: 0 };
+    const diag = { open: open.length, noApex: 0, noMatch: 0, many: 0, invalid: 0, sent: 0, blocked: {} };
+    function block(reason) {
+      diag.invalid++;
+      diag.blocked[reason] = (diag.blocked[reason] || 0) + 1;
+    }
     const done = list => Object.assign(list, { diag });
     if (!open.length) return done([]);
     const day = businessDay(now);
@@ -205,9 +209,14 @@ function setup(app) {
         const driver = SITE_DRIVER_NAMES.get(o.branchId)?.get(pilotName.replace(/\s+/g, ' ').replace(/ى/g, 'ي')) || pilotName;
         const pickup = /^pickup$/i.test(String(o.fulfillment || '').trim());
         // The platform and Apex may display different wall-clock times. Validate their own chronology and the exact link.
-        if (cancelled.has(String(a.no)) || !Number.isFinite(out) || out > now + 60000 ||
-          out < Number(o.createdAt) * 1000 - 3 * 3600000 || (Number.isFinite(entered) && out < entered) ||
-          (pickup ? !PICKUP_PILOT.test(pilotName) : !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver))) { diag.invalid++; continue; }
+        if (cancelled.has(String(a.no))) { block('cancelled'); continue; }
+        if (!Number.isFinite(out)) { block('missingDeparture'); continue; }
+        if (out > now + 60000 || out < Number(o.createdAt) * 1000 - 3 * 3600000 ||
+          (Number.isFinite(entered) && out < entered)) { block('departureTime'); continue; }
+        if (pickup ? !PICKUP_PILOT.test(pilotName) : !/\p{L}/u.test(driver) || driver.length > 80 || GENERIC_SITE_PILOT.test(driver)) {
+          block(pickup ? 'pickupPilot' : 'deliveryPilot');
+          continue;
+        }
         const apexNo = String(a.no);
         apexUses.set(apexNo, (apexUses.get(apexNo) || 0) + 1);
         dispatch.push({ orderId: id, driver: pickup ? null : driver, pickup, apexNo });
@@ -408,8 +417,14 @@ function setup(app) {
     // 12-05 (Karim: «تحميل الطيارين وخطوات الأوردر في صفحة الفرع مش شغالة»): each board's own heartbeat, so a branch board that is
     // not open, or one that finds nothing to load, is seen in the data-quality centre. At most one write a minute per board.
     {
-      const ids = [...new Set(list.map(o => o?.branchId).filter(Boolean))], key = board === 'central' ? 'central' : (ids.length === 1 ? ids[0] : String(ctx.body?.branch || '') || null);
-      if (key && /^[a-z0-9-]{2,40}$/.test(key) && now - (boardBeat.get(key) || 0) > 60000) {
+      const ids = [...new Set(list.map(o => o?.branchId).filter(Boolean))];
+      const declared = String(ctx.body?.branch || '');
+      const reportBranch = board === 'branch' && canDispatch && Object.hasOwn(APEX_BRANCH_LABELS, declared) &&
+        ids.every(id => id === declared) ? declared : null;
+      const inferred = board === 'branch' && !declared && ids.length === 1 &&
+        Object.hasOwn(APEX_BRANCH_LABELS, ids[0]) ? ids[0] : null;
+      const key = board === 'central' ? 'central' : reportBranch || inferred;
+      if (key && now - (boardBeat.get(key) || 0) > 60000) {
         boardBeat.set(key, now);
         await put('site_board_' + key + '_at', String(now)).catch(() => {});
         await put('site_board_' + key, JSON.stringify({ at: now, orders: list.length, dispatch: dispatch.diag || null, skips: ctx.body?.dispatchSkips && typeof ctx.body.dispatchSkips === 'object' ? Object.fromEntries(Object.entries(ctx.body.dispatchSkips).filter(([k, n]) => /^[A-Za-z]{2,20}$/.test(k) && Number.isSafeInteger(n) && n >= 0).slice(0, 16)) : null })).catch(() => {});
