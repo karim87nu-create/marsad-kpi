@@ -98,3 +98,64 @@ test('browser lock distinguishes its own dialog from a separate manual edit',()=
  const edit=vm.runInNewContext(piece(panel,'  const visibleForEditing','  const isEditing')+'; editingBlock',{document:doc,window:{getComputedStyle:()=>({})}});
  assert.equal(edit(focus),null);doc.modals.push(make(null));assert.equal(edit(focus),'dialog');
 });
+
+function simulateDelivery({result='matching',missingButton=false,ambiguous=false,operatorInterruption=false,manualForm=false,hiddenForm=false}={}) {
+ const clicks=[], skipped=[], attempts=[];
+ const value='أحمد محمود';
+ const orderId=101;
+ const currentOrders=new Map([[orderId,{id:orderId,stage:1,status:'app-preparing'}]]);
+ const sheet={state:'prepare'};
+ const makeInput=()=>({value:'',visible:true,list:{options:ambiguous?[{value},{value}]:[{value}]},dispatchEvent(){},blur(){}});
+ const own=makeInput(), hidden=makeInput(), manual=makeInput(); hidden.visible=false;
+ const commands={
+   prepare:()=>{sheet.state='ready-pickup'; if(operatorInterruption)vm.runInContext('operatorActions++',ctx);},
+   'ready-pickup':()=>{sheet.state='dispatch';},
+   dispatch:()=>{sheet.state='dispatch-submit';},
+   'dispatch-submit':()=>{
+     if(result==='matching')currentOrders.set(orderId,{stage:3,status:'app-delivering',driver:{name:value}});
+     if(result==='wrong')currentOrders.set(orderId,{stage:3,status:'app-delivering',driver:{name:'اسم آخر'}});
+     if(result==='missing')currentOrders.delete(orderId);
+     if(result==='cancelled')currentOrders.set(orderId,{stage:3,status:'cancelled',driver:value});
+   }
+ };
+ const document={activeElement:null,querySelectorAll(selector){
+   if(selector.startsWith('input')) return [...(hiddenForm?[hidden]:[]),...(manualForm?[manual]:[]),...(sheet.state==='dispatch-submit'?[own]:[])];
+   const action=Object.keys(commands).find(key=>selector.endsWith('[data-action="'+key+'"]'));
+   if(!action || action!==sheet.state || (missingButton && action==='dispatch-submit')) return [];
+   const b={disabled:false,visible:true,click:()=>{clicks.push(action);commands[action]();}};
+   return [b];
+ }};
+ const ctx=vm.createContext({document,currentOrders,orderId,dispatchTries:new Map(),openedDriverForms:new WeakSet(),operatorDriverForms:new WeakSet(),
+   Date,Event:class {},setTimeout:f=>f(),skip:k=>skipped.push(k),recordDispatch:(...a)=>attempts.push(a),
+   rosterName:v=>String(v??'').trim(),visibleForEditing:node=>node.visible,
+   editingBlock:()=>null,isEditing:()=>false,
+   stillOpen:id=>{const o=currentOrders.get(id);return !!o&&o.stage<3&&o.status!=='cancelled'&&!o.driver;},
+   selectDriver:(input,name)=>{const found=input.list.options.filter(o=>o.value===name);return found.length===1?found[0]:null;}
+ });
+ const js=piece(panel,'  const confirmedDriver =','  const pickupOrder =');
+ const action=vm.runInContext('let dispatching=false, operatorActions=0, assignedAt=0;'+js+'; dispatchOrder',ctx);
+ return {action:()=>action({orderId,driver:value}),clicks,skipped,attempts};
+}
+test('browser runs prepare to refresh, ignores a hidden form, and does not send twice',async()=>{
+ const f=simulateDelivery({hiddenForm:true});await f.action();await f.action();
+ assert.deepEqual(f.clicks,['prepare','ready-pickup','dispatch','dispatch-submit']);
+ assert.equal(f.attempts.length,1);assert.equal(f.skipped[0],'done');
+});
+for(const state of ['wrong','missing','cancelled','unchanged']) {
+ test('browser does not report success when website result is '+state,async()=>{
+   const f=simulateDelivery({result:state});await f.action();
+   assert.equal(f.attempts.length,1);assert.deepEqual(f.skipped,['notConfirmed']);
+ });
+}
+for(const [name,opts,reason] of [
+ ['missing confirmation control',{missingButton:true},'noSubmit'],
+ ['ambiguous live driver list',{ambiguous:true},'noDriverMatch'],
+ ['operator starts editing mid-flow',{operatorInterruption:true},'interrupted'],
+ ['operator already has a visible form',{manualForm:true},'otherForm'],
+]) {
+ test('browser does not submit for '+name,async()=>{
+   const f=simulateDelivery(opts);await f.action();
+   assert.equal(f.clicks.includes('dispatch-submit'),false);
+   assert.equal(f.attempts.length,0);assert.deepEqual(f.skipped,[reason]);
+ });
+}
