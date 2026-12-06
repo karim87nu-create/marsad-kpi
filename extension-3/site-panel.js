@@ -83,9 +83,13 @@
     }
     return true;
   };
+  let lastOperatorAt = 0;
   const editingBlock = except => {
     const active = document.activeElement;
-    if (active && active !== except && active.matches('select,input,textarea,[contenteditable="true"]') && visibleForEditing(active)) return 'typing';
+    // 12-06: a field that merely kept the focus (the board's search box, a dropdown nobody is touching) is not someone typing —
+    // it blocked every automatic load for hours (data-quality: «typing 1407»). Typing = a real key/click of the employee in the last 20 s.
+    if (active && active !== except && active.matches('select,input,textarea,[contenteditable="true"]') && visibleForEditing(active) &&
+      Date.now() - lastOperatorAt < 20000) return 'typing';
     for (const modal of document.querySelectorAll('[role="dialog"],.eldahan-ops-modal.show,dialog[open]')) {
       if (!modal.matches('dialog:not([open]),.eldahan-ops-modal:not(.show)') && visibleForEditing(modal)) return 'dialog';
     }
@@ -126,7 +130,7 @@
   for (const event of ['pointerdown', 'keydown']) {
     document.addEventListener(event, e => {
       if (!e.isTrusted) return;
-      operatorActions++;
+      operatorActions++; lastOperatorAt = Date.now();
       if (e.target?.matches?.('input[data-driver-search]')) operatorDriverForms.add(e.target);
     }, true);
   }
