@@ -22,3 +22,18 @@ test('concurrent recovery opens one board per branch',async()=>{
 test('extra collector does not open boards',async()=>{
  const h=harness({extra:true});await h.run();assert.equal(h.created.length,0);
 });
+
+test('an empty signed-in Madinaty branch snapshot carries its branch without an event-only envelope', async()=>{
+ const bodies=[];
+ const ctx={URL,TALABAT:'link',SITE_BRANCHES:['madinaty-craft-zone','nasr-city'],
+   MARSAD:{DEVICE_TOKEN:'test'},store:{get:async()=>null},
+   api:async(path,request)=>{bodies.push(JSON.parse(request.body));return {ok:true,json:()=>({})};}};
+ vm.createContext(ctx);
+ vm.runInContext(source.slice(source.indexOf('let siteRejectedLink ='),source.indexOf('browser.tabs.onRemoved.addListener',source.indexOf('let siteRejectedLink ='))),ctx);
+ const push=vm.runInContext('siteMessage',ctx);
+ await push({board:'branch',dispatchFromApex:true,orders:[]},
+   {tab:{},url:'https://eldahan.com.eg/eldahan-branch-board?branch=madinaty-craft-zone'});
+ assert.equal(bodies[0].branch,'madinaty-craft-zone');
+ assert.equal(Object.hasOwn(bodies[0],'dispatchEvents'),false);
+ assert.deepEqual(bodies[0].orders,[]);
+});
