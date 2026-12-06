@@ -1,0 +1,39 @@
+name: Check Mozilla review status (read only)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-mozilla-status.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AMO_KEY: ${{ secrets.AMO_JWT_ISSUER || secrets.WEB_EXT_API_KEY || secrets.AMO_API_KEY || secrets.MOZILLA_API_KEY }}
+      AMO_SECRET: ${{ secrets.AMO_JWT_SECRET || secrets.WEB_EXT_API_SECRET || secrets.AMO_API_SECRET || secrets.MOZILLA_API_SECRET }}
+    steps:
+      - name: Print the review state of the pending versions
+        run: |
+          python - <<'PY'
+          import base64, hashlib, hmac, json, os, secrets, time
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+          def jwt():
+              enc = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+              n = int(time.time())
+              claims = {'iss': os.environ['AMO_KEY'], 'jti': secrets.token_hex(16), 'iat': n, 'exp': n + 60}
+              payload = enc(b'{"alg":"HS256","typ":"JWT"}') + b'.' + enc(json.dumps(claims).encode())
+              return (payload + b'.' + enc(hmac.new(os.environ['AMO_SECRET'].encode(), payload, hashlib.sha256).digest())).decode()
+          guid = 'arabicss-kpi@eldahan.local'
+          for vid in (6814981, 6818295):
+              url = 'https://addons.mozilla.org/api/v5/addons/addon/' + guid.replace('@', '%40') + '/versions/' + str(vid) + '/'
+              try:
+                  with urlopen(Request(url, headers={'Authorization': 'JWT ' + jwt(), 'Accept': 'application/json'}), timeout=25) as r:
+                      d = json.load(r)
+                  f = d.get('file') or {}
+                  print(vid, 'version', d.get('version'), 'channel', d.get('channel'), 'file status', f.get('status'), 'disabled', d.get('is_disabled'), 'reviewed', d.get('reviewed'), 'approval_notes', bool(d.get('approval_notes')), flush=True)
+              except HTTPError as e:
+                  print(vid, 'HTTP', e.code, flush=True)
+          PY
