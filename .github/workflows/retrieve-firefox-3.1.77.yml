@@ -1,0 +1,131 @@
+name: Retrieve Mozilla-signed Firefox 3.1.77
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retrieve-firefox-3.1.77.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: retrieve-firefox-3.1.77
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      AMO_KEY: ${{ secrets.AMO_JWT_ISSUER || secrets.WEB_EXT_API_KEY || secrets.AMO_API_KEY || secrets.MOZILLA_API_KEY }}
+      AMO_SECRET: ${{ secrets.AMO_JWT_SECRET || secrets.WEB_EXT_API_SECRET || secrets.AMO_API_SECRET || secrets.MOZILLA_API_SECRET }}
+      SOURCE_COMMIT: 36ad6448cef4a3368a404906ce5b07897edba3d2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch the existing signed version, never resubmit
+        run: |
+          test ! -f releases/arabicss-kpi-3.1.77.xpi
+          python - <<'PY'
+          import base64, hashlib, hmac, io, json, os, re, secrets, subprocess, time, zipfile
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+          from urllib.parse import quote, urljoin, urlsplit
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+          version = '3.1.77'
+          expected_id = 6818295
+          source = os.environ['SOURCE_COMMIT']
+          manifest = json.loads(subprocess.check_output(['git', 'show', source + ':extension-3/manifest.json']))
+          guid = (manifest.get('browser_specific_settings') or manifest.get('applications'))['gecko']['id']
+          def jwt():
+              enc = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+              n = int(time.time())
+              claims = {'iss':os.environ['AMO_KEY'], 'jti':secrets.token_hex(16), 'iat':n, 'exp':n+60}
+              payload = enc(b'{"alg":"HS256","typ":"JWT"}') + b'.' + enc(json.dumps(claims).encode())
+              return (payload + b'.' + enc(hmac.new(os.environ['AMO_SECRET'].encode(), payload, hashlib.sha256).digest())).decode()
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = build_opener(NoRedirect())
+          def get(url, accept, auth, max_size):
+              for _ in range(4):
+                  addr = urlsplit(url)
+                  if addr.scheme != 'https' or addr.hostname not in {'addons.mozilla.org','addons.cdn.mozilla.net','addons.cdn.mozilla.org'} or addr.username or addr.password:
+                      raise SystemExit('Unexpected Mozilla download host')
+                  headers = {'Accept':accept,'User-Agent':'Eldahan-Marsad-Firefox-Release/1.0'}
+                  if auth and addr.netloc == 'addons.mozilla.org':
+                      headers['Authorization'] = 'JWT ' + jwt()
+                  try:
+                      with opener.open(Request(url, headers=headers), timeout=25) as response:
+                          data = response.read(max_size + 1)
+                      if len(data) > max_size:
+                          raise SystemExit('Unexpected Mozilla response size')
+                      return data
+                  except HTTPError as e:
+                      if e.code in {301,302,303,307,308} and e.headers.get('Location'):
+                          url = urljoin(url, e.headers['Location'])
+                          auth = False
+                          continue
+                      raise SystemExit('Mozilla request returned HTTP ' + str(e.code)) from None
+                  except URLError:
+                      raise SystemExit('Unable to reach Mozilla') from None
+              raise SystemExit('Unexpected redirect chain')
+          endpoint = 'https://addons.mozilla.org/api/v5/addons/addon/' + quote(guid,safe='') + '/versions/' + str(expected_id) + '/'
+          for attempt in range(10):
+              info = json.loads(get(endpoint,'application/json',True,2_000_000))
+              if info.get('id') != expected_id or info.get('version') != version or info.get('channel') != 'unlisted' or info.get('is_disabled'):
+                  raise SystemExit('Mozilla version identity or status did not match')
+              file = info.get('file') or {}
+              print('Mozilla file status:', file.get('status'), flush=True)
+              if file.get('status') == 'public':
+                  break
+              if file.get('status') not in {None,'unreviewed'}:
+                  raise SystemExit('Mozilla did not approve this file for download')
+              if attempt < 9:
+                  time.sleep(90)
+          else:
+              raise SystemExit('Mozilla approval still pending; no package staged')
+          xpi = get(file['url'],'application/octet-stream',True,30_000_000)
+          hash_expected = file.get('hash','').lower().removeprefix('sha256:')
+          if not re.fullmatch('[0-9a-f]{64}',hash_expected) or hashlib.sha256(xpi).hexdigest() != hash_expected:
+              raise SystemExit('Signed package checksum differs from Mozilla metadata')
+          with zipfile.ZipFile(io.BytesIO(xpi)) as z:
+              names = z.namelist()
+              if len(names) != len(set(names)) or not {'META-INF/mozilla.rsa','manifest.json','site-panel.js'}.issubset(names) or z.testzip() is not None:
+                  raise SystemExit('The signed package is incomplete')
+              for name in names:
+                  if name.endswith('/') or name.startswith('META-INF/'):
+                      continue
+                  if any(part in ('','.','..') for part in name.split('/')):
+                      raise SystemExit('Unexpected path in signed package')
+                  original = subprocess.check_output(['git','show',source + ':extension-3/' + name])
+                  if z.read(name) != original:
+                      raise SystemExit('Signed file did not match the submitted commit: ' + name)
+          out = Path('signed-artifacts/arabicss-kpi-3.1.77.xpi')
+          out.parent.mkdir()
+          out.write_bytes(xpi)
+          (out.parent / 'selected.txt').write_text(str(out))
+          print('Verified Mozilla-signed 3.1.77 from the existing submission')
+          PY
+      - name: Stage signed package without rolling out
+        shell: bash
+        run: |
+          SIGNED=$(cat signed-artifacts/selected.txt)
+          cp "$SIGNED" releases/arabicss-kpi-3.1.77.xpi
+          SHA=$(sha256sum releases/arabicss-kpi-3.1.77.xpi | awk '{print $1}')
+          python - "$SHA" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          sha = sys.argv[1]
+          for folder in ('server/src', 'sites/lib/marsad'):
+              p = Path(folder) / 'extension-releases.js'
+              s = p.read_text()
+              if "'3.1.77'" in s:
+                  raise SystemExit('Version already staged. New Firefox releases require a higher version.')
+              p.write_text(s.replace('];', f"  {{ version: '3.1.77', sha256: '{sha}', min: '142.0' }},\n];"))
+          PYTHON
+          node scripts/check-same-server.cjs
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add releases/arabicss-kpi-3.1.77.xpi server/src/extension-releases.js sites/lib/marsad/extension-releases.js
+          git commit -m 'Stage signed Firefox connector 3.1.77 for a pilot'
+          git push origin HEAD:main
