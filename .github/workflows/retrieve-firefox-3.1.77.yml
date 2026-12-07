@@ -99,6 +99,10 @@ jobs:
                       raise SystemExit('Unexpected path in signed package')
                   original = subprocess.check_output(['git','show',source + ':extension-3/' + name])
                   if z.read(name) != original:
+                      import difflib
+                      a = original.decode('utf8', 'replace').splitlines(); b = z.read(name).decode('utf8', 'replace').splitlines()
+                      print('sizes', len(original), len(z.read(name)), flush=True)
+                      for line in list(difflib.unified_diff(a, b, 'commit', 'signed', lineterm='', n=0))[:30]: print(line[:200], flush=True)
                       raise SystemExit('Signed file did not match the submitted commit: ' + name)
           out = Path('signed-artifacts/arabicss-kpi-3.1.77.xpi')
           out.parent.mkdir()
