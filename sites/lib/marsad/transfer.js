@@ -868,6 +868,8 @@ function setup(app) {
             return v == null ? null : Math.round((v + discounts.filter(d => d.who === 'platform').reduce((a, d) => a + (Number(d.amount) || 0), 0)) * 100) / 100; })(),
           note: (bill.find(x => x.k === 'ملاحظة العميل')?.text || '').split(' | ').slice(1).join(' | ') || null, payment: talabatPayment(bill, p.livePay), bill, discounts, subtotal: o.subtotal ?? null, total: o.total ?? null,
           items, detailRead: !!o.detail_at,
+          // Karim 12-08 (#8512, #8516): read only from the page's look — no product ids — so no bill, no discounts, no full address.
+          ...(parseJson(o.items, []).length && !parseJson(o.items, []).some(x => x?.productId) ? { partialRead: true } : {}),
           apex: a ? { no: a.no, sn: a.sn ?? null, user: a.user || null, how: a.how || null } : null, matching: tm.states.get(o.id) || null, job: null });
       }
 

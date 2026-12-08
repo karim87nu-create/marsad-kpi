@@ -463,6 +463,7 @@ function card(o) {
     '<div class="head"><span class="src ' + o.source + '">' + (o.source === 'talabat' ? 'طلبات' : 'الموقع') + '</span><span class="code">' + (o.code ? '#' + esc(o.code) : esc(o.ref)) + '</span>' +
       '<span class="when">' + time(o.at) + (o.scheduled ? ' <span class="warn">بميعاد</span>' : '') + '</span><span class="state ' + st.cls + '">' + esc(st.text) + '</span></div>' +
     // The customer screen on Apex, field by field.
+    (o.partialRead ? '<div class="warn" style="font-weight:700;padding:6px 8px;border:1px solid #c0392b;border-radius:6px;margin:6px 0">⚠️ الأوردر ده اتقرا ناقص من طلبات: الخصم والرسوم والإجمالي والدور والشقة والعلامة المميزة ممكن يكونوا مش ظاهرين. راجعهم على طلبات قبل التسجيل.</div>' : '') +
     '<div class="form">' +
       field('الاسم', '<b>' + esc(label) + '</b>' + (/[A-Za-z]{2,}/.test(cu.name || '') || cu.nameEn ? '<input data-arabic="name" placeholder="تعريب الاسم" title="' + esc(cu.nameEn ? 'العميل كتبه: ' + cu.nameEn + ' — صحّحه لو التعريب غلط، والمرصد هيتعلمه' : '') + '" value="' + esc(p.arabic?.name ?? (cu.nameEn ? cu.name : '')) + '">' : ''), label) +
       field('التليفون', cu.phone ? esc(cu.phone) : '', cu.phone) +

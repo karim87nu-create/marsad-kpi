@@ -577,3 +577,23 @@ test('card reads: a failed read is asked again after 30 seconds, a good one afte
     assert.equal((await ask()).length, 0, 'good read: left alone for 5 minutes');
   } finally { await t.close(); }
 });
+
+test('queue: a Talabat order read only from the page look carries partialRead; a full read does not', async () => {
+  const t0 = cairoToUtc(2026, 10, 22, 20, 0, 0), at = m => new Date(t0 + m * 60000).toISOString();
+  const t = await start({ at: t0 + 10 * 60000 });
+  try {
+    const admin = await t.admin();
+    await t.employee(admin, { name: 'سارة', code: 'E1', pin: '1111' });
+    const sara = (await t.call('POST', '/api/transfer/login', { body: { pin: '1111' } })).body.token;
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const store = 'الدهان، التجمع الخامس - البنفسج';
+    const push = (id, items, m = 0) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [{ id, store, status: 'ACCEPTED', placedAt: at(m), total: 300, detail: { items } }] } });
+    await push('3977700001', [{ qty: 1, name: 'Pepsi Can', price: 35 }]);
+    const get = async () => (await t.call('GET', '/api/transfer/queue?day=2026-10-22', { headers: { 'x-transfer-session': sara } })).body.orders.find(o => o.ref === '3977700001');
+    assert.equal((await get()).partialRead, true);
+    t.advance(1000);
+    await push('3977700001', [{ qty: 1, name: 'Miranda Cans', productId: '3114762335', price: 35 }]);
+    t.advance(120000);
+    assert.equal((await get()).partialRead, undefined);
+  } finally { await t.close(); }
+});
