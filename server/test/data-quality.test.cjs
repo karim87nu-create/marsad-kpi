@@ -25,3 +25,19 @@ test('data quality: unlinked Apex names, unsent WhatsApp and unread ratings are 
     assert.equal((await t.call('GET', '/api/data-quality')).status, 401);
   } finally { await t.close?.(); }
 });
+
+test('data quality: Talabat orders read only from the page look are named per branch; a full read clears it', async () => {
+  const t = await start();
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/talabat/token')).body.token;
+    const now = t.clock.now, at = new Date(now - 60000).toISOString();
+    const push = items => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [{ id: '4679333333', store: 'مدينتي', status: 'ACCEPTED', receivedAt: at, placedAt: at, detail: { items, receivedAt: at } }] } });
+    await push([{ qty: 1, name: 'Pepsi Can', price: 35 }]);
+    let item = (await admin('GET', '/api/data-quality?fresh=1')).body.items.find(x => x.id === 'talabat-shallow');
+    assert.equal(item.state, 'warn');
+    assert.match(item.detail, /مدينتي: 1/);
+    await push([{ qty: 1, name: 'Pepsi Can', productId: '9', price: 35 }]);
+    item = (await admin('GET', '/api/data-quality?fresh=1')).body.items.find(x => x.id === 'talabat-shallow');
+    assert.equal(item.state, 'ok');
+  } finally { await t.close?.(); }
+});

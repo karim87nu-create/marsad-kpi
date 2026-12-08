@@ -32,6 +32,14 @@ function setup(app) {
         p.fix, { group: 'connectors', lastSignal: iso(p.last) });
     }
 
+    // 1b) Karim 12-08 (#8512, #8516 reached Apex with no bill and a cut address): a Talabat order that came only from the page's
+    // look (no product ids) has no discounts, fees or full address. Said per branch, for orders of the last 3 hours.
+    const shallow = await db.prepare("SELECT store, COUNT(*) n, MAX(received_at) t FROM talabat_orders WHERE received_at > ? AND items IS NOT NULL AND items <> '[]' AND items NOT LIKE '%productId%' AND status IS NOT 'CANCELLED' AND status IS NOT 'REJECTED' GROUP BY store").all(now - 3 * 3600000);
+    const shallowTotal = shallow.reduce((a, x) => a + x.n, 0);
+    add('talabat-shallow', 'أوردرات طلبات اتقرت ناقصة (من شكل الصفحة)', shallowTotal ? 'warn' : 'ok',
+      shallowTotal ? shallow.map(x => (x.store || 'فرع مش معروف') + ': ' + x.n + ' أوردر (آخرهم من ' + mins(x.t) + ' دقيقة)').join(' · ') + ' — الفاتورة والخصم والعنوان الكامل ممكن يكونوا ناقصين' : 'كل أوردرات آخر 3 ساعات اتقرت كاملة من بيانات الصفحة',
+      'على جهاز الفرع المذكور: افتح «الأوردرات المباشرة» في طلبات (مش سجل الطلبات) وسيبها مفتوحة، وراجع الأوردرات دي على Apex قبل ما تتسلم', { group: 'connectors', count: shallowTotal });
+
     // 2) Apex names nobody linked yet (people only; branch accounts / couriers / unused ones are not counted).
     const linked = new Set((await db.prepare('SELECT apex_name FROM apex_names').all()).map(r => r.apex_name));
     let kinds = {}; try { kinds = JSON.parse(await setting('apex_name_kinds') || '{}'); } catch {}
