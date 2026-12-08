@@ -193,6 +193,9 @@ function setup(app) {
       }
       const previousItems = parseJson(prior?.items, []);
       const incomingItems = Array.isArray(d?.items) ? d.items.slice(0, 60) : null;
+      // Karim 12-08 (#8512, #8516): a screen that reads the order from the page's look (no product ids) must never replace the same
+      // order already read whole from the page's data (product ids, add-ons, prices). The earlier full read is kept as it was.
+      const downgrade = !!incomingItems?.length && !incomingItems.some(x => x?.productId) && previousItems.some(x => x?.productId);
       const itemName = item => String(item?.nameShown || item?.name || '').trim().toLowerCase();
       const previousNote = item => {
         // A drawer without the note must not erase it. Only carry it when the line is unambiguous in both reads.
@@ -200,7 +203,7 @@ function setup(app) {
         const matches = previousItems.filter(sameLine);
         return matches.length === 1 && incomingItems.filter(sameLine).length === 1 ? matches[0].note : null;
       };
-      const items = incomingItems ? JSON.stringify(incomingItems.map(x => {
+      const items = incomingItems && !downgrade ? JSON.stringify(incomingItems.map(x => {
         const note = String(x.note || previousNote(x) || '').replace(/^\s*\*+\s*/, '').trim().slice(0, 200);
         return { qty: Number(x.qty) || 1, name: String(PRODUCT_NAME.get(String(x.productId || '')) || x.name || '').slice(0, 120), ...(x.productId ? { productId: String(x.productId).slice(0, 20), nameShown: String(x.name || '').slice(0, 120) } : {}), price: Number(x.price) || null,
           modifiers: Array.isArray(x.modifiers) ? [...new Set(x.modifiers.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, 20) : [], modifierRead: x.modifierRead === true, modifierComplete: x.modifierComplete === true,

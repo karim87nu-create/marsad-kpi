@@ -52,3 +52,24 @@ test('live payment badges avoid individual profile reads and preserve simultaneo
     assert.deepEqual([first.livePay, first.name, first.bill[0].text], ['Cash', 'Existing customer', 'Total | 150']);
   } finally { await t.close(); }
 });
+
+test('a shallow page read (no product ids) never replaces the full read of the same order', async () => {
+  const t = await start();
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/talabat/token')).body.token;
+    const id = '4678111111', now = t.clock.now;
+    const push = (items, at) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [{ id, status: 'ACCEPTED', observedAt: new Date(at).toISOString(), detail: { items } }] } });
+    assert.equal((await push([{ qty: 2, name: 'Grilled Half Chicken Meal Offer', productId: '3602977763', price: 299, modifiers: [], options: [] }], now)).status, 200);
+    assert.equal((await push([{ qty: 2, name: 'Grilled Half Chicken Meal Offer', price: 598, modifiers: ['598.00 E£'] }], now + 1000)).status, 200);
+    const kept = JSON.parse(t.app.db.raw.prepare('SELECT items FROM talabat_orders WHERE id=?').get(id).items);
+    assert.equal(kept[0].productId, '3602977763');
+    assert.equal(kept[0].price, 299);
+    // a newer full read still replaces it
+    assert.equal((await push([{ qty: 1, name: 'Cream Of Chicken Soup', productId: '111', price: 88 }], now + 2000)).status, 200);
+    assert.equal(JSON.parse(t.app.db.raw.prepare('SELECT items FROM talabat_orders WHERE id=?').get(id).items)[0].productId, '111');
+    // an order only ever read shallowly is still stored
+    const other = '4678222222';
+    await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [{ id: other, status: 'ACCEPTED', detail: { items: [{ qty: 1, name: 'Pepsi Can', price: 35 }] } }] } });
+    assert.equal(JSON.parse(t.app.db.raw.prepare('SELECT items FROM talabat_orders WHERE id=?').get(other).items)[0].name, 'Pepsi Can');
+  } finally { await t.close(); }
+});
