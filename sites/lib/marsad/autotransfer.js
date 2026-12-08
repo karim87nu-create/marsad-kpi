@@ -213,6 +213,8 @@ export function decide(o, x) {
     } else if (owners.length === 1) branch = owners[0];
   }
   if (!branch) why.push('الفرع مش واضح');
+  // Karim 12-08 (#8512, #8516): an order read only from the page's look has no bill, discounts or full address. It waits for the full read.
+  if (o.partialRead) why.push('الأوردر اتقرا ناقص من طلبات — مستني القراءة الكاملة');
   let service = null;
   if (pickup && !loc && branch) why.push('استلام الفرع مش متعرّف على Apex');
   if (!loc && !pickup) why.push(forcedCompound ? 'منطقة «' + forcedCompound.addAddress + '» محتاجة تحديد على Apex للفرع ده' : o.areaGuess && Number(o.areaGuess.seen) >= 2 ? 'المنطقة دي الموظفين اختاروا لها أكتر من منطقة على Apex'

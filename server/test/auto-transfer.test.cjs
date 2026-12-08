@@ -20,6 +20,10 @@ const X = { now: NOW, locations: [{ no: 218, name: 'التجمع الخامس', 
 test('auto transfer: decides only on certain orders and says why not', () => {
   const ok = decide(base(), X);
   assert.equal(ok.ok, true, ok.why.join());
+  const partial = decide(base({ partialRead: true }), X);
+  assert.equal(partial.ok, false);
+  assert.match(partial.why.join(' · '), /اتقرا ناقص من طلبات/);
+  assert.equal(decide(base({ partialRead: undefined }), X).ok, true, 'a full read goes on as before');
   assert.deepEqual(ok.body.items, [{ itemNo: KOFTA, qty: 1, note: '' }]);
   assert.equal(ok.body.locationNo, 218); assert.equal(ok.body.branchNo, 1); assert.equal(ok.body.payment, 'cash');
   assert.equal(ok.body.customer.nameEn, undefined, 'the machine Arabic is not learned as a staff translation');
@@ -132,7 +136,7 @@ test('auto transfer: trial only records, on sends as «المرصد آلي», a 
     await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes: ids.map((id, i) => ({ id, code: '5' + i, store })) } });
     await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: ids.map((id, i) => ({ id, code: '5' + i, store, status: 'ACCEPTED', placedAt: at(i), total: P,
       detail: { subtotal: P, customer: { name: 'عميل', phone: '0100000005' + i, area: areas[i], address: i === 0 ? 'Building 6B, street Exampleville, Floor 2' : 'شارع 90، ' + areas[i] },
-        items: [{ qty: 1, name: 'Kofta', price: P, modifierRead: true, modifierComplete: true, options: [] }], bill: [{ k: 'مجموع', text: 'مجموع | ' + P }, { k: 'payment', text: 'Cash' }] } })) } });
+        items: [{ qty: 1, name: 'Kofta', productId: '1001', price: P, modifierRead: true, modifierComplete: true, options: [] }], bill: [{ k: 'مجموع', text: 'مجموع | ' + P }, { k: 'payment', text: 'Cash' }] } })) } });
     const okey = (await admin('POST', '/api/orders/token')).body.token;
     await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': okey }, body: { v: 1, day: '2026-10-22', online: [], locations: [{ no: 218, name: 'التجمع الخامس', branch: 1, service: 20 }] } });
     await admin('POST', '/api/apex-writer', { action: 'mode', mode: 'test' });
@@ -262,7 +266,7 @@ test('cashier card result resumes a waiting order immediately after an alert, wh
     await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': talabatToken }, body: { orders: refs.map((id, i) => ({
       id, store, status: 'ACCEPTED', placedAt: new Date(now - 25 * 60000).toISOString(), total: P,
       detail: { subtotal: P, customer: { name: 'عميل', phone: '0100000008' + i, area: 'التجمع الخامس', address: 'شارع 90، عمارة 4' },
-        items: [{ qty: 1, name: 'Kofta', price: P, modifierRead: true, modifierComplete: true, options: [] }],
+        items: [{ qty: 1, name: 'Kofta', productId: '1001', price: P, modifierRead: true, modifierComplete: true, options: [] }],
         bill: [{ k: 'مجموع', text: 'مجموع | ' + P }, { k: 'payment', text: i ? 'ONLINE' : 'Cash' }] } })) } });
     await t.employee(admin, { name: 'سارة', code: 'E1', pin: '4141' });
     const { token } = (await t.call('POST', '/api/transfer/login', { body: { pin: '4141' } })).body;
