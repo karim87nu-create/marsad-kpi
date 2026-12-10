@@ -161,7 +161,7 @@ test('website transfer queue and manual confirmation use the same receiving bran
     const gardenia = { ...order, id: 40102, customer: { ...order.customer, address: 'كمبوند جاردينيا سيتي، عمارة ٥' } };
     const ingest = await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': siteKey }, body: { board: 'central', orders: [order, gardenia] } });
     assert.equal(ingest.status, 200);
-    assert.ok(!ingest.body.assign.some(a => a.orderId === 40102), 'assigned Gardenia is not rerouted to Tagamoa');
+    assert.ok(ingest.body.assign.some(a => a.orderId === 40102 && a.branchId === 'tagamoa-cloud'), 'Karim 12-10: a website Gardenia City order is rerouted to Tagamoa');
     t.advance(9000);
     const headers = { 'x-transfer-session': session };
     const queue = (await t.call('GET', '/api/transfer/queue?day=' + day, { headers })).body.orders;
@@ -172,12 +172,6 @@ test('website transfer queue and manual confirmation use the same receiving bran
     const confirm = locationNo => t.call('POST', '/api/transfer/job', { headers, body: { source: 'site', ref: '40101', action: 'entered', payment: 'cash', branchNo: 2, locationNo } });
     assert.match((await confirm(15)).body.error, /تاج سلطان/);
     assert.equal((await confirm(411)).status, 200);
-    assert.equal(queue.find(o => o.ref === '40102').areaGuess.no, 223);
-    const confirmGardenia = locationNo => t.call('POST', '/api/transfer/job', { headers, body: { source: 'site', ref: '40102', action: 'entered', payment: 'cash', branchNo: 2, locationNo } });
-    assert.match((await confirmGardenia(22)).body.error, /زهراء مدينة نصر/);
-    assert.equal((await confirmGardenia(223)).status, 200);
-    const z = JSON.parse(t.app.db.raw.prepare("SELECT payload FROM transfer_jobs WHERE source='site' AND ref='40102'").get().payload);
-    assert.deepEqual([z.branchNo, z.locationNo, z.areaService], [2,223,28.95]);
   } finally { await t.close(); }
 });
 

@@ -131,8 +131,8 @@ test('branch by address: only one district named', async () => {
   assert.equal(b('التجمع الخامس ومدينة نصر'), null);
   assert.equal(b('شارع التسعين'), null);
   assert.equal(b('كمبوند جاردينيا سيتي، عمارة ٥'), 'tagamoa-cloud');
-  assert.equal(b('كمبوند جاردينيا سيتي، عمارة ٥','nasr-city'), null);
-  assert.equal(b('التجمع الأول شارع السويس','madinaty-craft-zone','Gardenia City'), null);
+  assert.equal(b('كمبوند جاردينيا سيتي، عمارة ٥','nasr-city'), 'tagamoa-cloud');
+  assert.equal(b('التجمع الأول شارع السويس','madinaty-craft-zone','Gardenia City'), 'tagamoa-cloud');
   assert.equal(b('التجمع الأول شارع السويس','nasr-city'), 'tagamoa-cloud');
   assert.equal(b('حي جاردينيا المجاورة ٢ القاهرة الشروق','madinaty-craft-zone'), null);
   assert.equal(b(''), null);

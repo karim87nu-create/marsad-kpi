@@ -175,10 +175,9 @@ export function decide(o, x) {
   const pickup = o.fulfillment === 'pickup';   // website or Talabat (11-15)
   const sourceArea = o.customer?.talabatArea || o.customer?.siteArea;
   const forcedCompound = !pickup && compoundArea(o.customer?.address, sourceArea, o.source, branch, x.locations);
-  // A Gardenia order keeps the branch provided by the website, even when a
-  // previously cached queue row still carries the old address-based branch rule.
-  const gardeniaAssigned = !!branch && forcedCompound?.addAddress === 'جاردينيا سيتي';
-  if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) why.push('الفرع على الموقع مش فرع العنوان — بيتصلّح');
+  // Karim 12-10: a website Gardenia City order goes to Tagamoa like any order whose address names another branch's district:
+  // it waits until the website has it on that branch (the branch rule moves it before the kitchen opens it).
+  if (o.source === 'site' && o.branchRule && o.branchRule !== branch) why.push('الفرع على الموقع مش فرع العنوان — بيتصلّح');
   let loc = null, locHow = null;
   if (pickup) { loc = PICKUP_AREAS[branch]?.no ?? null; locHow = 'pickup'; }
   else if (forcedCompound) { loc = forcedCompound.no; locHow = 'rule'; }
