@@ -415,8 +415,7 @@ test('website central panel: an order whose address names another branch is move
       o(41019, 'التجمع الأول، عمارة ٥', { deliveryArea: 'Gardenia City' }),
       o(41020, 'كمبوند Gardenia City، طريق السويس عمارة ٥', { branchId: 'madinaty-craft-zone', branchName: 'مدينتي' })
     ])).body.assign;
-    assert.deepEqual(r.map(a => [a.orderId, a.branchId, a.change]), [[41001, 'tagamoa-cloud', true], [41004, 'tagamoa-cloud', true], [41018, 'tagamoa-cloud', true]]);   // Karim 12-10: Gardenia City from the website goes to Tagamoa too (3 per push)
-    assert.deepEqual((await push([o(41020, 'كمبوند Gardenia City، طريق السويس عمارة ٥', { branchId: 'madinaty-craft-zone', branchName: 'مدينتي' })])).body.assign.map(a => [a.orderId, a.branchId]), [[41020, 'tagamoa-cloud']]);
+    assert.deepEqual(r.map(a => [a.orderId, a.branchId, a.change]), [[41001, 'tagamoa-cloud', true], [41004, 'tagamoa-cloud', true]]);
     t.advance(11 * 60000);
     assert.deepEqual((await push([o(41001, 'التجمع الاول')])).body.assign, [], 'asked for 10 minutes at most');
     // A person moved it back after the fix: not asked again.

@@ -9,9 +9,9 @@ const MADINATY = /(?:^| )[وب]?(?:ال)?مد[ي]?نتي(?: |$)|(?:^| )madinaty(
 const NASR = /(?:^| )[وب]?(?:مدينه نصر|nasr city|مصر الجديده|heliopolis)(?: |$)/;
 
 export function branchByAddress(address, assignedBranch = null, area = null) {
-  // Karim 12-10: a website order for the compound «جاردينيا سيتي» goes to Tagamoa, whichever branch the website put it on
-  // (it was kept on the incoming branch before). Talabat's Gardenia orders are not touched: they never come through here.
-  if (isGardeniaCity(address, area)) return 'tagamoa-cloud';
+  // Gardenia is a delivery area; do not use it (or the rest of that address) to
+  // move an order already assigned by the website to a known branch.
+  if (assignedBranch && isGardeniaCity(address, area)) return null;
   const t = normArabic(String(address || '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\p{P}\p{S}]/gu, ' ')).replace(/\s+/g, ' ').trim();
   if (!t) return null;
   const hits = [TAGAMOA.test(t) && 'tagamoa-cloud', NASR.test(t) && 'nasr-city', MADINATY.test(t) && 'madinaty-craft-zone'].filter(Boolean);
