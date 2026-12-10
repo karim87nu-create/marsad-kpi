@@ -1,4 +1,4 @@
-import { TUNE } from './tune.js';
+import { TUNE, prepStart } from './tune.js';
 import { withDeliveryPlaces } from './delivery-fields.js';
 import { wheelPrizeLabel } from './site-items.js';
 import { branchByAddress } from './site-branch-rule.js';
@@ -535,7 +535,7 @@ function setup(app) {
     for (const o of rows) {
       if (o.received_at && !o.transfer_at && now - o.received_at > TUNE.siteTransferMin * 60000)
         list.push({ key: 'site:transfer:' + o.id, kind: 'siteTransfer', target: 'online', text: '🌐 الموقع | ⏳ أوردر وصل على الموقع ولسه ماتحوّلش لأي فرع\nرقم أوردر الموقع: #' + o.id + '\nوصل الساعة ' + clock(o.received_at) + '، وبقاله ' + Math.round((now - o.received_at) / 60000) + ' دقيقة' + more(o) + where(o.id) });
-      if (o.fulfillment === 'delivery' && o.transfer_at && !o.out_at && now - o.transfer_at > TUNE.sitePrepMin * 60000) {
+      if (o.fulfillment === 'delivery' && o.transfer_at && !o.out_at && now - prepStart(o.transfer_at, o.scheduled_at) > TUNE.sitePrepMin * 60000) {
         const apex = apexOrderNumber(mt.get(o.id));
         list.push({ key: 'site:prep:' + o.id + (apex ? '' : ':online'), kind: 'sitePrep', target: apex ? 'branches' : 'online', branch: o.branch || null, text: '🌐 الموقع | 🟠 أوردر عدّى 30 دقيقة من التحويل ولسه ماخرجش للتوصيل\nالفرع: ' + (o.branch || 'غير معروف') + '\n' + (apex ? 'رقم أوردر Apex: #' + apex : 'رقم أوردر الموقع: #' + o.id) + '\nاتحوّل للفرع الساعة ' + clock(o.transfer_at) + '، وبقاله ' + Math.round((now - o.transfer_at) / 60000) + ' دقيقة' + more(o) });
       }
@@ -653,7 +653,7 @@ function setup(app) {
     const m = await apexMatch(day, rows);
     return { day, apex: { linked: m.hasList, count: m.apexCount, unmatched: m.unmatched || [] }, linked: (Number(await setting('site_panel_at')) || 0) > ctx.now - 6 * 3600000, lastSync: iso(Number(await setting('site_panel_at')) || null), error: null, live: day === businessDay(ctx.now),
       orders: rows.map(o => ({ id: o.id, status: o.status, fulfillment: o.fulfillment, excluded: EXCLUDED.has(o.status), scheduled: !!o.scheduled, branch: o.branch, driver: o.driver, dispatchActor: o.dispatch_actor || null,
-        total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
+        total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), scheduledAt: o.scheduled_at ? iso(o.scheduled_at) : null, outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
       rules: { prep: TUNE.sitePrepMin, delivery: DELIVERY_MIN, transfer: TUNE.siteTransferMin }, serverNow: iso(ctx.now) };
   });
   // Admin: today's website orders whose Apex pilot is a real name that differs from the website driver (nothing is changed).

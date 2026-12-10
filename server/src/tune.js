@@ -19,6 +19,13 @@ export const TUNE_LISTS = [
   { key: 'okWords', def: [], label: 'كلام عادي مايوقفش الأوردر أبداً', help: 'كلام عمره ما يوقف أوردر (زي «يكون»، «زياده»، المشروبات). لو أوردر وقف على كلمة مش أكلة (زي «كبيره»)، ضيفها هنا.' },
 ];
 export const TUNE = Object.fromEntries(TUNE_DEFS.map(d => [d.key, d.def]));
+// Karim 12-10: an order for a set time is late when it has not left half an hour before its time (as the cashier-PC monitor
+// counts it), so the prep clock of such an order starts at the later of «sent to the branch» and «its time minus 2 × the prep
+// limit», not at the transfer, which can come hours early. Plain orders are unchanged.
+export const prepStart = (transferAt, scheduledAt) => {
+  const t = Number(transferAt) || 0, s = Number(scheduledAt) || 0;
+  return s ? Math.max(t, s - 2 * TUNE.sitePrepMin * 60000) : t;
+};
 export const TUNE_WORDS = { foodWords: [], okWords: [] };
 // Replacements in the dishes' choices on Apex («سلطة طحينة» → «طحينة»), set from the admin page only (Karim 11-19).
 export const TUNE_PAIR_LISTS = [

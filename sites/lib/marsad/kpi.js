@@ -3,6 +3,7 @@
 // what the other pages already use (the call center day/range, and the Apex snapshot the cashier PC sends each day).
 import { addDays, businessDay, validDate, iso, dayWindow as dayWindowOf } from './time.js';
 import { parseJson } from './order-match.js';
+import { prepStart } from './tune.js';
 
 // Targets: what «good» is. Kept here so every page judges the same way.
 const TARGETS = {
@@ -119,8 +120,8 @@ function setup(app) {
     for (const r of await safe(db.prepare("SELECT store, UPPER(COALESCE(status,'')) st, COUNT(*) n FROM talabat_orders WHERE day BETWEEN ? AND ? GROUP BY store, st").all(from, to))) {
       const n = find(r.store); if (!n) continue; const o = out.get(n); o.talabatOrders += r.n; if (/CANCEL|REJECT/.test(r.st)) o.talabatCancels += r.n;
     }
-    for (const r of await safe(db.prepare("SELECT branch, transfer_at, out_at FROM site_orders WHERE day BETWEEN ? AND ? AND transfer_at IS NOT NULL AND out_at IS NOT NULL AND out_at > transfer_at").all(from, to))) {
-      const n = find(r.branch); if (!n) continue; const o = out.get(n); o.siteOut += (r.out_at - r.transfer_at) / 60000; o.siteOutN++;
+    for (const r of await safe(db.prepare("SELECT branch, transfer_at, out_at, scheduled_at FROM site_orders WHERE day BETWEEN ? AND ? AND transfer_at IS NOT NULL AND out_at IS NOT NULL AND out_at > transfer_at").all(from, to))) {
+      const n = find(r.branch); if (!n) continue; const o = out.get(n); o.siteOut += Math.max(0, r.out_at - prepStart(r.transfer_at, r.scheduled_at)) / 60000; o.siteOutN++;
     }
     for (const r of await safe(db.prepare('SELECT branch, kind, COUNT(*) n FROM bot_cases WHERE day BETWEEN ? AND ? AND parent_id IS NULL GROUP BY branch, kind').all(from, to))) {
       const n = find(r.branch); if (!n) continue; const o = out.get(n); o.botRequests += r.n; if (r.kind === 'item_out') o.itemOut += r.n;

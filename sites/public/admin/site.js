@@ -29,7 +29,9 @@ window.MarsadSite = function MarsadSite(ctx) {
   function branchRows(d) {
     const snap = snapOf(d), r = d.rules;
     return d.orders.filter(o => o.fulfillment === 'delivery' && !o.excluded).map(o => {
-      const tr = o.transferAt && Date.parse(o.transferAt), out = o.outAt && Date.parse(o.outAt), del = o.deliveredAt && Date.parse(o.deliveredAt);
+      // 12-10: an order for a set time is late when it has not left half an hour before its time, so its prep clock starts at the later of the transfer and (its time − 2 × the prep limit).
+      const tr0 = o.transferAt && Date.parse(o.transferAt), sch = o.scheduledAt && Date.parse(o.scheduledAt);
+      const tr = tr0 && sch ? Math.max(tr0, sch - 2 * r.prep * MIN) : tr0, out = o.outAt && Date.parse(o.outAt), del = o.deliveredAt && Date.parse(o.deliveredAt);
       const prepOngoing = !!tr && !out && !del, prep = out && tr ? out - tr : prepOngoing ? snap - tr : null;
       const delOngoing = !!out && !del && o.status === 'app-delivering', delivery = del && out ? del - out : delOngoing ? snap - out : null;
       const prepLate = prep != null && prep > r.prep * MIN, delLate = delivery != null && delivery > r.delivery * MIN;
