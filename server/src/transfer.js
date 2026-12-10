@@ -9,7 +9,7 @@
 // the bridge is proven (numbering under live work and the branch delivery); this page never writes to Apex.
 import { TUNE, TUNE_PAIRS } from './tune.js';
 import { branchByAddress } from './site-branch-rule.js';
-import { addressRule, areaRule, compoundArea, itemRule } from './transfer-rules.js';
+import { addressRule, areaRule, compoundArea, itemRule, norm } from './transfer-rules.js';
 import { businessDay, dayWindow, iso, validDate, addDays } from './time.js';
 import { takeTransferBuildLease, waitForTransferBuild } from './transfer-build-lease.js';
 import { CANCELLED_SQL, isCancelled, sourceCanTransfer, handoffPending } from './transfer-cancellation.js';
@@ -1291,7 +1291,12 @@ function setup(app) {
 
   app.route('GET', '/api/transfer/area-log', async ctx => {
     await app.requireAdmin(ctx);
-    const rows = await db.prepare("SELECT a, b, ref, at FROM learned WHERE kind = 'transfer:area-address' ORDER BY at DESC LIMIT 400").all();
+    // Karim 12-10: «شوف داتا كفايه من العناوين» — an older period and one platform area at a time (read only, one query on the learned table):
+    // ?days=30 (up to 90) and ?area=مدينة نصر (the platform's area, spelling-insensitive). Without them, the last 400 as before.
+    const days = Math.min(90, Math.max(0, Number(ctx.query.days) || 0)), only = norm(String(ctx.query.area || '').slice(0, 60));
+    const all = days || only ? await db.prepare("SELECT a, b, ref, at FROM learned WHERE kind = 'transfer:area-address' AND at >= ? ORDER BY at DESC LIMIT 5000").all(ctx.now - (days || 90) * 86400000)
+      : await db.prepare("SELECT a, b, ref, at FROM learned WHERE kind = 'transfer:area-address' ORDER BY at DESC LIMIT 400").all();
+    const rows = only ? all.filter(r => norm(r.a) === only).slice(0, 2000) : all;
     const names = new Map((await locationsFor(businessDay(ctx.now)).catch(() => [])).map(l => [String(l.no), l.name]));
     return { rows: rows.map(r => { const i = r.b.indexOf('|'), no = r.b.slice(0, i); return { area: r.a, locationNo: Number(no), location: names.get(no) || null, address: r.b.slice(i + 1), order: r.ref, at: new Date(r.at).toISOString() }; }) };
   });

@@ -51,3 +51,17 @@ test('11-30: the area log lists what the customer wrote and the Apex area chosen
     assert.equal(r.status, 200); assert.equal(r.body.rows[0].area, 'مصر الجديده'); assert.equal(r.body.rows[0].locationNo, 34); assert.equal(r.body.rows[0].address, 'شارع الحجاز ميدان المحكمة');
   } finally { await t.close(); }
 });
+
+test('12-10: the area log can be read for one platform area over an older period', async () => {
+  const { start } = require('./helpers.cjs'); const t = await start();
+  try {
+    await t.app.learn.record('transfer:area-address', 'مدينة نصر', '145|حافظ رمضان بجوار كافيه', 'site:1');
+    await t.app.learn.record('transfer:area-address', 'مصر الجديده', '33|شارع عبدالحميد', 'site:2');
+    const admin = await t.admin();
+    const one = await admin('GET', '/api/transfer/area-log?days=30&area=' + encodeURIComponent('مدينه نصر'));
+    assert.equal(one.status, 200);
+    assert.deepEqual(one.body.rows.map(r => [r.area, r.locationNo]), [['مدينة نصر', 145]], 'only that area, spelling-insensitive');
+    const all = await admin('GET', '/api/transfer/area-log?days=30');
+    assert.equal(all.body.rows.length, 2);
+  } finally { await t.close(); }
+});
