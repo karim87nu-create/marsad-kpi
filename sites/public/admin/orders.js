@@ -293,7 +293,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
     for (const x of B.tickets) {
       // An order for a set time is late when it has not left 30 minutes before its time (its clock starts an hour before).
       const base = x.o.sched ? Math.max(Date.parse(x.o.at), Date.parse(x.o.sched) - 3600000) : Date.parse(x.o.at);
-      const sec = (now - Date.parse(x.o.at)) / 1000, min = Math.max(0, (now - base) / 60000), lv = level(min, s);
+      const sec = Math.max(0, (now - base) / 1000), min = sec / 60, lv = level(min, s);   // 12-10: the timer, the bar and «oldest» all follow the same clock, so an order booked for 6 م is not «473 minutes» at 9 ص
       x.tm.textContent = timer(sec);
       x.bar.style.width = Math.min(100, min / s.veryLate * 100) + '%';
       x.t.className = 'ob-t ' + lv;
