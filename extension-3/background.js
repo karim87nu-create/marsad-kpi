@@ -4,7 +4,7 @@
 // - durable outbox: events are saved first, then delivered in order, retried until accepted
 // - which tab holds which employee session, so a closed tab or browser ends it properly
 // - notifications, and the history / live-queue collector on the supervisor's PC
-const { VERSION, REPORTS_ROOT } = globalThis.MARSAD;
+const { VERSION, REPORTS_ROOT, IVR_ROOT } = globalThis.MARSAD;
 let API = globalThis.MARSAD.API;
 // The server's address follows server.json on the GitHub page (Karim 11-17: the move to Cloudflare without stopping
 // work): checked every 5 minutes, kept for the next start; anything not a Marsad address is ignored.
@@ -435,12 +435,51 @@ async function collectHistory() {
     historyRetry = true;   // tried again in 3 minutes instead of waiting for the next 15-minute round
   } finally { historyBusy = false; reportStatus(); }
 }
+// ---------- Arabicss new reports site: the calls that left the voice menu before a queue (Karim 12-11) ----------
+// «Not Queued» lists them with the last step each call reached. The page carries its rows as a script variable (ROWS), read as text,
+// nothing on the page is run. One page per read (today's, and yesterday's too until 09:00, which is still the same business day),
+// every 15 minutes in operating hours and hourly at night, so Arabicss is asked for very little.
+function ivrRows(html) {
+  const k = html.indexOf('var ROWS = ');
+  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش بيانات المكالمات)');
+  const s = k + 11; let depth = 0, end = -1, inStr = false, esc = false;
+  for (let i = s; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '[' || c === '{') depth++;
+    else if (c === ']' || c === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+  }
+  let rows;
+  try { rows = JSON.parse(html.slice(s, end)); } catch { throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة'); }
+  if (!Array.isArray(rows)) throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة');
+  return rows.filter(r => r && r.id != null && r.time).map(r => ({ id: String(r.id), time: String(r.time), caller: String(r.caller ?? ''), dur: Number(r.dur) || 0, app: String(r.lastapp ?? ''), data: String(r.lastdata ?? ''), outcome: String(r.outcome ?? '') }));
+}
+let ivrBusy = false, lastIvrRun = 0, ivrRetry = false;
+async function collectIvr() {
+  if (ivrBusy || !IVR_ROOT || !(await store.get(COLLECTOR, null))) return;
+  ivrBusy = true; lastIvrRun = Date.now();
+  try {
+    const dates = cairoHour() < 9 ? [cairoDate(Date.now() - 86400000), cairoDate()] : [cairoDate()];
+    for (const date of dates) {
+      let r;
+      try { r = await request(IVR_ROOT + 'call_history.php?tab=notqueued&from=' + date + '&to=' + date, { credentials: 'include', timeout: 60000 }); }
+      catch (e) { throw Error(e.name === 'AbortError' ? 'أرابيكس الجديد ما ردش في الوقت' : 'تعذر الاتصال بأرابيكس الجديد: ' + e.message); }
+      if (!r.ok) throw Error('أرابيكس الجديد رد بخطأ HTTP ' + r.status);
+      if (/type=["']password/i.test(r.text)) throw Error('سجّل دخول تقارير أرابيكس الجديدة على هذا الجهاز مرة واحدة');
+      await collectorPost({ action: 'ivr', date, rows: ivrRows(r.text) });
+    }
+    ivrRetry = false;
+    setState({ lastIvr: new Date().toISOString(), ivrError: null });
+  } catch (e) { ivrRetry = true; setState({ ivrError: e.message || String(e) }); }
+  finally { ivrBusy = false; }
+}
 let lastStatusSent = 0;
 async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
   lastStatusSent = Date.now();
   const s = collectorState;
-  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays } }).catch(() => {});
+  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError } }).catch(() => {});
 }
 let lastLiveSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
@@ -475,10 +514,12 @@ const operating = () => { const h = cairoHour(); return h >= 9 || h < 3; };
 setInterval(() => {
   const every = historyRetry ? 180000 : operating() ? 900000 : 3600000;
   if (Date.now() - lastHistoryRun >= every) collectHistory();
+  if (Date.now() - lastIvrRun >= (ivrRetry ? 300000 : operating() ? 900000 : 3600000)) collectIvr();
   reportStatus();
 }, 60000);
 setInterval(() => { if (operating()) collectLive(); }, 3000);
 collectHistory(); collectLive();
+setTimeout(collectIvr, 25000);   // after the first history read, not with it
 
 async function collectorMessage(m, sender) {
   const page = browser.runtime.getURL('collector.html');
