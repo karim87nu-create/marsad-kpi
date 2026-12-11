@@ -577,12 +577,31 @@ async function collectAgents() {
   } catch (e) { agentsRetry = true; setState({ agentsError: e.message || String(e) }); }
   finally { agentsBusy = false; }
 }
+// Arabicss's «Missed Follow-up» list (missed calls, and whether the customer came back): one small JSON of the business day, every 15 minutes
+// in operating hours and hourly at night.
+let followBusy = false, lastFollowRun = 0, followRetry = false;
+async function collectFollow() {
+  if (followBusy || !IVR_ROOT || !(await store.get(COLLECTOR, null))) return;
+  followBusy = true; lastFollowRun = Date.now();
+  try {
+    const day = cairoHour() < 9 ? cairoDate(Date.now() - 86400000) : cairoDate(), to = cairoDate();
+    const r = await newGet('missed_notify.php?action=list&from=' + day + '&to=' + to + '&status=', 60000);
+    let j; try { j = JSON.parse(r.text); } catch { throw Error('رد لوحة متابعة الفايت في أرابيكس الجديد مش مقروء'); }
+    if (!j || j.ok !== true || !Array.isArray(j.items)) throw Error('رد لوحة متابعة الفايت في أرابيكس الجديد غير معروف');
+    const items = j.items.map(x => ({ id: x.id, caller: x.caller, count: x.count, queue: x.queue, qname: x.qname, entered: x.entered, ended: x.ended, last: x.last, at: x.at, wait: x.wait,
+      status: x.status, how: x.how, byL: x.byL, ownerL: x.ownerL, assignedL: x.assignedL, attempts: x.attempts, note: x.note, oow: x.oow }));
+    await collectorPost({ action: 'follow', date: day, items });
+    followRetry = false;
+    setState({ lastFollow: new Date().toISOString(), followError: null });
+  } catch (e) { followRetry = true; setState({ followError: e.message || String(e) }); }
+  finally { followBusy = false; }
+}
 let lastStatusSent = 0;
 async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
   lastStatusSent = Date.now();
   const s = collectorState;
-  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
+  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
 }
 let lastLiveSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
@@ -630,12 +649,14 @@ setInterval(() => {
   if (Date.now() - lastHistoryRun >= every) collectHistory();
   if (Date.now() - lastIvrRun >= (ivrRetry ? 300000 : operating() ? 900000 : 3600000)) collectIvr();
   if (Date.now() - lastAgentsRun >= (agentsRetry ? 300000 : operating() ? 1800000 : 3600000)) collectAgents();
+  if (Date.now() - lastFollowRun >= (followRetry ? 300000 : operating() ? 900000 : 3600000)) collectFollow();
   reportStatus();
 }, 60000);
 setInterval(() => { if (operating()) collectLive(); }, 3000);
 collectHistory(); collectLive();
 setTimeout(collectIvr, 25000);   // after the first history read, not with it
 setTimeout(collectAgents, 45000);
+setTimeout(collectFollow, 65000);
 
 async function collectorMessage(m, sender) {
   const page = browser.runtime.getURL('collector.html');

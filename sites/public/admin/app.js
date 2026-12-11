@@ -152,6 +152,7 @@
   const QA = window.MarsadQa({ api, h, $, table, pill, kpi, state, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
   const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill });
+  const FOLLOW = window.MarsadFollow({ api, $, table, kpi, state, pill });
   const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
   const CS = window.MarsadCs({ api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const PERFORMANCE = window.MarsadPerformance({ api, h, $, table, kpi, state, exportSheets, showError });
@@ -567,6 +568,7 @@
       [{ key: 'counted', label: 'محتسبة', color: '--bad' }, { key: 'short', label: 'قصيرة ≤10 ث', color: '--muted' }]);
     const qs = new Map(); for (const m of counted) { const x = qs.get(m.queueLabel) || { name: m.queueLabel, n: 0 }; x.n++; qs.set(m.queueLabel, x); }
     $('missedQueues').replaceChildren(qs.size ? rankList([...qs.values()].sort((a, b) => b.n - a.n), x => x.n, x => x.n + ' فائتة', 'var(--bad)') : h('p', { className: 'muted', textContent: 'مفيش فائتة محتسبة' }));
+    FOLLOW.render();   // Karim 12-12: the missed calls and whether the customer came back
     IVR.render();   // Karim 12-11: the calls that left the voice menu before a queue, under the missed ones
   }
   async function showContext(m) {

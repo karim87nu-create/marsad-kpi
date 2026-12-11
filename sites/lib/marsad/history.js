@@ -6,6 +6,7 @@ import { readSheet } from './xlsx-read.js';
 import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay } from './agent-days.js';
+import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
 const LIVE_FRESH_MS = 15000;
@@ -171,12 +172,19 @@ function setup(app) {
       await db.prepare('INSERT INTO agent_days (date, data, at) VALUES (?,?,?) ON CONFLICT(date) DO UPDATE SET data = excluded.data, at = excluded.at').run(b.date, JSON.stringify(data), ctx.now);
       return { ok: true, sessions: data.sessions.length, breaks: data.breaks.length, skipped: data.skipped };
     }
+    if (b.action === 'follow') {
+      // Karim 12-12: Arabicss's «Missed Follow-up» list for a business day, read by the supervisor's Firefox.
+      if (!validDate(b.date)) fail(400, 'invalid_date');
+      const items = cleanFollowItems(b.items);
+      await db.prepare('INSERT INTO follow_days (date, data, at) VALUES (?,?,?) ON CONFLICT(date) DO UPDATE SET data = excluded.data, at = excluded.at').run(b.date, JSON.stringify(items), ctx.now);
+      return { ok: true, items: items.length };
+    }
     if (b.action === 'status') {
       // What the collector PC last saw (its own errors included), for the system page.
       const st = b.state && typeof b.state === 'object' ? b.state : {};
       const clip = v => v == null ? null : String(v).slice(0, 400);
       const value = { receivedAt: iso(ctx.now), version: clip(st.version), lastHistory: clip(st.lastHistory), historyError: clip(st.historyError), liveError: clip(st.liveError),
-        historyDays: Array.isArray(st.historyDays) ? st.historyDays.slice(0, 10).map(clip) : [], lastIvr: clip(st.lastIvr), ivrError: clip(st.ivrError), lastAgents: clip(st.lastAgents), agentsError: clip(st.agentsError), liveSource: clip(st.liveSource), historySource: clip(st.historySource), newSiteError: clip(st.newSiteError) };
+        historyDays: Array.isArray(st.historyDays) ? st.historyDays.slice(0, 10).map(clip) : [], lastIvr: clip(st.lastIvr), ivrError: clip(st.ivrError), lastAgents: clip(st.lastAgents), agentsError: clip(st.agentsError), lastFollow: clip(st.lastFollow), followError: clip(st.followError), liveSource: clip(st.liveSource), historySource: clip(st.historySource), newSiteError: clip(st.newSiteError) };
       await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('collector_status', JSON.stringify(value));
       return { ok: true };
     }
@@ -227,6 +235,16 @@ function setup(app) {
   });
 
   // Karim 12-12: hours logged in, breaks, net time and the share spent talking, per extension, from Arabicss, set against Marsad's own sessions.
+  // Karim 12-12: the missed calls and whether the customer came back (Arabicss's own follow-up list).
+  app.route('GET', '/api/follow-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const got = await db.prepare('SELECT data, at FROM follow_days WHERE date = ?').get(day);
+    const out = buildFollowDay(day, got ? JSON.parse(got.data) : [], { now: ctx.now, fastSec: TUNE.followFastSec });
+    return { ...out, receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now) };
+  });
+
   app.route('GET', '/api/agent-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
