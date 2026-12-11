@@ -279,7 +279,8 @@ function setup(app) {
     const orders = notes.map(n => ({ who: n.phone_hash, source: n.source, ref: n.ref, status: (n.source === 'site' ? site : tal).get(String(n.ref)) || '' }));
     const complaints = await db.prepare('SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ?').all(day, '').catch(() => []);
     const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
-    return { day, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], names }), serverNow: iso(ctx.now) };
+    const quality = await db.prepare("SELECT phone, pct FROM qa_scores WHERE day = ? AND phone IS NOT NULL AND phone != ''").all(day).catch(() => []);
+    return { day, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }), serverNow: iso(ctx.now) };
   });
 
   app.route('GET', '/api/follow-day', async ctx => {

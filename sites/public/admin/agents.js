@@ -73,6 +73,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'لعملاء عندهم أوردر أونلاين', get: a => a.withOrder, type: 'num' },
     { title: 'لعملاء عندهم شكوى', get: a => a.withComplaint, type: 'num' },
     { title: 'لعملاء كرّروا الاتصال', get: a => a.repeatCalls, type: 'num' },
+    { title: 'متوسط الجودة لمكالماته المقيَّمة', get: a => a.qaPct == null ? -1 : a.qaPct, show: a => a.qaPct == null ? '—' : a.qaPct + '٪ (' + number.format(a.evaluated) + ')', type: 'num' },
   ];
   async function renderLinks() {
     const my = token, day = state.to, note = $('linkNote');
