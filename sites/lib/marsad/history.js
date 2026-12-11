@@ -8,6 +8,7 @@ import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { cleanTrace, summarizeTraces } from './call-traces.js';
+import { linkDay } from './link.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
 const LIVE_FRESH_MS = 15000;
@@ -192,7 +193,7 @@ function setup(app) {
       let n = 0;
       for (const raw of b.items.slice(0, 100)) {
         const t = cleanTrace(raw); if (!t) continue;
-        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, b.date, t.caller, JSON.stringify(t), ctx.now); n++;
+        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, b.date, t.who, JSON.stringify(t), ctx.now); n++;
       }
       return { ok: true, stored: n };
     }
@@ -262,6 +263,23 @@ function setup(app) {
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
     return { day, ...summarizeTraces(rows, names), serverNow: iso(ctx.now) };
+  });
+
+  // Karim 12-12: the same customer's calls, online orders, complaints and missed calls, linked by a hash of the phone (no numbers are kept).
+  app.route('GET', '/api/link-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
+    const names = {};
+    for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
+    const notes = await db.prepare('SELECT source, ref, phone_hash FROM apex_customer_notes WHERE day = ? AND phone_hash IS NOT NULL').all(day).catch(() => []);
+    const site = new Map((await db.prepare('SELECT id, status FROM site_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o.status]));
+    const tal = new Map((await db.prepare('SELECT id, status FROM talabat_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o.status]));
+    const orders = notes.map(n => ({ who: n.phone_hash, source: n.source, ref: n.ref, status: (n.source === 'site' ? site : tal).get(String(n.ref)) || '' }));
+    const complaints = await db.prepare('SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ?').all(day, '').catch(() => []);
+    const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
+    return { day, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], names }), serverNow: iso(ctx.now) };
   });
 
   app.route('GET', '/api/follow-day', async ctx => {

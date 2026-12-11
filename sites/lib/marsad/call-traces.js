@@ -2,12 +2,17 @@
 // was doing at that moment) for about two days only. The supervisor's Firefox reads each call's trace once and the server keeps this short
 // record of it, so the data outlives Arabicss's own retention and can be linked to orders, employees and complaints by the call's uniqueid.
 import { cairoToUtc } from './time.js';
+import { sha256 } from './security.js';
+import { deliveryPhone } from './delivery-fields.js';
 
 const text = (v, n = 80) => String(v ?? '').trim().slice(0, n);
 const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n) : null; };
 const wall = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(text(v, 30)); return m ? cairoToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]) : null; };
 const ENDED = new Set(['agent', 'caller', 'abandoned']);
 
+// Marsad does not keep customers' phone numbers (the 10-28 clean-up): the caller is kept only as a one-way hash, enough to link the same
+// customer's calls, orders and complaints without the number itself.
+export const phoneHash = v => { const p = deliveryPhone(v); return p ? sha256(p) : ''; };
 // One Arabicss trace answer → the short record kept for the call (null when it is not a usable trace).
 export function cleanTrace(raw) {
   const c = raw && raw.found !== false && raw.call;
@@ -24,7 +29,7 @@ export function cleanTrace(raw) {
     else if (code === 'break') state.onBreak++; else if (code === 'loggedout') state.out++; else state.other++;
   }
   return {
-    u: text(c.uniqueid, 40), caller: text(c.caller, 30), q: queue ? queue[0] : '', at: wall(c.enteredAt),
+    u: text(c.uniqueid, 40), who: phoneHash(c.caller), q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
     ringMs: connect ? num(connect.ringMs) : null, rang, team: state,

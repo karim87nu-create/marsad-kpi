@@ -57,5 +57,36 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('رفض ورنّ ومردّش', number.format(d.refused + d.declined), d.refused + d.declined ? 'warn' : 'good'));
     table($('traceTable'), traceColumns, d.agents, { empty: 'مفيش بيانات' });
   }
-  return { render: async () => { await render(); await renderTraces(); } };
+  const clockOf = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) : '—';
+  const repeatColumns = [
+    { title: 'العميل', get: r => r.who, show: r => 'عميل ' + r.who },
+    { title: 'مرات الاتصال', get: r => r.calls, type: 'num' },
+    { title: 'اتردّ / فاتت', get: r => r.answered, show: r => number.format(r.answered) + ' / ' + number.format(r.abandoned), type: 'num' },
+    { title: 'الموظفين', get: r => r.agents.join('، '), show: r => r.agents.join('، ') || '—' },
+    { title: 'أوردر أونلاين', get: r => r.onlineOrder || '', show: r => r.onlineOrder || '—' },
+    { title: 'شكوى', get: r => r.complaint ? 1 : 0, show: r => r.complaint ? 'عنده شكوى' : '—', type: 'num' },
+    { title: 'من → إلى', get: r => r.firstAt, show: r => clockOf(r.firstAt) + ' → ' + clockOf(r.lastAt), type: 'num' },
+  ];
+  const linkAgentColumns = [
+    { title: 'الموظف', get: a => a.name || a.ext, show: a => (a.name || '—') + ' (' + a.ext + ')' },
+    { title: 'مكالمات اتردّ عليها', get: a => a.answered, type: 'num' },
+    { title: 'لعملاء عندهم أوردر أونلاين', get: a => a.withOrder, type: 'num' },
+    { title: 'لعملاء عندهم شكوى', get: a => a.withComplaint, type: 'num' },
+    { title: 'لعملاء كرّروا الاتصال', get: a => a.repeatCalls, type: 'num' },
+  ];
+  async function renderLinks() {
+    const my = token, day = state.to, note = $('linkNote');
+    let d;
+    try { d = await api('/api/link-day?day=' + day); } catch (e) { note.textContent = 'تعذر قراءة الربط: ' + (e.message || e); return; }
+    if (my !== token) return;
+    note.textContent = d.calls ? 'الربط برقم العميل مشفّر (مرصد مش بيحتفظ بالأرقام نفسها). الأوردرات هنا هي أوردرات الموقع وطلبات اللي عدّت على التحويل؛ أوردرات التليفون اللي بتتكتب في Apex مش بتوصل لمرصد فمش داخلة.' : 'لسه مفيش تتبع متسحوب لليوم ده، فمفيش ربط.';
+    $('linkCards').replaceChildren(kpi('عملاء اتصلوا', number.format(d.customers)), kpi('اتصلوا أكتر من مرة', number.format(d.repeatCustomers), d.repeatCustomers ? 'warn' : 'good'),
+      kpi('عملاء عندهم أوردر أونلاين', number.format(d.onlineOrderCustomers), '', number.format(d.callsFromOnlineOrderCustomers) + ' مكالمة'),
+      kpi('عملاء عندهم شكوى', number.format(d.complaintCustomers), d.complaintCustomers ? 'warn' : 'good'),
+      kpi('اتصلوا بعد ما فاتهم', number.format(d.missedAndCalled), '', 'من لوحة متابعة الفايت'),
+      kpi('اتنقل بين موظفين', number.format(d.handedAround), d.handedAround ? 'warn' : 'good', 'نفس العميل ردّ عليه أكتر من موظف'));
+    table($('linkTable'), repeatColumns, d.repeat, { empty: 'مفيش عميل كرّر الاتصال' });
+    table($('linkAgents'), linkAgentColumns, d.agents, { empty: 'مفيش بيانات' });
+  }
+  return { render: async () => { await render(); await renderTraces(); await renderLinks(); } };
 };

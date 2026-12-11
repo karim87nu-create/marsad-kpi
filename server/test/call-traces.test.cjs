@@ -5,7 +5,7 @@ test('trace record keeps who ended the call, ring time, refusals and the team st
     steps: [{ kind: 'enter' }, { kind: 'ring', ext: '4344', ringMs: 0 }, { kind: 'connect', ext: '4338', ringMs: 5000 }, { kind: 'end-caller' }],
     team: [{ ext: '4338', code: 'available' }, { ext: '4344', code: 'available' }, { ext: '4339', code: 'loggedout' }, { ext: '4346', code: 'oncall_in' }] };
   const t = cleanTrace(answered);
-  assert.equal(t.u, '1.1'); assert.equal(t.q, '7671'); assert.equal(t.by, 'caller'); assert.equal(t.ext, '4338'); assert.equal(t.ringMs, 5000);
+  assert.equal(t.u, '1.1'); assert.match(t.who, /^[0-9a-f]{64}$/); assert.ok(!JSON.stringify(t).includes('01008960941')); assert.equal(t.q, '7671'); assert.equal(t.by, 'caller'); assert.equal(t.ext, '4338'); assert.equal(t.ringMs, 5000);
   assert.deepEqual(t.rang.sort(), ['4338', '4344']); assert.deepEqual(t.team, { available: 2, onCall: 1, onBreak: 0, out: 1, other: 0 });
   assert.equal(t.at, Date.UTC(2026, 11, 11, 23, 36, 31));
   const lost = cleanTrace({ call: { uniqueid: '2.2', caller: '010', queue: '7671 · Orders', enteredAt: '2026-12-12 00:51:51', answeredBy: '', endedBy: 'abandoned' }, steps: [{ kind: 'ring', ext: '4344' }, { kind: 'abandon' }], team: [{ code: 'available' }] });
