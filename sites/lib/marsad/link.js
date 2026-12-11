@@ -5,7 +5,7 @@ import { phoneHash } from './call-traces.js';
 
 // traces: call_traces records; orders: [{ who, source, ref, status }] online orders of the day (hash of the customer's phone);
 // complaints: [{ phone, platform, complaintType, orderNo }]; missed: follow items [{ caller, status }]; names: { ext: name }
-export function linkDay({ traces = [], orders = [], complaints = [], missed = [], quality = [], names = {} }) {
+export function linkDay({ traces = [], orders = [], complaints = [], missed = [], quality = [], names = {} }, { repeatAlert = 3 } = {}) {
   const orderBy = new Map(), cmpBy = new Map(), missedBy = new Map();
   for (const o of orders) if (o.who) (orderBy.get(o.who) || orderBy.set(o.who, []).get(o.who)).push(o);
   for (const c of complaints) { const h = phoneHash(c.phone); if (h) (cmpBy.get(h) || cmpBy.set(h, []).get(h)).push(c); }
@@ -34,6 +34,12 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
         endedByAgent: list.filter(t => t.by === 'agent').length });
     }
   }
+  const alerts = [];
+  for (const r of repeat) if (r.calls >= repeatAlert) alerts.push({ kind: 'repeat', text: 'عميل اتصل ' + r.calls + ' مرات' + (r.abandoned ? ' (منهم ' + r.abandoned + ' فاتت)' : '') + (r.complaint ? ' وعنده شكوى' : '') + (r.onlineOrder ? ' وعنده أوردر أونلاين (' + r.onlineOrder + ')' : ''), at: r.lastAt });
+  const freeMiss = traces.filter(t => t && !t.ext && t.by !== 'agent' && t.team && t.team.available > 0).length;
+  if (freeMiss) alerts.push({ kind: 'freeMiss', text: freeMiss + ' مكالمة فاتت وكان فيه موظف متاح في اللحظة دي', at: null });
+  const refusedN = traces.reduce((n, t) => n + ((t && t.refused) || 0) + ((t && t.declined) || 0), 0);
+  if (refusedN) alerts.push({ kind: 'refused', text: refusedN + ' مرة موظف رفض أو ماردّش على مكالمة بترنّ عليه', at: null });
   repeat.sort((a, b) => b.calls - a.calls || (b.complaint ? 1 : 0) - (a.complaint ? 1 : 0));
-  return { ...day, agents: [...agents.values()].map(({ qaSum, ...a }) => ({ ...a, qaPct: a.evaluated ? Math.round(qaSum / a.evaluated * 10) / 10 : null })).sort((a, b) => b.answered - a.answered), repeat: repeat.slice(0, 50), repeatTruncated: repeat.length > 50 };
+  return { ...day, alerts, agents: [...agents.values()].map(({ qaSum, ...a }) => ({ ...a, qaPct: a.evaluated ? Math.round(qaSum / a.evaluated * 10) / 10 : null })).sort((a, b) => b.answered - a.answered), repeat: repeat.slice(0, 50), repeatTruncated: repeat.length > 50 };
 }

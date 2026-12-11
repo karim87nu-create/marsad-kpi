@@ -280,7 +280,15 @@ function setup(app) {
     const complaints = await db.prepare('SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ?').all(day, '').catch(() => []);
     const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
     const quality = await db.prepare("SELECT phone, pct FROM qa_scores WHERE day = ? AND phone IS NOT NULL AND phone != ''").all(day).catch(() => []);
-    return { day, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }), serverNow: iso(ctx.now) };
+    const reasonRows = await db.prepare('SELECT e.name AS employee, cr.reason, COUNT(*) AS n, SUM(cr.status = \'ناجحة\') AS ok FROM call_reasons cr JOIN employees e ON e.id = cr.employee_id WHERE cr.day = ? GROUP BY e.name, cr.reason').all(day).catch(() => []);
+    const byEmp = new Map();
+    for (const r of reasonRows) { const e = byEmp.get(r.employee) || { employee: r.employee, total: 0, ok: 0, reasons: [] }; e.total += r.n; e.ok += r.ok || 0; e.reasons.push({ reason: r.reason, n: r.n }); byEmp.set(r.employee, e); }
+    const reasons = [...byEmp.values()].map(e => ({ ...e, reasons: e.reasons.sort((a, b) => b.n - a.n).slice(0, 4) })).sort((a, b) => b.total - a.total);
+    const hot = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day).catch(() => null);
+    const hotline = hot ? Number(((JSON.parse(hot.data).totals || {}).kinds || {}).Hotline) : NaN;
+    const rep = (await dayHistory(day, ctx.now)).report;
+    const conversion = { hotlineOrders: Number.isFinite(hotline) ? hotline : null, answered: rep ? rep.answered : null, calls: rep ? rep.calls : null };
+    return { day, reasons, conversion, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
   });
 
   app.route('GET', '/api/follow-day', async ctx => {

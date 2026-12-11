@@ -75,6 +75,12 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'لعملاء كرّروا الاتصال', get: a => a.repeatCalls, type: 'num' },
     { title: 'متوسط الجودة لمكالماته المقيَّمة', get: a => a.qaPct == null ? -1 : a.qaPct, show: a => a.qaPct == null ? '—' : a.qaPct + '٪ (' + number.format(a.evaluated) + ')', type: 'num' },
   ];
+  const reasonColumns = [
+    { title: 'الموظف', get: r => r.employee },
+    { title: 'مكالمات مسجّل سببها', get: r => r.total, type: 'num' },
+    { title: 'ناجحة', get: r => r.ok, show: r => number.format(r.ok) + ' (' + Math.round(100 * r.ok / (r.total || 1)) + '٪)', type: 'num' },
+    { title: 'أكتر الأسباب', get: r => r.reasons.map(x => x.reason).join(''), show: r => r.reasons.map(x => x.reason + ' ' + number.format(x.n)).join('، ') },
+  ];
   async function renderLinks() {
     const my = token, day = state.to, note = $('linkNote');
     let d;
@@ -86,6 +92,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('عملاء عندهم شكوى', number.format(d.complaintCustomers), d.complaintCustomers ? 'warn' : 'good'),
       kpi('اتصلوا بعد ما فاتهم', number.format(d.missedAndCalled), '', 'من لوحة متابعة الفايت'),
       kpi('اتنقل بين موظفين', number.format(d.handedAround), d.handedAround ? 'warn' : 'good', 'نفس العميل ردّ عليه أكتر من موظف'));
+    const al = $('linkAlerts'); al.replaceChildren(...d.alerts.map(a => { const p = document.createElement('p'); p.append(pill('تنبيه', 'warn'), ' ' + a.text); return p; }));
+    const cv = d.conversion;
+    if (cv && cv.hotlineOrders != null && cv.answered) $('linkCards').append(kpi('أوردرات الكول سنتر ÷ المكالمات المردود عليها', Math.round(cv.hotlineOrders / cv.answered * 100) + '٪', '', number.format(cv.hotlineOrders) + ' أوردر من ' + number.format(cv.answered) + ' مكالمة (تقريبي: المكالمات فيها استفسارات وشكاوى كمان)'));
+    table($('linkReasons'), reasonColumns, d.reasons, { empty: 'مفيش أسباب مسجّلة لليوم ده' });
     table($('linkTable'), repeatColumns, d.repeat, { empty: 'مفيش عميل كرّر الاتصال' });
     table($('linkAgents'), linkAgentColumns, d.agents, { empty: 'مفيش بيانات' });
   }
