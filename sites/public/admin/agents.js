@@ -36,5 +36,26 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('موظفين عليهم ملاحظة', number.format(t.flagged), t.flagged ? 'warn' : 'good'));
     table($('agentsTable'), columns, d.agents, { empty: when ? 'مفيش دخول مسجّل لليوم ده' : 'مفيش بيانات لليوم ده' });
   }
-  return { render };
+  const sec = ms => ms == null ? '—' : (ms / 1000).toFixed(1).replace('.0', '') + ' ث';
+  const traceColumns = [
+    { title: 'الموظف', get: a => a.name || a.ext, show: a => (a.name || '—') + ' (' + a.ext + ')' },
+    { title: 'ردّ على', get: a => a.answered, type: 'num' },
+    { title: 'سرعة الرد (متوسط الرنين)', get: a => a.avgRingMs == null ? -1 : a.avgRingMs, show: a => sec(a.avgRingMs), type: 'num' },
+    { title: 'هو اللي قفل', get: a => a.endedByAgent, show: a => number.format(a.endedByAgent) + (a.agentEndPct == null ? '' : ' (' + a.agentEndPct + '٪)'), type: 'num' },
+    { title: 'العميل اللي قفل', get: a => a.endedByCaller, type: 'num' },
+    { title: 'رنّ عليه ومردّش', get: a => a.rangNotAnswered, type: 'num' },
+  ];
+  async function renderTraces() {
+    const my = token, day = state.to, note = $('traceNote');
+    let d;
+    try { d = await api('/api/trace-day?day=' + day); } catch (e) { note.textContent = 'تعذر قراءة تتبع المكالمات: ' + (e.message || e); return; }
+    if (my !== token) return;
+    note.textContent = d.traced ? 'مبني على ' + number.format(d.traced) + ' مكالمة اتسحب تتبعها من أرابيكس (بيتسحب كل ٥ دقايق قبل ما أرابيكس يمسحه بعد يومين). «رنّ عليه ومردّش» = رنّ على الموظف والمكالمة اتردّ عليها من حد تاني أو فاتت.' : 'لسه مفيش تتبع متسحوب لليوم ده.';
+    $('traceCards').replaceChildren(kpi('اتردّ عليها', number.format(d.answered)), kpi('قفلها الموظف', number.format(d.endedByAgent)), kpi('قفلها العميل', number.format(d.endedByCaller)),
+      kpi('متوسط الرنين قبل الرد', sec(d.avgRingMs), '', 'من أول رنة لحد الرد'),
+      kpi('فاتت والموظفين متاحين', number.format(d.abandonedWithFree), d.abandonedWithFree ? 'warn' : 'good', 'مكالمات فاتت وكان فيه موظف متاح في اللحظة دي'),
+      kpi('رفض ورنّ ومردّش', number.format(d.refused + d.declined), d.refused + d.declined ? 'warn' : 'good'));
+    table($('traceTable'), traceColumns, d.agents, { empty: 'مفيش بيانات' });
+  }
+  return { render: async () => { await render(); await renderTraces(); } };
 };

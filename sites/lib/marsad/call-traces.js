@@ -1,0 +1,57 @@
+// Karim 12-12: Arabicss keeps each call's trace (who ended it, how long it rang before it was answered, who refused it, and what every employee
+// was doing at that moment) for about two days only. The supervisor's Firefox reads each call's trace once and the server keeps this short
+// record of it, so the data outlives Arabicss's own retention and can be linked to orders, employees and complaints by the call's uniqueid.
+import { cairoToUtc } from './time.js';
+
+const text = (v, n = 80) => String(v ?? '').trim().slice(0, n);
+const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n) : null; };
+const wall = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(text(v, 30)); return m ? cairoToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]) : null; };
+const ENDED = new Set(['agent', 'caller', 'abandoned']);
+
+// One Arabicss trace answer → the short record kept for the call (null when it is not a usable trace).
+export function cleanTrace(raw) {
+  const c = raw && raw.found !== false && raw.call;
+  if (!c || !text(c.uniqueid, 40)) return null;
+  const steps = Array.isArray(raw.steps) ? raw.steps : [], team = Array.isArray(raw.team) ? raw.team : [];
+  const connect = steps.find(s => s && s.kind === 'connect');
+  const rang = [...new Set(steps.filter(s => s && (s.kind === 'ring' || s.kind === 'connect') && s.ext != null).map(s => text(s.ext, 12)))];
+  const by = text(c.endedBy, 20);
+  const queue = /^\d+/.exec(text(c.queue, 40));
+  const state = { available: 0, onCall: 0, onBreak: 0, out: 0, other: 0 };
+  for (const t of team.slice(0, 80)) {
+    const code = text(t && t.code, 30);
+    if (code === 'available') state.available++; else if (code.startsWith('oncall')) state.onCall++;
+    else if (code === 'break') state.onBreak++; else if (code === 'loggedout') state.out++; else state.other++;
+  }
+  return {
+    u: text(c.uniqueid, 40), caller: text(c.caller, 30), q: queue ? queue[0] : '', at: wall(c.enteredAt),
+    by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
+    wait: num(c.waitSec), talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
+    ringMs: connect ? num(connect.ringMs) : null, rang, team: state,
+  };
+}
+
+// The trace records of a business day → what they say about the call centre and about each employee.
+export function summarizeTraces(rows, names = {}) {
+  const day = { calls: 0, answered: 0, endedByAgent: 0, endedByCaller: 0, abandoned: 0, abandonedWithFree: 0, refused: 0, declined: 0, ringMs: [] };
+  const agents = new Map();
+  const of = ext => { if (!agents.has(ext)) agents.set(ext, { ext, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0 }); return agents.get(ext); };
+  for (const r of rows) {
+    if (!r) continue;
+    day.calls++; day.refused += r.refused; day.declined += r.declined;
+    if (r.by === 'abandoned' || (!r.ext && r.by !== 'agent' && r.by !== 'caller')) {
+      day.abandoned++; if (r.team && r.team.available > 0) day.abandonedWithFree++;
+    } else if (r.ext) {
+      day.answered++; if (r.by === 'agent') day.endedByAgent++; else if (r.by === 'caller') day.endedByCaller++;
+      const a = of(r.ext); a.answered++;
+      if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
+      if (r.ringMs != null) { a.ringMs.push(r.ringMs); day.ringMs.push(r.ringMs); }
+    }
+    for (const e of r.rang || []) if (e !== r.ext) of(e).rangNotAnswered++;
+  }
+  const avg = xs => xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
+  return {
+    ...day, ringMs: undefined, avgRingMs: avg(day.ringMs), traced: day.calls,
+    agents: [...agents.values()].map(a => ({ ...a, ringMs: undefined, avgRingMs: avg(a.ringMs), agentEndPct: a.answered ? Math.round(100 * a.endedByAgent / a.answered) : null })).sort((x, y) => y.answered - x.answered),
+  };
+}

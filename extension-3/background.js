@@ -596,12 +596,43 @@ async function collectFollow() {
   } catch (e) { followRetry = true; setState({ followError: e.message || String(e) }); }
   finally { followBusy = false; }
 }
+// Arabicss keeps each call's trace (who ended it, how long it rang, who was free) for about two days only: every few minutes the calls of the
+// business day that Marsad has no trace for yet are read, one small answer each, newest first, a limited batch per round.
+let traceBusy = false, lastTraceRun = 0, traceRetry = false;
+async function collectTraces() {
+  if (traceBusy || !IVR_ROOT || !(await store.get(COLLECTOR, null))) return;
+  traceBusy = true; lastTraceRun = Date.now();
+  try {
+    const today = cairoDate(), days = cairoHour() < 9 ? [cairoDate(Date.now() - 86400000)] : [today];
+    if (cairoHour() < 12) days.push(cairoDate(Date.now() - (cairoHour() < 9 ? 2 : 1) * 86400000));   // the end of yesterday's tail still open
+    let left = 60, more = false;
+    for (const day of days) {
+      const log = scanRows((await newGet('call_history.php?tab=all&from=' + day + '&to=' + day, 90000)).text);
+      const ids = log.map(r => r && r.uniqueid).filter(Boolean).reverse();
+      if (!ids.length) continue;
+      const missing = (await collectorPost({ action: 'trace_missing', date: day, ids })).missing || [];
+      const batch = [];
+      for (const id of missing.slice(0, left)) {
+        const r = await newGet('call_history.php?action=trace&uniqueid=' + encodeURIComponent(id), 20000);
+        let j; try { j = JSON.parse(r.text); } catch { throw Error('رد تتبع المكالمة في أرابيكس الجديد مش مقروء'); }
+        if (j && j.ok && j.found && j.call && Array.isArray(j.steps)) batch.push({ ok: true, found: true, call: j.call, steps: j.steps.map(x => ({ kind: x.kind, ext: x.ext, ringMs: x.ringMs })), team: (j.team || []).map(t => ({ ext: t.ext, code: t.code })) });
+        await new Promise(res => setTimeout(res, 120));
+      }
+      for (let i = 0; i < batch.length; i += 50) await collectorPost({ action: 'traces', date: day, items: batch.slice(i, i + 50) });
+      left -= batch.length; if (missing.length > batch.length) more = true;
+      if (left <= 0) break;
+    }
+    traceRetry = more;   // a backlog is worked off every minute, not every five
+    setState({ lastTrace: new Date().toISOString(), traceError: null });
+  } catch (e) { traceRetry = true; setState({ traceError: e.message || String(e) }); }
+  finally { traceBusy = false; }
+}
 let lastStatusSent = 0;
 async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
   lastStatusSent = Date.now();
   const s = collectorState;
-  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
+  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, lastTrace: s.lastTrace, traceError: s.traceError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
 }
 let lastLiveSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
@@ -650,6 +681,7 @@ setInterval(() => {
   if (Date.now() - lastIvrRun >= (ivrRetry ? 300000 : operating() ? 900000 : 3600000)) collectIvr();
   if (Date.now() - lastAgentsRun >= (agentsRetry ? 300000 : operating() ? 1800000 : 3600000)) collectAgents();
   if (Date.now() - lastFollowRun >= (followRetry ? 300000 : operating() ? 900000 : 3600000)) collectFollow();
+  if (Date.now() - lastTraceRun >= (traceRetry ? 60000 : operating() ? 300000 : 1800000)) collectTraces();
   reportStatus();
 }, 60000);
 setInterval(() => { if (operating()) collectLive(); }, 3000);
@@ -657,6 +689,7 @@ collectHistory(); collectLive();
 setTimeout(collectIvr, 25000);   // after the first history read, not with it
 setTimeout(collectAgents, 45000);
 setTimeout(collectFollow, 65000);
+setTimeout(collectTraces, 85000);
 
 async function collectorMessage(m, sender) {
   const page = browser.runtime.getURL('collector.html');
