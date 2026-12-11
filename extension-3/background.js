@@ -421,10 +421,19 @@ async function collectHistory() {
     const dates = []; for (let d = from; d <= today; d = nextDate(d)) dates.push(d);
     const done = [];
     for (const date of dates) {
-      const [y, m, d] = date.split('-'), v = m + '/' + d + '/' + y;
-      const html = await reports('0002_inbound_calls.php', { method: 'POST', timeout: 90000, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ start_date: v, end_date: v }).toString() });
-      const { header, rows, count } = parseHistory(html, date);
+      let got = null, source = 'new';
+      if (newSiteUp()) {
+        try { got = await historyFromNewSite(date); } catch (e) { newSiteDown(e); }
+      }
+      if (!got) {
+        source = 'old';   // the old report: only while the new site is not answering
+        const [y, m, d] = date.split('-'), v = m + '/' + d + '/' + y;
+        const html = await reports('0002_inbound_calls.php', { method: 'POST', timeout: 90000, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ start_date: v, end_date: v }).toString() });
+        got = parseHistory(html, date);
+      }
+      const { header, rows, count } = got;
       await collectorPost({ rows: [header, ...rows], expectedCount: count, reportDate: date });
+      setState({ historySource: source });
       done.push(date + ': ' + rows.length);
       if (date < today) await store.set(HISTORY_NEXT, nextDate(date));
       setState({ lastHistory: new Date().toISOString(), historyError: null, historyDays: done, message: 'السجل محدث — ' + done.join(' · ') + ' مكالمة' });
@@ -474,6 +483,82 @@ async function collectIvr() {
   } catch (e) { ivrRetry = true; setState({ ivrError: e.message || String(e) }); }
   finally { ivrBusy = false; }
 }
+// ---------- Arabicss new site as the main source of the call log and the live queue (Karim 12-11: «عايز الشغل من الجديد») ----------
+// The pages are turned into the same rows the old report gave, so the server and the admin pages are unchanged. The old report is
+// read only while the new site does not answer (down, signed out, or a page that changed), and the new site is not asked again
+// for 2 minutes after a failure, so a broken site costs one request, not one every 3 seconds.
+let newDownUntil = 0;
+const newSiteUp = () => !!IVR_ROOT && Date.now() >= newDownUntil;
+const newSiteDown = e => { newDownUntil = Date.now() + 120000; setState({ newSiteError: (e && e.message) || String(e) }); };
+async function newGet(path, timeout) {
+  let r;
+  try { r = await request(IVR_ROOT + path, { credentials: 'include', timeout }); }
+  catch (e) { throw Error(e.name === 'AbortError' ? 'أرابيكس الجديد ما ردش في الوقت' : 'تعذر الاتصال بأرابيكس الجديد: ' + e.message); }
+  if (!r.ok) throw Error('أرابيكس الجديد رد بخطأ HTTP ' + r.status);
+  if (/type=["']password/i.test(r.text)) throw Error('سجّل دخول تقارير أرابيكس الجديدة على هذا الجهاز مرة واحدة');
+  return r;
+}
+function scanRows(html) {
+  const k = html.indexOf('var ROWS = ');
+  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش بيانات المكالمات)');
+  const s = k + 11; let depth = 0, end = -1, inStr = false, esc = false;
+  for (let i = s; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '[' || c === '{') depth++;
+    else if (c === ']' || c === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+  }
+  let rows;
+  try { rows = JSON.parse(html.slice(s, end)); } catch { throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة'); }
+  if (!Array.isArray(rows)) throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة');
+  return rows;
+}
+const two = n => String(n).padStart(2, '0');
+const hmsOf = s => (s == null || s === '' || !Number.isFinite(Number(s)) ? '' : two(Math.floor(s / 3600)) + ':' + two(Math.floor(s % 3600 / 60)) + ':' + two(s % 60));
+function clock12(secs) { const t = ((Math.round(secs) % 86400) + 86400) % 86400, h = Math.floor(t / 3600); return two(h % 12 || 12) + ':' + two(Math.floor(t % 3600 / 60)) + ':' + two(t % 60) + (h >= 12 ? ' PM' : ' AM'); }
+const secOfDay = full => { const m = /(\d{2}):(\d{2}):(\d{2})\s*$/.exec(String(full || '')); return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null; };
+function historyRowsFromNew(rows, date) {
+  if (rows.some(r => !r || r.date !== date)) throw Error('تاريخ السجل لا يطابق المطلوب');
+  const header = ['Queue', 'Agent ID', 'Agent Name', 'Call Date', 'Start', 'End', 'Duration', 'Waiting', 'Phone', 'Status'];
+  const out = rows.map(x => {
+    const answered = x.status === 'answered';
+    if (!answered && x.status !== 'abandoned') throw Error('حالة مكالمة غير معروفة في أرابيكس الجديد: ' + x.status);
+    const start = secOfDay(x.startFull || x.enterFull), end = secOfDay(x.endFull);
+    if (!x.qnum || start == null) throw Error('صف مكالمة ناقص في أرابيكس الجديد');
+    return [String(x.qnum), answered && x.aid ? String(x.aid) : 'N/A', answered && x.aname ? String(x.aname) : 'N/A', date, clock12(start), end == null ? '' : clock12(end),
+      answered ? hmsOf(x.dur) : '', hmsOf(x.wait), String(x.phone ?? ''), answered ? 'Success' : 'Abandoned'];
+  });
+  return { header, rows: out, count: out.length };
+}
+async function historyFromNewSite(date) {
+  const r = await newGet('call_history.php?tab=all&from=' + date + '&to=' + date, 90000);
+  return historyRowsFromNew(scanRows(r.text), date);
+}
+// The live monitor's small JSON answer (4 KB): talking calls are «Live Call», callers still in the queue (or ringing) are «On Wait».
+function liveRowsFromNew(j) {
+  if (!j || j.ok !== true || !Array.isArray(j.calls) || !Array.isArray(j.agents) || typeof j.time !== 'string') throw Error('رد المراقبة الحية في أرابيكس الجديد غير معروف');
+  const names = new Map(j.agents.map(a => [String(a.ext), String(a.name || '')]));
+  const now = secOfDay(j.time), date = j.time.slice(0, 10);
+  if (now == null || !/^\d{4}-\d{2}-\d{2}/.test(date)) throw Error('رد المراقبة الحية في أرابيكس الجديد غير معروف');
+  const rows = []; let waiting = 0;
+  for (const c of j.calls) {
+    if (c.dir !== 'in' || !c.queue) continue;
+    const dur = Math.max(0, Number(c.dur) || 0), q = String(c.queue), phone = String(c.party ?? '');
+    if (c.state === 'Talking') rows.push([q, String(c.agent ?? ''), names.get(String(c.agent)) || String(c.agent ?? ''), date, clock12(now - dur), 'N/A', '00:00:00', clock12(now - dur), '00:00:00', phone, 'Live Call']);
+    else if (c.state === 'Ringing' || c.state === 'Waiting') { waiting++; rows.push([q, 'N/A', 'N/A', date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), phone, 'On Wait']); }
+    else throw Error('حالة مكالمة حية غير معروفة في أرابيكس الجديد: ' + c.state);
+  }
+  // The queues say how many are waiting: a caller missing from the list would be a missed alert, so the old report takes over instead.
+  const said = Object.entries(j.queues || {}).filter(([q]) => /^\d+$/.test(q)).reduce((n, [, v]) => n + (Number(v && v.waiting) || 0), 0);
+  if (said > waiting) throw Error('عدد المنتظرين في الطوابير أكبر من المكالمات المعروضة');
+  return rows;
+}
+async function liveFromNewSite() {
+  const r = await newGet('livemon.php?action=data', 15000);
+  let j; try { j = JSON.parse(r.text); } catch { throw Error('رد المراقبة الحية في أرابيكس الجديد مش مقروء'); }
+  return liveRowsFromNew(j);
+}
 let lastStatusSent = 0;
 async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
@@ -488,8 +573,11 @@ async function sendLive(html, observedAt) {
   const doc = new DOMParser().parseFromString('<table><tbody>' + html + '</tbody></table>', 'text/html');
   const rows = [...doc.querySelectorAll('tr')].map(r => [...r.querySelectorAll('td')].map(c => c.textContent.trim())).filter(r => r.length === 11);
   if (html.trim() && !rows.length) throw Error('رد اللايف غير معروف');
-  // Waiting times tick every second; an unchanged queue is resent every 10 s only.
-  const signature = JSON.stringify(rows.map(r => r.filter((_, i) => i !== 6 && i !== 8)));
+  await sendLiveRows(rows, observedAt);
+}
+async function sendLiveRows(rows, observedAt) {
+  // Waiting times tick every second (and the times worked out from them): an unchanged queue is resent every 10 s only.
+  const signature = JSON.stringify(rows.map(r => r.filter((_, i) => i !== 4 && i !== 6 && i !== 7 && i !== 8)));
   if (signature === lastLiveSignature && Date.now() - lastLiveSent < 10000) return;
   lastLiveSignature = signature; lastLiveSent = Date.now();
   const reply = await collectorPost({ action: 'live', rows, capture: { id: crypto.randomUUID(), kind: 'native_report_snapshot', changed: true, observedAt: new Date(observedAt).toISOString(), timeBasis: 'server-clock-v1' } });
@@ -499,8 +587,16 @@ async function collectLive() {
   // While the day's log is being read, the 3-second reader waits (the report page's own refreshes still arrive).
   if (liveBusy || historyBusy || Date.now() - lastNative < 8000 || !(await store.get(COLLECTOR, null)) || !(await clock.ensure())) return;
   liveBusy = true;
-  try { const html = await reports('get_inbound_calls_real_time.php'); await sendLive(html, clock.now()); }
-  catch (e) { setState({ liveError: e.message }); } finally { liveBusy = false; }
+  try {
+    let rows = null, fell = '';
+    if (newSiteUp()) {
+      try { rows = await liveFromNewSite(); }
+      catch (e) { newSiteDown(e); fell = 'أرابيكس الجديد: ' + (e.message || e); }
+    }
+    if (rows) { await sendLiveRows(rows, clock.now()); setState({ liveSource: 'new' }); return; }
+    const html = await reports('get_inbound_calls_real_time.php');   // the old report: only while the new site is not answering
+    await sendLive(html, clock.now()); setState({ liveSource: 'old', liveError: fell || null });
+  } catch (e) { setState({ liveError: e.message }); } finally { liveBusy = false; }
 }
 async function nativeLive(html) {
   if (!(await store.get(COLLECTOR, null)) || !(await clock.ensure())) return { ok: false };
