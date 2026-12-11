@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS call_assignments (call_key TEXT PRIMARY KEY, employee
 CREATE TABLE IF NOT EXISTS orders_days (day TEXT PRIMARY KEY, data TEXT NOT NULL, received_at INTEGER NOT NULL);
 -- Karim 12-11: Arabicss «Not Queued» calls (the voice menu drops), one row per calendar date, replaced by each read of the page.
 CREATE TABLE IF NOT EXISTS ivr_days (date TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_days (date TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS site_orders (id INTEGER PRIMARY KEY, day TEXT NOT NULL, status TEXT, fulfillment TEXT, total REAL, created_at INTEGER NOT NULL, modified_at INTEGER, notes_at INTEGER, received_at INTEGER, transfer_at INTEGER, branch TEXT, out_at INTEGER, driver TEXT, delivered_at INTEGER, scheduled INTEGER NOT NULL DEFAULT 0, scheduled_at INTEGER, transfers INTEGER, gone_at INTEGER);
 CREATE INDEX IF NOT EXISTS site_orders_day ON site_orders(day);
 CREATE TABLE IF NOT EXISTS site_cancel_notes (site_id INTEGER PRIMARY KEY, reason TEXT, at INTEGER);

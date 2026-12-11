@@ -151,6 +151,7 @@
   const ROSTER = window.MarsadRoster({ api, h, $, canWrite: () => canWrite(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const QA = window.MarsadQa({ api, h, $, table, pill, kpi, state, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
+  const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill });
   const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
   const CS = window.MarsadCs({ api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const PERFORMANCE = window.MarsadPerformance({ api, h, $, table, kpi, state, exportSheets, showError });
@@ -405,6 +406,7 @@
   // ---------- الحضور والبريك ----------
   const att = {};
   async function renderAttendance() {
+    AGENTS.render();   // Karim 12-12: the same day as Arabicss records it (logins, breaks, occupancy)
     const d = await dayData(), w = d.window;
     const people = [...new Set([...d.employees.map(e => e.employeeId), ...d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId)])];
     const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => Math.min(...a.segments.map(x => x.from)) - Math.min(...b.segments.map(x => x.from)));

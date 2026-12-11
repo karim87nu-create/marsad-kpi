@@ -5,6 +5,7 @@ import { advanceWaitState, unpackWaitState, waitsForDay } from './queue-wait.js'
 import { readSheet } from './xlsx-read.js';
 import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
+import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
 const LIVE_FRESH_MS = 15000;
@@ -163,12 +164,19 @@ function setup(app) {
       await db.prepare('INSERT INTO ivr_days (date, data, at) VALUES (?,?,?) ON CONFLICT(date) DO UPDATE SET data = excluded.data, at = excluded.at').run(b.date, JSON.stringify(rows), ctx.now);
       return { ok: true, rows: rows.length };
     }
+    if (b.action === 'agents') {
+      // Karim 12-12: the business day's logins and breaks, read from Arabicss «Agent Data» by the supervisor's Firefox.
+      if (!validDate(b.date)) fail(400, 'invalid_date');
+      const data = cleanAgentRows({ sessions: b.sessions, breaks: b.breaks });
+      await db.prepare('INSERT INTO agent_days (date, data, at) VALUES (?,?,?) ON CONFLICT(date) DO UPDATE SET data = excluded.data, at = excluded.at').run(b.date, JSON.stringify(data), ctx.now);
+      return { ok: true, sessions: data.sessions.length, breaks: data.breaks.length, skipped: data.skipped };
+    }
     if (b.action === 'status') {
       // What the collector PC last saw (its own errors included), for the system page.
       const st = b.state && typeof b.state === 'object' ? b.state : {};
       const clip = v => v == null ? null : String(v).slice(0, 400);
       const value = { receivedAt: iso(ctx.now), version: clip(st.version), lastHistory: clip(st.lastHistory), historyError: clip(st.historyError), liveError: clip(st.liveError),
-        historyDays: Array.isArray(st.historyDays) ? st.historyDays.slice(0, 10).map(clip) : [], lastIvr: clip(st.lastIvr), ivrError: clip(st.ivrError) };
+        historyDays: Array.isArray(st.historyDays) ? st.historyDays.slice(0, 10).map(clip) : [], lastIvr: clip(st.lastIvr), ivrError: clip(st.ivrError), lastAgents: clip(st.lastAgents), agentsError: clip(st.agentsError), liveSource: clip(st.liveSource), historySource: clip(st.historySource), newSiteError: clip(st.newSiteError) };
       await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('collector_status', JSON.stringify(value));
       return { ok: true };
     }
@@ -216,6 +224,22 @@ function setup(app) {
     const answered = h.records.filter(r => A.classify(r).answered && r.startMs != null && r.phone).map(r => ({ phone: digits(r.phone), at: r.startMs }));
     const at = got.filter(Boolean).reduce((m, g) => Math.max(m, g.at), 0);
     return { ...buildIvrDay(day, byDate, { minSec: TUNE.ivrMinSec, answered }), kinds: IVR_KINDS, receivedAt: at ? iso(at) : null, serverNow: iso(ctx.now) };
+  });
+
+  // Karim 12-12: hours logged in, breaks, net time and the share spent talking, per extension, from Arabicss, set against Marsad's own sessions.
+  app.route('GET', '/api/agent-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const w = dayWindow(day);
+    const got = await db.prepare('SELECT data, at FROM agent_days WHERE date = ?').get(day);
+    const data = got ? JSON.parse(got.data) : { sessions: [], breaks: [] };
+    const h = await dayHistory(day, ctx.now), talk = {}, calls = {};
+    for (const r of h.records) if (A.classify(r).answered && r.extension) { talk[r.extension] = (talk[r.extension] || 0) + (r.durationSeconds || 0); calls[r.extension] = (calls[r.extension] || 0) + 1; }
+    const own = (await db.prepare('SELECT s.extension AS ext, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start))
+      .filter(r => r.ext).map(r => ({ ext: r.ext, name: r.name, from: r.f, to: r.t }));
+    const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin });
+    return { ...out, receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
   });
 
   app.route('GET', '/api/history', async ctx => {

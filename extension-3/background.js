@@ -498,10 +498,10 @@ async function newGet(path, timeout) {
   if (/type=["']password/i.test(r.text)) throw Error('سجّل دخول تقارير أرابيكس الجديدة على هذا الجهاز مرة واحدة');
   return r;
 }
-function scanRows(html) {
-  const k = html.indexOf('var ROWS = ');
-  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش بيانات المكالمات)');
-  const s = k + 11; let depth = 0, end = -1, inStr = false, esc = false;
+function scanVar(html, name, what) {
+  const k = html.indexOf('var ' + name + ' = ');
+  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش ' + what + ')');
+  const s = k + name.length + 7; let depth = 0, end = -1, inStr = false, esc = false;
   for (let i = s; i < html.length; i++) {
     const c = html[i];
     if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
@@ -510,10 +510,11 @@ function scanRows(html) {
     else if (c === ']' || c === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
   }
   let rows;
-  try { rows = JSON.parse(html.slice(s, end)); } catch { throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة'); }
-  if (!Array.isArray(rows)) throw Error('بيانات المكالمات في صفحة أرابيكس الجديدة مش مقروءة');
+  try { rows = JSON.parse(html.slice(s, end)); } catch { throw Error('بيانات ' + what + ' في صفحة أرابيكس الجديدة مش مقروءة'); }
+  if (!Array.isArray(rows)) throw Error('بيانات ' + what + ' في صفحة أرابيكس الجديدة مش مقروءة');
   return rows;
 }
+const scanRows = html => scanVar(html, 'ROWS', 'بيانات المكالمات');
 const two = n => String(n).padStart(2, '0');
 const hmsOf = s => (s == null || s === '' || !Number.isFinite(Number(s)) ? '' : two(Math.floor(s / 3600)) + ':' + two(Math.floor(s % 3600 / 60)) + ':' + two(s % 60));
 function clock12(secs) { const t = ((Math.round(secs) % 86400) + 86400) % 86400, h = Math.floor(t / 3600); return two(h % 12 || 12) + ':' + two(Math.floor(t % 3600 / 60)) + ':' + two(t % 60) + (h >= 12 ? ' PM' : ' AM'); }
@@ -559,12 +560,29 @@ async function liveFromNewSite() {
   let j; try { j = JSON.parse(r.text); } catch { throw Error('رد المراقبة الحية في أرابيكس الجديد مش مقروء'); }
   return liveRowsFromNew(j);
 }
+// The employees' logins and breaks (Arabicss «Agent Data»): two pages of the business day, every 30 minutes in operating hours, hourly at night.
+let agentsBusy = false, lastAgentsRun = 0, agentsRetry = false;
+async function collectAgents() {
+  if (agentsBusy || !IVR_ROOT || !(await store.get(COLLECTOR, null))) return;
+  agentsBusy = true; lastAgentsRun = Date.now();
+  try {
+    const day = cairoHour() < 9 ? cairoDate(Date.now() - 86400000) : cairoDate(), to = cairoDate();
+    const page = async view => (await newGet('agent_data.php?view=' + view + '&from=' + day + '&to=' + to, 60000)).text;
+    const cells = (html, n) => scanVar(html, 'AD_ROWS', 'بيانات الموظفين').map(r => r && r.cells).filter(c => Array.isArray(c) && c.length >= n);
+    const sessions = cells(await page('login'), 5).map(c => [c[0], c[2], c[1], c[3], c[4]]);
+    const breaks = cells(await page('breaks'), 6).map(c => [c[0], c[2], c[1], c[3], c[4], c[5]]);
+    await collectorPost({ action: 'agents', date: day, sessions, breaks });
+    agentsRetry = false;
+    setState({ lastAgents: new Date().toISOString(), agentsError: null });
+  } catch (e) { agentsRetry = true; setState({ agentsError: e.message || String(e) }); }
+  finally { agentsBusy = false; }
+}
 let lastStatusSent = 0;
 async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
   lastStatusSent = Date.now();
   const s = collectorState;
-  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError } }).catch(() => {});
+  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
 }
 let lastLiveSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
@@ -611,11 +629,13 @@ setInterval(() => {
   const every = historyRetry ? 180000 : operating() ? 900000 : 3600000;
   if (Date.now() - lastHistoryRun >= every) collectHistory();
   if (Date.now() - lastIvrRun >= (ivrRetry ? 300000 : operating() ? 900000 : 3600000)) collectIvr();
+  if (Date.now() - lastAgentsRun >= (agentsRetry ? 300000 : operating() ? 1800000 : 3600000)) collectAgents();
   reportStatus();
 }, 60000);
 setInterval(() => { if (operating()) collectLive(); }, 3000);
 collectHistory(); collectLive();
 setTimeout(collectIvr, 25000);   // after the first history read, not with it
+setTimeout(collectAgents, 45000);
 
 async function collectorMessage(m, sender) {
   const page = browser.runtime.getURL('collector.html');

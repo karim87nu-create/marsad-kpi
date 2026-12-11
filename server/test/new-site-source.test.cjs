@@ -5,7 +5,7 @@ const src = fs.readFileSync(path.join(__dirname, '../../extension-3/background.j
 const block = src.slice(src.indexOf('let newDownUntil = 0;'), src.indexOf('let lastStatusSent'));
 const load = () => {
   const ctx = { JSON, Error, String, Number, Array, Map, Math, Date, Object, Promise, IVR_ROOT: 'https://x/', setState() {}, request: async () => { throw Error('no network'); } };
-  return vm.runInNewContext(block + ';({ historyRowsFromNew, liveRowsFromNew, scanRows, newSiteUp, newSiteDown, clock12 })', ctx);
+  return vm.runInNewContext(block + ';({ historyRowsFromNew, liveRowsFromNew, scanRows, scanVar, newSiteUp, newSiteDown, clock12 })', ctx);
 };
 const answered = { id: '1', qnum: '7671', aid: '4346', aname: 'Rawan-Khaled', date: '2026-12-10', enterFull: '2026-12-10 23:54:00', startFull: '2026-12-10 23:54:04', endFull: '2026-12-10 23:54:38', dur: 34, wait: 4, phone: '01061819300', status: 'answered' };
 const lost = { id: '2', qnum: '7673', aid: '', aname: '', date: '2026-12-10', enterFull: '2026-12-10 22:43:10', startFull: '', endFull: '2026-12-10 22:43:15', dur: null, wait: 5, phone: '01276849380', status: 'abandoned' };
@@ -52,4 +52,14 @@ test('a live answer that may hide a waiting caller is refused so the old report 
 test('after a failure the new site is left alone for 2 minutes', () => {
   const { newSiteUp, newSiteDown } = load();
   assert.equal(newSiteUp(), true); newSiteDown(Error('x')); assert.equal(newSiteUp(), false);
+});
+
+test('12-12: the «Agent Data» pages are read as text: AD_ROWS cells, a changed or broken page is an error', () => {
+  const { scanVar } = load();
+  const page = '<script>var AD_COLS = ["Date","Agent"];\nvar AD_ROWS = [{"k":"a","cells":["2026-12-10","Rawan [x]"],"agg":{}},{"k":"b","cells":["2026-12-10","Ahmed"],"agg":{}}];\nvar AD_FOOT = {"name":"x"};</script>';
+  const rows = scanVar(page, 'AD_ROWS', 'بيانات الموظفين');
+  assert.equal(rows.length, 2); assert.equal(rows[0].cells[1], 'Rawan [x]');
+  assert.equal(scanVar('<script>var AD_ROWS = [];</script>', 'AD_ROWS', 'x').length, 0);
+  assert.throws(() => scanVar('<html>nothing</html>', 'AD_ROWS', 'بيانات الموظفين'), /اتغير/);
+  assert.throws(() => scanVar('<script>var AD_ROWS = [{"k":</script>', 'AD_ROWS', 'بيانات الموظفين'), /مش مقروءة/);
 });
