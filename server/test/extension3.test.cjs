@@ -225,7 +225,8 @@ test('extension 3 collector: linked from the admin page, sends the day history a
   const root = 'http://127.0.0.1:' + reports.address().port + '/';
   try {
     const admin = await t.admin();
-    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'");
+    const newRoot = '';   // this test is the old report path: the new site is not asked (its own test is below)
+    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
     const store = {}, listeners = [];
     const browser = { storage: { local: { get: async k => ({ [k]: structuredClone(store[k]) }), set: async o => { Object.assign(store, structuredClone(o)); } } },
       runtime: { onMessage: { addListener: f => listeners.push(f) }, onInstalled: { addListener: () => {} }, getURL: x => 'moz-extension://x/' + x },
@@ -252,6 +253,64 @@ test('extension 3 collector: linked from the admin page, sends the day history a
     // Another site cannot link a collector.
     await assert.rejects(send({ type: 'COLLECTOR_LINK', ...tok }, 'https://evil.example/'));
   } finally { reports.close(); await t.close(); }
+});
+
+
+test('extension 3 collector: the new Arabicss site is the main source (Karim 12-11); the old report is not asked', { skip: !JSDOM && 'jsdom not installed' }, async () => {
+  const http = require('node:http');
+  const t = await start({ at: Date.now() });
+  Object.defineProperty(t.clock, 'now', { get: () => Date.now(), set() {} });
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  let oldHits = 0;
+  const reports = http.createServer((req, res) => { oldHits++; res.statusCode = 500; res.end('old report must not be asked'); });
+  const site = http.createServer((req, res) => {
+    if (req.url.includes('livemon.php')) {
+      const hms = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date());
+      return res.end(JSON.stringify({ ok: true, time: date + ' ' + hms, agents: [{ ext: 2001, name: 'Agent-One' }], queues: { 7671: { waiting: 0 } }, calls: [{ state: 'Talking', dir: 'in', party: '0100', agent: '2001', queue: '7671', dur: 9 }] }));
+    }
+    const m = /from=(\d{4}-\d{2}-\d{2})/.exec(req.url), d = m ? m[1] : date;
+    const rows = [{ id: '1', qnum: '7671', aid: '2001', aname: 'Agent-One', date: d, enterFull: d + ' 10:00:00', startFull: d + ' 10:00:04', endFull: d + ' 10:02:00', dur: 116, wait: 4, phone: '0111', status: 'answered' },
+      { id: '2', qnum: '7671', aid: '', aname: '', date: d, enterFull: d + ' 11:00:00', startFull: '', endFull: d + ' 11:00:06', dur: null, wait: 6, phone: '0112', status: 'abandoned' }];
+    res.end('<html><script>var ROWS = ' + JSON.stringify(rows) + ';</script></html>');
+  });
+  await new Promise(r => site.listen(0, r));
+  await new Promise(r => reports.listen(0, r));
+  const root = 'http://127.0.0.1:' + reports.address().port + '/', siteRoot = 'http://127.0.0.1:' + site.address().port + '/';
+  try {
+    const admin = await t.admin();
+    const newRoot = siteRoot;
+    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
+    const store = {}, listeners = [];
+    const browser = { storage: { local: { get: async k => ({ [k]: structuredClone(store[k]) }), set: async o => { Object.assign(store, structuredClone(o)); } } },
+      runtime: { onMessage: { addListener: f => listeners.push(f) }, onInstalled: { addListener: () => {} }, getURL: x => 'moz-extension://x/' + x },
+      tabs: { query: async () => [], onRemoved: { addListener() {} }, sendMessage: async () => {} }, browserAction: { onClicked: { addListener() {} } }, notifications: { create: async () => {} } };
+    const { JSDOM: J } = require('jsdom'), parser = new J('').window.DOMParser;
+    const bg = { console, URL, URLSearchParams, AbortController, AbortSignal, setTimeout, clearTimeout, setInterval, performance, crypto: globalThis.crypto, Intl, Date, JSON, Math, Promise, Error, Number, String, Array, Object, Map, Set, structuredClone, DOMParser: parser, fetch, browser };
+    bg.globalThis = bg; vm.createContext(bg);
+    for (const f of ['config.js', 'background.js']) vm.runInContext(read(f), bg, { filename: f });
+    const tok = (await admin('POST', '/api/history', { action: 'token' })).body;
+    const send = async (m, url) => { for (const f of listeners) { const r = await f(m, { url }); if (r !== undefined) return r; } };
+    assert.equal((await send({ type: 'COLLECTOR_LINK', ...tok }, 'https://karim87nu-create.github.io/marsad-kpi/v2/')).ok, true);
+    for (let i = 0; i < 100; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
+    const h = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()))).body;
+    assert.equal(h.live.records.length, 1);
+    assert.equal(h.live.records[0][10], 'Live Call');
+    assert.equal(h.live.records[0][2], 'Agent-One');
+    assert.equal(h.live.stale, false);
+    const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html');
+    assert.equal(status.linked, true, JSON.stringify(status));
+    assert.ok(status.lastHistory, JSON.stringify(status));
+    assert.ok(t.app.db.raw.prepare('SELECT COUNT(*) n FROM history_reports').get().n >= 1);
+    assert.equal(oldHits, 0, 'the old report is not asked while the new site answers');
+    const day = (await admin('GET', '/api/history?date=' + date + '&all=1')).body;
+    assert.deepEqual(day.records.map(r => r.status).sort(), ['Abandoned', 'Success']);
+    for (let i = 0; i < 50 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
+    const reported = JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().value);
+    assert.equal(reported.historyError, null);
+    assert.equal((await admin('GET', '/api/system')).body.collector.report.version, reported.version);
+    // Another site cannot link a collector.
+    await assert.rejects(send({ type: 'COLLECTOR_LINK', ...tok }, 'https://evil.example/'));
+  } finally { reports.close(); site.close(); await t.close(); }
 });
 
 
