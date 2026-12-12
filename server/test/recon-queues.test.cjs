@@ -62,3 +62,17 @@ test('12-12: the other Arabicss pages and the full call trace are kept and read 
     assert.equal((await admin('GET', '/api/trace-raw?u=nope')).status, 400);
   } finally { await t.close(); }
 });
+
+test('12-12: the Arabicss pages screen reads a kept page back and says when there is none', async () => {
+  const t = await start({ at: Date.UTC(2026, 11, 12, 12, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
+    assert.equal((await admin('GET', '/api/arabicss-page?day=2026-12-12&view=inbound')).body.found, false);
+    await push({ action: 'pages', date: '2026-12-12', pages: { inbound: { cols: ['Agent', 'Ext'], rows: [['Ali', '4344']] } } });
+    const r = (await admin('GET', '/api/arabicss-page?day=2026-12-12&view=inbound')).body;
+    assert.equal(r.found, true); assert.deepEqual(r.rows, [['Ali', '4344']]); assert.deepEqual(r.cols, ['Agent', 'Ext']);
+    assert.equal((await admin('GET', '/api/arabicss-page?day=2026-12-12&view=BAD!')).status, 400);
+    assert.equal((await t.call('GET', '/api/arabicss-page?day=2026-12-12&view=inbound')).status, 401);
+  } finally { await t.close(); }
+});

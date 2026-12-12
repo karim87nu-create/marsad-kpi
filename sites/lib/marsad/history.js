@@ -436,6 +436,20 @@ function setup(app) {
     return { found: true, call: d.call || null, steps: d.steps || [], team: (d.team || []).map(t => ({ ...t, name: names[String(t.ext)] || t.name || '' })) };
   });
 
+  // The other Arabicss pages the collector keeps day by day (agent totals, inbound, outbound, softphone, overview, outbound and transfer calls).
+  app.route('GET', '/api/arabicss-page', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now), view = String(ctx.query.view || '');
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    if (!/^[a-z_]{3,20}$/.test(view)) fail(400, 'صفحة غير معروفة');
+    const row = await db.prepare('SELECT data, at FROM arabicss_pages WHERE day = ? AND view = ?').get(day, view);
+    if (!row) return { found: false, day, view };
+    let d = {}; try { d = JSON.parse(row.data); } catch {}
+    const names = await marsadNames(ctx.now), byEn = {};
+    for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const x of (JSON.parse(r.data).sessions || [])) if (x.ext && x.name && names[String(x.ext)]) byEn[String(x.name).trim()] = names[String(x.ext)];
+    return { found: true, day, view, cols: d.cols || [], rows: d.rows || [], at: iso(row.at), names, byEn };
+  });
+
   app.route('GET', '/api/agent-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
