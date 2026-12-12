@@ -495,5 +495,5 @@ test('website branch that is not the address branch: stays with staff, trial cou
     TUNE.autoSiteBranchFix = 2;
     const on = decide(order, X2); assert.equal(on.ok, true, on.why.join(' ')); assert.equal(on.body.branchNo, 2); assert.match(on.warnings.join(' '), /اتسجل على الفرع اللي راحله/);
     const noArea = decide(order, X); assert.equal(noArea.ok, false);   // the area is not listed for the branch it went to: still staff
-  } finally { TUNE.autoSiteBranchFix = 0; }
+  } finally { TUNE.autoSiteBranchFix = 2; }
 });
