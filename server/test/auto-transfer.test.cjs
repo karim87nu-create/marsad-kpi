@@ -482,10 +482,10 @@ test('Gardenia City uses the incoming website branch and only its own Apex area 
   assert.match(blankFee.why.join(' '), /ملهاش سعر توصيل/);
 });
 
-test('website branch that is not the address branch: stays with staff, trial counts it, mode 2 goes by the branch the order went to', () => {
+test('website branch that is not the address branch: stays with staff, trial counts it, mode 2 goes by the address branch', () => {
   const { TUNE } = require('../src/tune.js');
   const order = base({ source: 'site', apexBranch: 2, branchRule: 1, customer: { name: 'عميل تجريبي', phone: '01000000001', address: 'التجمع الخامس شارع التسعين عمارة ٥', siteArea: 'التجمع الخامس' }, areaGuess: { no: 218, how: 'name' } });
-  const X2 = { ...X, locations: [...X.locations, { no: 218, name: 'التجمع الخامس', branch: 2, service: 20 }] };
+  const X2 = X;
   const MSG = /الفرع على الموقع مش فرع العنوان/;
   try {
     TUNE.autoSiteBranchFix = 0;
@@ -493,7 +493,7 @@ test('website branch that is not the address branch: stays with staff, trial cou
     TUNE.autoSiteBranchFix = 1;
     const trial = decide(order, X2); assert.equal(trial.ok, false); assert.match(trial.why.join(' '), /كان هيتحوّل آلي لو التصحيح شغّال/);
     TUNE.autoSiteBranchFix = 2;
-    const on = decide(order, X2); assert.equal(on.ok, true, on.why.join(' ')); assert.equal(on.body.branchNo, 2); assert.match(on.warnings.join(' '), /اتسجل على الفرع اللي راحله/);
-    const noArea = decide(order, X); assert.equal(noArea.ok, false);   // the area is not listed for the branch it went to: still staff
+    const on = decide(order, X2); assert.equal(on.ok, true, on.why.join(' ')); assert.equal(on.body.branchNo, 1); assert.match(on.warnings.join(' '), /اتسجل على فرع العنوان/);
+    const noArea = decide(order, { ...X, locations: X.locations.filter(l => l.no !== 218) }); assert.equal(noArea.ok, false);   // the area is not listed on Apex: still staff
   } finally { TUNE.autoSiteBranchFix = 2; }
 });
