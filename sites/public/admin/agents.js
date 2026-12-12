@@ -86,8 +86,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     try { d = await api('/api/insights-day?day=' + day); } catch (e) { $('missNote').textContent = 'تعذر قراءة أسباب الفوات: ' + (e.message || e); return; }
     if (my !== tk.renderMisses) return;
     const m = d.misses;
-    $('missNote').textContent = d.traced ? 'مبني على تتبع ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
-    $('missCards').replaceChildren(kpi('مكالمات فاتت (متتبّعة)', number.format(m.missed), m.missed ? 'warn' : 'good'));
+    $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها (مين رنّ عليه ومين رفض). مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
+    $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'));
     table($('missTable'), [{ title: 'السبب', get: c => c.label }, { title: 'العدد', get: c => c.n, type: 'num' }, { title: 'النسبة', get: c => c.pct, show: c => c.pct + '٪', type: 'num' },
       { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
   }

@@ -3,13 +3,14 @@
 import { phoneHash } from './call-traces.js';
 
 export const MISS_CAUSES = {
-  quick: 'العميل قفل بسرعة', nobody: 'مفيش موظف داخل', freeNotRung: 'موظف متاح والمكالمة ماتوزّعتش عليه', ringedNoAnswer: 'رنّ على موظف ومردّش',
+  quick: 'العميل قفل بسرعة', nobody: 'مفيش موظف داخل', freeNotRung: 'موظف متاح والمكالمة ماتوزّعتش عليه', refused: 'موظف رفض المكالمة', ringedNoAnswer: 'رنّ على موظف ومردّش',
   busy: 'كل الموظفين على مكالمات', breaks: 'الموظفين على بريك والطابور مستني', other: 'سبب غير واضح',
 };
 export function missCause(t, { quickSec = 10 } = {}) {
   const s = t.team || {}, loggedIn = (s.available || 0) + (s.onCall || 0) + (s.onBreak || 0) + (s.other || 0);
   if (t.gave != null && t.gave <= quickSec) return 'quick';
   if (loggedIn === 0) return 'nobody';
+  if ((t.refused || 0) + (t.declined || 0) > 0) return 'refused';
   if ((t.rang || []).length) return 'ringedNoAnswer';
   if ((s.available || 0) > 0) return 'freeNotRung';
   if ((s.onBreak || 0) > 0 && !(s.onCall || 0)) return 'breaks';
@@ -23,7 +24,8 @@ export function summarizeMisses(traces, opts = {}) {
     if (t.at) { const h = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t.at)); (byHour[h] = byHour[h] || {})[c] = (byHour[h][c] || 0) + 1; }
   }
   const list = Object.entries(causes).map(([k, n]) => ({ key: k, label: MISS_CAUSES[k], n, pct: missed.length ? Math.round(100 * n / missed.length) : 0, real: k !== 'quick' })).sort((a, b) => b.n - a.n);
-  return { missed: missed.length, causes: list, byHour: Object.entries(byHour).sort().map(([h, c]) => ({ hour: Number(h), ...c })) };
+  const refusals = causes.refused || 0;   // Karim 12-12: every lost call is either missed or refused by an employee, from Arabicss's own trace
+  return { missed: missed.length - refusals, refused: refusals, lost: missed.length, causes: list, byHour: Object.entries(byHour).sort().map(([h, c]) => ({ hour: Number(h), ...c })) };
 }
 
 // orders: [{ who, source, ref, branch, createdAt, deliveredAt, cancelled }] — which stage was each customer's order in when he called?

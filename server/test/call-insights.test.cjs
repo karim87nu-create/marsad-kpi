@@ -15,3 +15,9 @@ test('trace keeps how long a caller waited before giving up', async () => {
   const t = cleanTrace({ call: { uniqueid: '9', queue: '7671 · Orders', enteredAt: '2026-12-12 00:51:51', endedBy: 'abandoned', answeredBy: '' }, steps: [{ kind: 'abandon', dur: '1m 5s' }], team: [] });
   assert.equal(t.gave, 65);
 });
+test('a lost call someone refused is counted as a refusal, not as missed', async () => {
+  const m = await import('../src/call-insights.js');
+  const base = { ext: '', by: 'abandoned', gave: 30, team: { available: 1, onCall: 0, onBreak: 0 } };
+  const r = m.summarizeMisses([{ ...base, refused: 1, rang: ['4344'] }, { ...base, rang: ['4344'] }, { ...base }]);
+  assert.equal(r.lost, 3); assert.equal(r.refused, 1); assert.equal(r.missed, 2);
+});
