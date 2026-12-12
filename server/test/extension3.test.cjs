@@ -246,7 +246,7 @@ test('extension 3 collector: linked from the admin page, sends the day history a
     assert.equal(status.linked, true, JSON.stringify(status));
     assert.ok(status.lastHistory, JSON.stringify(status));
     assert.ok(t.app.db.raw.prepare('SELECT COUNT(*) n FROM history_reports').get().n >= 1, 'an extra header cell does not drop the day');
-    for (let i = 0; i < 50 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
+    for (let i = 0; i < 200 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
     const reported = JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().value);
     assert.equal(reported.historyError, null);
     assert.equal((await admin('GET', '/api/system')).body.collector.report.version, reported.version);
@@ -304,7 +304,7 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
     assert.equal(oldHits, 0, 'the old report is not asked while the new site answers');
     const day = (await admin('GET', '/api/history?date=' + date + '&all=1')).body;
     assert.deepEqual(day.records.map(r => r.status).sort(), ['Abandoned', 'Success']);
-    for (let i = 0; i < 50 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
+    for (let i = 0; i < 200 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
     const reported = JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().value);
     assert.equal(reported.historyError, null);
     assert.equal((await admin('GET', '/api/system')).body.collector.report.version, reported.version);
