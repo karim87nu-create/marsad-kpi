@@ -5,8 +5,10 @@
 //  - how many are on the shift table, and (for a day that passed) how many actually worked and how many calls came.
 import { addDays, businessDay, validDate, iso, dayWindow, RULES } from './time.js';
 import * as A from './arabicss.js';
+import { TUNE } from './tune.js';
 
-const SLOT_MS = 30 * 60000, SLA = 0.9, SLA_S = 10, WRAP_S = 15, WEIGHTS = [4, 3, 2, 1];
+// The answer target (share answered within some seconds) and the wrap-up time after a call come from the admin page (إعدادات التشغيل).
+const SLOT_MS = 30 * 60000, WEIGHTS = [4, 3, 2, 1];
 const r1 = v => v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10;
 
 // Erlang C: the share of calls answered within `t` seconds with `n` agents, `a` erlangs of traffic and `aht` seconds.
@@ -18,10 +20,10 @@ export function serviceLevel(n, a, aht, t) {
   const pw = top / (sum + top);
   return 1 - pw * Math.exp(-(n - a) * t / aht);
 }
-export function agentsNeeded(calls, aht, slotSeconds = SLOT_MS / 1000) {
+export function agentsNeeded(calls, aht, slotSeconds = SLOT_MS / 1000, sla = TUNE.forecastSlaPct / 100, slaSeconds = TUNE.forecastSlaSec) {
   if (!calls || !aht) return 0;
   const a = calls * aht / slotSeconds;
-  for (let n = Math.max(1, Math.ceil(a)); n < 60; n++) if (serviceLevel(n, a, aht, SLA_S) >= SLA) return n;
+  for (let n = Math.max(1, Math.ceil(a)); n < 60; n++) if (serviceLevel(n, a, aht, slaSeconds) >= sla) return n;
   return 60;
 }
 
@@ -87,7 +89,7 @@ function setup(app) {
     const sumDays = async (from, n) => { let s = 0, k = 0; for (let i = 0; i < n; i++) { const c = await callsBySlot(addDays(from, -i), now); if (c.total != null) { s += c.total; k++; } } return k ? s / k : null; };
     const recent = await sumDays(addDays(ref, -1), 7), before = await sumDays(addDays(ref, -8), 7);
     const trend = recent && before ? Math.min(1.2, Math.max(0.8, recent / before)) : 1;
-    const ahts = calls.map(c => c.aht).filter(Boolean), aht = (ahts.length ? ahts.reduce((a, b) => a + b, 0) / ahts.length : 120) + WRAP_S;
+    const ahts = calls.map(c => c.aht).filter(Boolean), aht = (ahts.length ? ahts.reduce((a, b) => a + b, 0) / ahts.length : 120) + TUNE.forecastWrapSec;
     const fc = blend(calls), fo = blend(orders);
     const slots = slotsOf(day), rostered = await rosteredBySlot(day);
     const happened = day <= businessDay(now);
@@ -99,7 +101,7 @@ function setup(app) {
     });
     const tot = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
     const mape = actual?.total ? (() => { const p = rows.filter(r => r.actualCalls); return p.length ? r1(p.reduce((a, r) => a + Math.abs((r.calls || 0) - r.actualCalls) / r.actualCalls, 0) / p.length * 100) : null; })() : null;
-    return { day, basedOn: past, trend: r1(trend), aht: Math.round(aht), sla: { share: SLA * 100, seconds: SLA_S }, rows,
+    return { day, basedOn: past, trend: r1(trend), aht: Math.round(aht), sla: { share: TUNE.forecastSlaPct, seconds: TUNE.forecastSlaSec }, rows,
       totals: { calls: r1(tot('calls')), orders: r1(tot('orders')), actualCalls: actual?.total ?? null, needHours: r1(tot('need') / 2), rosteredHours: r1(tot('rostered') / 2), staffedHours: staffed ? r1(tot('staffed') / 2) : null },
       shortSlots: rows.filter(r => r.gap != null && r.gap < 0).map(r => r.label), errorPct: mape };
   }
