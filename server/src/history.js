@@ -221,6 +221,18 @@ function setup(app) {
       if (n) await db.prepare('DELETE FROM call_trace_raw WHERE day < ?').run(addDays(businessDay(ctx.now), -TUNE.traceRawKeepDays)).catch(() => {});
       return { ok: true, stored: n };
     }
+    if (b.action === 'pages') {
+      if (!validDate(b.date) || !b.pages || typeof b.pages !== 'object') fail(400, 'invalid_pages');
+      let n = 0;
+      for (const [view, v] of Object.entries(b.pages).slice(0, 12)) {
+        if (!/^[a-z_]{3,20}$/.test(view) || !v || !Array.isArray(v.rows)) continue;
+        const data = JSON.stringify({ cols: Array.isArray(v.cols) ? v.cols.slice(0, 40).map(c => String(c).slice(0, 60)) : [], rows: v.rows });
+        if (data.length > 400000) continue;
+        await db.prepare('INSERT INTO arabicss_pages (day, view, data, at) VALUES (?,?,?,?) ON CONFLICT(day, view) DO UPDATE SET data = excluded.data, at = excluded.at').run(b.date, view, data, ctx.now); n++;
+      }
+      if (n) await db.prepare('DELETE FROM arabicss_pages WHERE day < ?').run(addDays(businessDay(ctx.now), -TUNE.traceRawKeepDays)).catch(() => {});
+      return { ok: true, stored: n };
+    }
     if (b.action === 'status') {
       // What the collector PC last saw (its own errors included), for the system page.
       const st = b.state && typeof b.state === 'object' ? b.state : {};

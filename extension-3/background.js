@@ -591,6 +591,20 @@ async function collectAgents() {
     await collectorPost({ action: 'agents', date: day, sessions, breaks });
     agentsRetry = false;
     setState({ lastAgents: new Date().toISOString(), agentsError: null });
+    // Karim 12-12 «كل حاجة»: the other Agent Data pages and the outbound / transfer call lists, kept as they are (their own failure never stops the above).
+    try {
+      const pages = {};
+      for (const v of ['summary', 'agent_total', 'inbound', 'outbound', 'softphone']) {
+        const html = await page(v);
+        let cols = []; try { cols = scanVar(html, 'AD_COLS', 'أعمدة'); } catch {}
+        pages[v] = { cols, rows: scanVar(html, 'AD_ROWS', 'بيانات الموظفين').map(r => r && r.cells).filter(Array.isArray) };
+      }
+      for (const [name, tab] of [['ch_outbound', 'outbound'], ['ch_transfers', 'transfers']]) {
+        const html = (await newGet('call_history.php?tab=' + tab + '&from=' + day + '&to=' + to, 60000)).text;
+        pages[name] = { cols: [], rows: scanRows(html).slice(0, 2000).map(r => { const o = {}; for (const k of Object.keys(r || {}).slice(0, 30)) if (['string', 'number'].includes(typeof r[k]) && String(r[k]).length <= 80) o[k] = r[k]; return o; }) };
+      }
+      await collectorPost({ action: 'pages', date: day, pages });
+    } catch (e) { setState({ pagesError: e.message || String(e) }); }
   } catch (e) { agentsRetry = true; setState({ agentsError: e.message || String(e) }); }
   finally { agentsBusy = false; }
 }

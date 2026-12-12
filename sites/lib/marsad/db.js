@@ -275,6 +275,8 @@ CREATE TABLE IF NOT EXISTS orders_days (day TEXT PRIMARY KEY, data TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS ivr_days (date TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_days (date TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS follow_days (date TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
+-- Karim 12-12 «كل حاجة»: the other Arabicss pages (agent totals, inbound, outbound, softphone, overview, outbound and transfer call lists), one row per day and page.
+CREATE TABLE IF NOT EXISTS arabicss_pages (day TEXT NOT NULL, view TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (day, view));
 CREATE TABLE IF NOT EXISTS call_trace_raw (uniqueid TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS call_trace_raw_day ON call_trace_raw(day);
 CREATE TABLE IF NOT EXISTS call_traces (uniqueid TEXT PRIMARY KEY, day TEXT NOT NULL, phone TEXT, data TEXT NOT NULL, at INTEGER NOT NULL);

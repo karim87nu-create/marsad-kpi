@@ -45,3 +45,20 @@ test('12-12: the quality screen gets the recordings page address from the collec
     assert.equal((await admin('GET', '/api/qa')).body.recordingsRoot, 'https://f.arabicss.com:11594/modules/arabicss_recordings/');
   } finally { await t.close(); }
 });
+
+test('12-12: the other Arabicss pages and the full call trace are kept and read back', async () => {
+  const t = await start({ at: Date.UTC(2026, 11, 12, 12, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
+    const r = await push({ action: 'pages', date: '2026-12-12', pages: { agent_total: { cols: ['Agent'], rows: [['Ali', '4344']] }, 'bad view!': { rows: [] } } });
+    assert.equal(r.status, 200); assert.equal(r.body.stored, 1);
+    const raw = await t.app.db.prepare("SELECT data FROM arabicss_pages WHERE day = '2026-12-12' AND view = 'agent_total'").get();
+    assert.deepEqual(JSON.parse(raw.data).rows, [['Ali', '4344']]);
+    const tr = await push({ action: 'traces', date: '2026-12-12', items: [{ found: true, call: { uniqueid: '55.5', caller: '01001112222', queue: '7671 · Orders', enteredAt: '2026-12-12 12:00:00', endedBy: 'abandoned', answeredBy: '' }, steps: [{ kind: 'enter', t: '2026-12-12 12:00:00' }, { kind: 'abandon', dur: '3s' }], team: [{ ext: '4344', code: 'available', rang: 'Not rung' }] }] });
+    assert.equal(tr.body.stored, 1);
+    const back = (await admin('GET', '/api/trace-raw?u=55.5')).body;
+    assert.equal(back.found, true); assert.equal(back.team[0].rang, 'Not rung'); assert.equal(back.steps.length, 2);
+    assert.equal((await admin('GET', '/api/trace-raw?u=nope')).status, 400);
+  } finally { await t.close(); }
+});
