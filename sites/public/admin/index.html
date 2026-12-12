@@ -31,7 +31,7 @@
     </div>
   </header>
   <div id="subbar">
-    <nav id="nav" aria-label="صفحات القسم"><div class="tabset" data-sec="orders" hidden><button type="button" data-view="transfer">تحويل وضرب الأوردرات</button><button type="button" data-view="transferReport">مراجعة التحويل الآلي</button></div><div class="tabset" data-sec="calls" hidden><button type="button" data-view="day">اليوم</button><button type="button" data-view="calls">كل المكالمات</button><button type="button" data-view="missed">الفائتة ومتابعتها</button><button type="button" data-view="reasons">أسباب المكالمات</button><button type="button" data-view="cs">العملاء والشكاوى</button></div><div class="tabset" data-sec="reports" hidden><button type="button" data-view="performance">أداء الفروع والكول سنتر</button><button type="button" data-view="daily">تقرير اليوم</button><button type="button" data-view="exports">التقارير Excel</button><button type="button" data-view="trend">على مدار الوقت</button><button type="button" data-view="branches">الفروع</button><button type="button" data-view="sales">المبيعات</button><button type="button" data-view="cancels">الإلغاءات</button><button type="button" data-view="kpi">تقييم الموظفين والمشرفين</button><button type="button" data-view="qa">الجودة</button><button type="button" data-view="followup">المتابعة والاستثناءات</button></div><div class="tabset" data-sec="team" hidden><button type="button" data-view="team">أداء الموظفين</button><button type="button" data-view="profile">ملف الموظف</button><button type="button" data-view="breaks">البريك والحضور<span class="badge" id="reqBadge" hidden></span></button><button type="button" data-view="roster">جدول المواعيد</button><button type="button" data-view="forecast">التوقع والاحتياج</button><button type="button" data-view="people">الموظفين والمستخدمين</button><button type="button" data-view="messages">رسايل للموظفين</button></div><div class="tabset" data-sec="settings" hidden><button type="button" data-view="auto">التشغيل الآلي</button><button type="button" data-view="bot">بوت الفروع</button><button type="button" data-view="telegram">تليجرام</button><button type="button" data-view="system">حالة النظام</button><button type="button" data-view="guide">طريقة الحساب</button></div></nav>
+    <nav id="nav" aria-label="صفحات القسم"><div class="tabset" data-sec="orders" hidden><button type="button" data-view="transfer">تحويل وضرب الأوردرات</button><button type="button" data-view="transferReport">مراجعة التحويل الآلي</button></div><div class="tabset" data-sec="calls" hidden><button type="button" data-view="day">اليوم</button><button type="button" data-view="missed">الفائتة ومتابعتها</button><button type="button" data-view="reasons">أسباب المكالمات</button><button type="button" data-view="cs">العملاء والشكاوى</button></div><div class="tabset" data-sec="reports" hidden><button type="button" data-view="performance">أداء الفروع والكول سنتر</button><button type="button" data-view="daily">تقرير اليوم</button><button type="button" data-view="exports">التقارير Excel</button><button type="button" data-view="trend">على مدار الوقت</button><button type="button" data-view="branches">الفروع</button><button type="button" data-view="sales">المبيعات</button><button type="button" data-view="cancels">الإلغاءات</button><button type="button" data-view="kpi">تقييم الموظفين والمشرفين</button><button type="button" data-view="qa">الجودة</button><button type="button" data-view="followup">المتابعة والاستثناءات</button></div><div class="tabset" data-sec="team" hidden><button type="button" data-view="team">أداء الموظفين</button><button type="button" data-view="profile">ملف الموظف</button><button type="button" data-view="breaks">البريك والحضور<span class="badge" id="reqBadge" hidden></span></button><button type="button" data-view="roster">جدول المواعيد</button><button type="button" data-view="forecast">التوقع والاحتياج</button><button type="button" data-view="people">الموظفين والمستخدمين</button><button type="button" data-view="messages">رسايل للموظفين</button></div><div class="tabset" data-sec="settings" hidden><button type="button" data-view="auto">التشغيل الآلي</button><button type="button" data-view="bot">بوت الفروع</button><button type="button" data-view="telegram">تليجرام</button><button type="button" data-view="system">حالة النظام</button><button type="button" data-view="guide">طريقة الحساب</button></div></nav>
     <div id="dayPicker" class="period" hidden>
       <div class="presets"><button type="button" class="chip" data-range="today">النهارده</button><button type="button" class="chip" data-range="yesterday">امبارح</button><button type="button" class="chip" data-range="week">آخر 7 أيام</button><button type="button" class="chip" data-range="month">الشهر ده</button></div>
       <div class="dates"><button class="ghost small icon" id="dayPrev" title="اليوم اللي قبله" aria-label="اليوم اللي قبله"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button><label>من <input id="day" type="date"></label><label>إلى <input id="dayTo" type="date"></label><button class="ghost small icon" id="dayNext" title="اليوم اللي بعده" aria-label="اليوم اللي بعده"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button><button class="small" id="applyRange">عرض</button><button class="ghost small" id="dayToday" hidden>النهارده</button></div>
@@ -120,7 +120,21 @@
       <div id="hoursCards" class="cards"></div>
       <article class="panel"><h2>الضغط على مدار اليوم <span class="actions"><label class="inline"><input type="checkbox" id="hoursAll"> عرض بعد 2 الفجر</label><button class="ghost small" data-export="hours">تصدير Excel</button></span></h2><div id="hoursChart"></div><details class="more"><summary>الجدول كل نص ساعة</summary><div id="hoursTable"></div></details></article>
 
-    </section>
+          <div class="blockh"><h2>كل المكالمات</h2><p class="muted">نفس مكالمات اليوم بالتفصيل: فلتر بالموظف أو الحالة، وتحويل مكالمة لموظف.</p></div>
+      <div class="filters">
+        <input aria-label="بحث بالموظف أو الرقم" id="callSearch" type="search" placeholder="بحث بالموظف أو الرقم">
+        <select id="callEmployee" aria-label="الموظف"><option value="">كل الموظفين</option></select>
+        <select id="callStatus" aria-label="حالة المكالمة"><option value="">كل المكالمات</option><option value="complete">مكتملة</option><option value="open">بدون نهاية مسجلة</option></select>
+        <button class="ghost small" data-export="calls">تصدير Excel</button>
+      </div>
+      <div id="callsCards" class="cards four"></div>
+      <div class="two">
+        <article class="panel"><h2>المكالمات على مدار اليوم</h2><div id="callsChart"></div></article>
+        <article class="panel"><h2>أكتر الموظفين مكالمات</h2><div id="callsRanks"></div></article>
+      </div>
+      <article class="panel"><h2>كل المكالمات</h2><p id="callsNote" class="muted"></p><div id="callsTable"></div></article>
+      <article class="panel"><h2>مكالمات من غير موظف مسجل</h2><p id="unattributedNote" class="muted"></p><div id="unattributedTable"></div></article>
+        </section>
 
     <section id="view-team" class="view page" hidden>
       <div id="teamViewCards" class="cards"></div>
@@ -132,6 +146,7 @@
 
     <section id="view-profile" class="view page" hidden>
       <div class="filters"><select id="profileEmployee" aria-label="الموظف"></select><button class="ghost small" data-export="profile">تصدير Excel</button></div>
+      <article class="panel"><h2>من أرابيكس: الدخول والاشتغال وسرعة الرد والجودة</h2><div id="profileArabicss"></div></article>
       <div id="profileBody"></div>
     </section>
 
@@ -158,21 +173,7 @@
 
     </section>
 
-    <section id="view-calls" class="view page" hidden>
-      <div class="filters">
-        <input aria-label="بحث بالموظف أو الرقم" id="callSearch" type="search" placeholder="بحث بالموظف أو الرقم">
-        <select id="callEmployee" aria-label="الموظف"><option value="">كل الموظفين</option></select>
-        <select id="callStatus" aria-label="حالة المكالمة"><option value="">كل المكالمات</option><option value="complete">مكتملة</option><option value="open">بدون نهاية مسجلة</option></select>
-        <button class="ghost small" data-export="calls">تصدير Excel</button>
-      </div>
-      <div id="callsCards" class="cards four"></div>
-      <div class="two">
-        <article class="panel"><h2>المكالمات على مدار اليوم</h2><div id="callsChart"></div></article>
-        <article class="panel"><h2>أكتر الموظفين مكالمات</h2><div id="callsRanks"></div></article>
-      </div>
-      <article class="panel"><h2>كل المكالمات</h2><p id="callsNote" class="muted"></p><div id="callsTable"></div></article>
-      <article class="panel"><h2>مكالمات من غير موظف مسجل</h2><p id="unattributedNote" class="muted"></p><div id="unattributedTable"></div></article>
-    </section>
+
 
     <section id="view-reasons" class="view page" hidden>
       <div id="reasonsCards" class="cards four"></div>
@@ -208,14 +209,15 @@
         <button class="ghost small" data-export="missed">تصدير Excel</button>
       </div>
       <article class="panel"><h2>ليه فاتت المكالمات؟</h2><p id="missNote" class="muted"></p><div id="missCards" class="cards"></div><div id="missTable"></div></article>
+      <article class="panel"><h2>العملاء اللي ما اتردّش عليهم: سطر لكل عميل</h2><p id="unNote" class="muted"></p><div id="unCards" class="cards"></div><div id="unTable"></div></article>
       <div id="missedCards" class="cards"></div>
       <div class="two">
         <article class="panel"><h2>الفائتة على مدار اليوم</h2><div id="missedChart"></div></article>
         <article class="panel"><h2>حسب نوع الطلب</h2><div id="missedQueues"></div></article>
       </div>
       <article class="panel"><h2>كل المكالمات الفائتة</h2><div id="missedTable"></div></article>
-      <article class="panel"><h2>متابعة الفايت — رجع العميل ولا لأ</h2><p id="followNote" class="muted"></p><div id="followCards" class="cards"></div><div id="followTable"></div></article>
-      <article class="panel"><h2>وقفوا في القائمة الصوتية قبل الطابور</h2><p id="ivrNote" class="muted"></p><div id="ivrCards" class="cards"></div><div id="ivrTable"></div></article>
+      <details class="panel more"><summary>تفاصيل لوحة متابعة الفايت (من أرابيكس)</summary><p id="followNote" class="muted"></p><div id="followCards" class="cards"></div><div id="followTable"></div></details>
+      <details class="panel more"><summary>تفاصيل: وقفوا في القائمة الصوتية قبل الطابور</summary><p id="ivrNote" class="muted"></p><div id="ivrCards" class="cards"></div><div id="ivrTable"></div></details>
       <dialog id="contextDialog"><h2 id="contextTitle"></h2><p id="contextNote" class="muted"></p><div id="contextTable"></div><button class="ghost" data-close>إغلاق</button></dialog>
     </section>
 
@@ -639,7 +641,7 @@
 <script src="cs.js?v=5"></script>
 <script src="reasons.js?v=4"></script>
 <script src="ivr.js?v=1"></script>
-  <script src="agents.js?v=7"></script>
+  <script src="agents.js?v=8"></script>
   <script src="follow.js?v=1"></script>
 <script src="exports.js?v=16"></script>
 <script src="forecast.js?v=1"></script>
@@ -648,7 +650,7 @@
 <script src="daily.js?v=4"></script>
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=3"></script>
-<script src="app.js?v=82"></script>
+<script src="app.js?v=83"></script>
 </body>
 </html>
 

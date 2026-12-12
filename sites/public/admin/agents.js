@@ -6,7 +6,8 @@
 window.MarsadAgents = function MarsadAgents(ctx) {
   const { api, $, table, kpi, state, pill } = ctx;
   const number = new Intl.NumberFormat('ar-EG');
-  let token = 0;
+  const tk = {};
+  const bump = k => (tk[k] = (tk[k] || 0) + 1);
   const hm = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' س ' + m + ' د' : m + ' د'; };
   const sec = ms => ms == null ? '—' : (ms / 1000).toFixed(1).replace('.0', '') + ' ث';
   const clockOf = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) : '—';
@@ -28,22 +29,45 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'ساعات مرصد', get: a => a.marsadSec, show: a => a.marsadSec ? hm(a.marsadSec) : '—', type: 'num' },
     { title: 'ملاحظات', get: a => a.flags.length, show: a => { const f = a.flags.map(k => FLAGS[k]).filter(Boolean); if (!f.length) return '—'; const s = document.createElement('span'); f.forEach(([t, c]) => s.append(pill(t, c), ' ')); return s; } },
   ];
-  const get = async (path, my) => { try { return await api(path); } catch (e) { if (my === token) throw e; return null; } };
+
+  const staffRows = (d, tr, lk) => {
+    const T = new Map(((tr && tr.agents) || []).map(a => [a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
+    return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.ext)?.endedByAgent ?? 0,
+      rangNotAnswered: T.get(a.ext)?.rangNotAnswered ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
+  };
+  // ملف الموظف: نفس كارت الموظف من أرابيكس، للموظف المختار بس
+  async function renderProfileCard(employeeId) {
+    const my = bump('renderProfileCard'), day = state.to, box = $('profileArabicss');
+    if (!box) return;
+    let d, tr, lk;
+    try { [d, tr, lk] = await Promise.all([api('/api/agent-day?day=' + day), api('/api/trace-day?day=' + day).catch(() => null), api('/api/link-day?day=' + day).catch(() => null)]); }
+    catch (e) { box.textContent = 'تعذر قراءة بيانات أرابيكس: ' + (e.message || e); return; }
+    if (my !== tk.renderProfileCard) return;
+    const a = staffRows(d, tr, lk).find(x => x.employeeId === employeeId);
+    if (!a) { box.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'مفيش بيانات من أرابيكس للموظف ده في اليوم ده.' })); return; }
+    const fl = a.flags.map(k => FLAGS[k]).filter(Boolean);
+    const cards = document.createElement('div'); cards.className = 'cards';
+    cards.append(kpi('ساعات الدخول (أرابيكس)', hm(a.workSec), 'info', a.marsadSec ? 'مرصد: ' + hm(a.marsadSec) : ''), kpi('البريك', hm(a.breakSec), 'break', number.format(a.breaks) + ' بريك • أطول ' + hm(a.longestBreakSec)),
+      kpi('نسبة الاشتغال', a.occupancy == null ? '—' : Math.round(a.occupancy * 100) + '٪', '', 'وقت الكلام ÷ صافي المتاح'), kpi('سرعة الرد', sec(a.avgRingMs), '', 'متوسط الرنين قبل الرد'),
+      kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'),
+      kpi('جودة مكالماته', a.qaPct == null ? '—' : a.qaPct + '٪', '', number.format(a.evaluated) + ' مقيَّمة'), kpi('عملاء عندهم أوردر / شكوى', number.format(a.withOrder) + ' / ' + number.format(a.withComplaint), '', number.format(a.repeatCalls) + ' مكالمة لعملاء كرّروا الاتصال'));
+    const kids = [cards];
+    if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
+    box.replaceChildren(...kids);
+  }
 
   // أداء الموظفين: ثلاث قراءات (الدخول والبريك، التتبع، الجودة) بتتدمج في جدول واحد بالتحويلة.
   async function renderStaff() {
-    const my = ++token, day = state.to, note = $('agentsNote');
+    const my = bump('renderStaff'), day = state.to, note = $('agentsNote');
     let d, tr, lk;
     try { [d, tr, lk] = await Promise.all([api('/api/agent-day?day=' + day), api('/api/trace-day?day=' + day).catch(() => null), api('/api/link-day?day=' + day).catch(() => null)]); }
     catch (e) { note.textContent = 'تعذر قراءة بيانات الموظفين من أرابيكس: ' + (e.message || e); return; }
-    if (my !== token) return;
+    if (my !== tk.renderStaff) return;
     const when = d.receivedAt ? new Date(d.receivedAt).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) : null;
     note.textContent = (state.day !== state.to ? 'المعروض يوم ' + day + ' بس. ' : '') + (when ? 'آخر قراءة من أرابيكس الساعة ' + when + '.' : 'لسه مفيش قراءة لليوم ده.')
       + ' نسبة الاشتغال = وقت الكلام ÷ (ساعات الدخول − البريك). سرعة الرد والقفل ورفض الرد من تتبع المكالمات' + (tr && tr.traced ? ' (' + number.format(tr.traced) + ' مكالمة)' : ' (لسه مفيش تتبع متسحوب)')
       + '. التنبيه على البريك الطويل بعد ' + number.format(d.breakFlagMin) + ' دقيقة (من إعدادات التشغيل).';
-    const T = new Map(((tr && tr.agents) || []).map(a => [a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
-    const rows = d.agents.map(a => ({ ...a, avgRingMs: T.get(a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.ext)?.endedByAgent ?? 0,
-      rangNotAnswered: T.get(a.ext)?.rangNotAnswered ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0 }));
+    const rows = staffRows(d, tr, lk);
     const t = d.totals, refused = tr ? tr.refused + tr.declined : 0;
     $('agentsCards').replaceChildren(kpi('ساعات الدخول', hm(t.workSec), 'info'), kpi('البريك', hm(t.breakSec), 'break'),
       kpi('نسبة الاشتغال', t.occupancy == null ? '—' : Math.round(t.occupancy * 100) + '٪', '', 'وقت الكلام ÷ صافي المتاح'),
@@ -55,10 +79,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
 
   // الفائتة: ليه فاتت؟
   async function renderMisses() {
-    const my = ++token, day = state.to;
+    const my = bump('renderMisses'), day = state.to;
     let d;
     try { d = await api('/api/insights-day?day=' + day); } catch (e) { $('missNote').textContent = 'تعذر قراءة أسباب الفوات: ' + (e.message || e); return; }
-    if (my !== token) return;
+    if (my !== tk.renderMisses) return;
     const m = d.misses;
     $('missNote').textContent = d.traced ? 'مبني على تتبع ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
     $('missCards').replaceChildren(kpi('مكالمات فاتت (متتبّعة)', number.format(m.missed), m.missed ? 'warn' : 'good'));
@@ -77,10 +101,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'من → إلى', get: r => r.firstAt, show: r => clockOf(r.firstAt) + ' → ' + clockOf(r.lastAt), type: 'num' },
   ];
   async function renderCustomers() {
-    const my = ++token, day = state.to, note = $('linkNote');
+    const my = bump('renderCustomers'), day = state.to, note = $('linkNote');
     let d, c;
     try { [d, c] = await Promise.all([api('/api/link-day?day=' + day), api('/api/insights-day?day=' + day)]); } catch (e) { note.textContent = 'تعذر قراءة الربط: ' + (e.message || e); return; }
-    if (my !== token) return;
+    if (my !== tk.renderCustomers) return;
     note.textContent = d.calls ? 'الربط برقم العميل مشفّر (مرصد مش بيحتفظ بالأرقام نفسها). الأوردرات هنا أوردرات الموقع وطلبات اللي عدّت على التحويل؛ أوردرات التليفون اللي بتتكتب في Apex مش بتوصل لمرصد.' : 'لسه مفيش تتبع متسحوب لليوم ده، فمفيش ربط.';
     $('linkAlerts').replaceChildren(...d.alerts.map(a => { const p = document.createElement('p'); p.append(pill('تنبيه', 'warn'), ' ' + a.text); return p; }));
     $('linkCards').replaceChildren(kpi('عملاء اتصلوا', number.format(d.customers)), kpi('اتصلوا أكتر من مرة', number.format(d.repeatCustomers), d.repeatCustomers ? 'warn' : 'good'),
@@ -97,11 +121,29 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       { title: 'بعد التوصيل', get: b => b.afterDelivery, type: 'num' }, { title: 'في الوقت', get: b => b.normal, type: 'num' }], k.branches, { empty: 'مفيش' });
   }
 
+  // الفائتة: كل عميل ما اتردّش عليه سطر واحد (القائمة الصوتية + رنّ ومردّوش + لوحة المتابعة)
+  async function renderUnanswered() {
+    const my = bump('renderUnanswered'), day = state.to;
+    let d; try { d = await api('/api/unanswered-day?day=' + day); } catch (e) { $('unNote').textContent = 'تعذر قراءة العملاء اللي ما اتردّش عليهم: ' + (e.message || e); return; }
+    if (my !== tk.renderUnanswered) return;
+    $('unNote').textContent = 'كل عميل مرة واحدة مهما ضاع بأكتر من طريقة (قايمة صوتية، رنّ ومردّش، لوحة المتابعة). «رجع» = اتردّ عليه بعد آخر مرة ضاع فيها. رجوعه على موبايل الموظف مش بيتحسب.' + (d.truncated ? ' (بعرض أحدث ٣٠٠)' : '');
+    $('unCards').replaceChildren(kpi('عملاء ضاعوا', number.format(d.total)), kpi('لسه ماحدش رد عليهم', number.format(d.open), d.open ? 'bad' : 'good'), kpi('رجعوا واتردّ عليهم', number.format(d.back), 'good'),
+      kpi('ضاعوا أكتر من مرة', number.format(d.repeat), d.repeat ? 'warn' : 'good'));
+    table($('unTable'), [
+      { title: 'الرقم', get: r => r.phone, show: r => r.phone || '—' },
+      { title: 'مرات الضياع', get: r => r.attempts, type: 'num' },
+      { title: 'طريقة الضياع', get: r => r.queue * 4 + r.menu * 2 + (r.board ? 1 : 0), show: r => [r.menu ? 'قايمة صوتية ×' + r.menu : '', r.queue ? 'رنّ ومردّوش ×' + r.queue : '', r.board ? 'لوحة المتابعة ×' + r.board : ''].filter(Boolean).join('، ') || '—' },
+      { title: 'آخر مرة', get: r => r.lastAt, show: r => clockOf(r.lastAt), type: 'num' },
+      { title: 'الحالة', get: r => r.back ? 1 : 0, show: r => r.back ? 'رجع واتردّ عليه بعد ' + (r.backSec < 90 ? number.format(r.backSec) + ' ث' : number.format(Math.round(r.backSec / 60)) + ' د') : (r.status ? 'لسه — ' + r.status : 'لسه'), type: 'num' },
+      { title: 'مين استلمه', get: r => r.owner, show: r => r.owner || '—' },
+    ], d.list, { empty: 'مفيش عملاء ضاعوا' });
+  }
+
   // أسباب المكالمات: أوردرات الكول سنتر مقابل المكالمات
   async function renderConversion() {
-    const my = ++token, day = state.to;
+    const my = bump('renderConversion'), day = state.to;
     let d; try { d = await api('/api/link-day?day=' + day); } catch { return; }
-    if (my !== token) return;
+    if (my !== tk.renderConversion) return;
     const cv = d.conversion;
     $('convCards').replaceChildren(...(cv && cv.hotlineOrders != null && cv.answered ? [kpi('أوردرات الكول سنتر ÷ المكالمات المردود عليها', Math.round(cv.hotlineOrders / cv.answered * 100) + '٪', '',
       number.format(cv.hotlineOrders) + ' أوردر من ' + number.format(cv.answered) + ' مكالمة (تقريبي: المكالمات فيها استفسارات وشكاوى كمان)')] : []));
@@ -122,5 +164,5 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       } catch (e) { note.textContent = e.message || String(e); }
     });
   }
-  return { renderStaff, renderMisses, renderCustomers, renderConversion };
+  return { renderStaff, renderProfileCard, renderMisses, renderUnanswered, renderCustomers, renderConversion };
 };

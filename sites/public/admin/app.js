@@ -366,6 +366,7 @@
     $('profileEmployee').replaceChildren(...list.map(e => h('option', { value: e.employeeId, textContent: e.name, selected: e.employeeId === state.profile })));
     const body = $('profileBody');
     const e = list.find(x => x.employeeId === state.profile);
+    AGENTS.renderProfileCard(e ? e.employeeId : null);   // Karim 12-12: the employee's own Arabicss card on his page
     if (!e) { body.replaceChildren(h('p', { className: 'muted', textContent: 'مفيش موظفين اشتغلوا في اليوم ده.' })); return; }
     const busy = e.callSeconds + e.readySeconds ? Math.round(e.callSeconds / (e.callSeconds + e.readySeconds) * 100) : null;
     const ses = d.sessions.filter(s => s.employeeId === e.employeeId && s.workStartedAt != null);
@@ -1145,8 +1146,8 @@
   // ---------- navigation ----------
   // Seven sections across the top; each has its own pages as tabs under it. One period (from–to) for every page that has one.
   const VIEWS = { home: ['الرئيسية', null], performance: ['أداء الفروع والكول سنتر', () => PERFORMANCE.render()], daily: ['تقرير اليوم', () => DAILY.render(state.to)], now: ['الكول سنتر الآن', null],
-    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours()])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
-    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], calls: ['المكالمات', renderCalls], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()],
+    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours(), renderCalls()])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
+    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses(), AGENTS.renderUnanswered()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()],
     branchesNow: ['الفروع الآن', null], transferLive: ['التحويلات لايف', () => TL.refresh()], transfer: ['تحويل وضرب الأوردرات: طلبات والموقع', () => Promise.all([SITE.renderTalabat(), SITE.renderTransfer(), OR.renderEntry()])], transferReport: ['مراجعة التحويل الآلي', () => Promise.all([renderAutoReasons(), renderPriceDiffs()])], trend: ['على مدار الوقت', () => TREND.render(state.day, state.to)],
     sales: ['المبيعات', () => INS.renderSales()], branches: ['الفروع', () => Promise.all([KPI.render(), renderClosures(), OR.renderBranches(), INS.renderBranch(), SITE.renderBranches()])],
     cancels: ['الإلغاءات', () => Promise.all([OR.renderCancels(), SITE.renderBranchTalabatCancels(), INS.renderCancelOwners()])],
@@ -1154,8 +1155,8 @@
     people: ['الموظفين والمستخدمين', renderManage], messages: ['رسايل للموظفين', renderManage], telegram: ['تنبيهات تليجرام', renderManage],
     auto: ['التشغيل الآلي', renderAuto], system: ['حالة النظام', renderSystem], guide: ['طريقة حساب الأرقام', async () => {}] };
   // Old page names (links, other parts of the page) open the page they are part of now.
-  const ALIAS = { hours: 'day', requests: 'breaks', attendance: 'breaks', shifts: 'breaks', talabat: 'transfer', siteTransfer: 'transfer', siteBranches: 'branches', branchFile: 'branches', manage: 'people', entry: 'transfer' };
-  const DAY_VIEWS = ['performance', 'daily', 'trend', 'transferReport', 'day', 'team', 'profile', 'breaks', 'calls', 'missed', 'reasons', 'followup', 'bot', 'transfer', 'qa', 'cs', 'exports', 'sales', 'branches', 'cancels', 'kpi'];
+  const ALIAS = { calls: 'day', hours: 'day', requests: 'breaks', attendance: 'breaks', shifts: 'breaks', talabat: 'transfer', siteTransfer: 'transfer', siteBranches: 'branches', branchFile: 'branches', manage: 'people', entry: 'transfer' };
+  const DAY_VIEWS = ['performance', 'daily', 'trend', 'transferReport', 'day', 'team', 'profile', 'breaks', 'missed', 'reasons', 'followup', 'bot', 'transfer', 'qa', 'cs', 'exports', 'sales', 'branches', 'cancels', 'kpi'];
   const SECTION_OF = {};
   for (const t of document.querySelectorAll('#nav .tabset')) for (const b of t.querySelectorAll('[data-view]')) SECTION_OF[b.dataset.view] = t.dataset.sec;
   // Karim 11-16 «شيل التكرارات»: the three live pages are on home (its headings open them full size).

@@ -9,6 +9,7 @@ import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
+import { buildUnanswered } from './unanswered.js';
 import { summarizeMisses, callCauses } from './call-insights.js';
 import { phoneHash } from './call-traces.js';
 
@@ -267,6 +268,24 @@ function setup(app) {
     return { day, ...summarizeTraces(rows, names), serverNow: iso(ctx.now) };
   });
 
+  // Karim 12-12: one line per customer we lost (voice menu, rang out, follow-up board) and whether he got through afterwards.
+  app.route('GET', '/api/unanswered-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const dates = [day, addDays(day, 1)];
+    const ivrRows = await Promise.all(dates.map(d => db.prepare('SELECT data FROM ivr_days WHERE date = ?').get(d)));
+    const byDate = {}; dates.forEach((d, i) => { byDate[d] = ivrRows[i] ? JSON.parse(ivrRows[i].data) : []; });
+    const h = await dayHistory(day, ctx.now);
+    const ph = r => digits(r.phone);
+    const answered = h.records.filter(r => A.classify(r).answered && r.startMs != null && r.phone).map(r => ({ phone: ph(r), at: r.startMs }));
+    const abandoned = h.records.filter(r => A.classify(r).abandoned && r.phone).map(r => ({ phone: ph(r), at: r.startMs ?? r.endMs }));
+    const ivr = buildIvrDay(day, byDate, { minSec: TUNE.ivrMinSec, answered }).numbers;
+    const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
+    const follow = fol ? buildFollowDay(day, JSON.parse(fol.data), { now: ctx.now, fastSec: TUNE.followFastSec, listMax: 2000 }).list : [];
+    return { day, ...buildUnanswered({ abandoned, answered, ivr, follow }), serverNow: iso(ctx.now) };
+  });
+
   // Karim 12-12: the same customer's calls, online orders, complaints and missed calls, linked by a hash of the phone (no numbers are kept).
   app.route('GET', '/api/link-day', async ctx => {
     await app.requireAdmin(ctx);
@@ -349,10 +368,12 @@ function setup(app) {
     const data = got ? JSON.parse(got.data) : { sessions: [], breaks: [] };
     const h = await dayHistory(day, ctx.now), talk = {}, calls = {};
     for (const r of h.records) if (A.classify(r).answered && r.extension) { talk[r.extension] = (talk[r.extension] || 0) + (r.durationSeconds || 0); calls[r.extension] = (calls[r.extension] || 0) + 1; }
-    const own = (await db.prepare('SELECT s.extension AS ext, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start))
-      .filter(r => r.ext).map(r => ({ ext: r.ext, name: r.name, from: r.f, to: r.t }));
+    const own = (await db.prepare('SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start))
+      
+      .filter(r => r.ext).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
+    const eidOf = new Map(own.map(r => [String(r.ext), r.eid]));
     const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin });
-    return { ...out, receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
+    return { ...out, agents: out.agents.map(a => ({ ...a, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
   });
 
   app.route('GET', '/api/history', async ctx => {
