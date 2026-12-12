@@ -117,19 +117,26 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       }
       if (c.cross && c.cross.note) body.append(el('p', 'lost-cross', 'ربط البيانات: ' + c.cross.note + ' (الجدول ' + c.cross.scheduled + ' • مرصد ' + c.cross.marsadIn + ' • أرابيكس ' + c.cross.arabicssIn + ')'));
       const facts = el('div', 'lost-facts muted');
-      facts.textContent = 'وقت المكالمة كان على الطابور: ' + (c.team ? TEAM.map(([k, l]) => l + ' ' + (c.team[k] || 0)).join(' · ') : 'غير معروف');
+      facts.textContent = c.team ? 'حالة الموظفين وقت المكالمة: ' + TEAM.map(([k, l]) => (c.team[k] || 0) + ' ' + l).join('، ') + '.' : 'حالة الموظفين وقت المكالمة غير معروفة.';
+      // جملة واحدة بالعربي البسيط تحكي اللي حصل، قبل التفاصيل (Karim 12-12 «مش فاهم حاجه من ده»)
+      const names = c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان في مكالمة)' : ''));
+      const parts = ['العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
+      parts.push(names.length ? 'السيستم رنّ على: ' + names.join('، ') + '.' : 'السيستم ماوزّعش المكالمة على أي موظف.');
+      if (c.refused) parts.push('أرابيكس مسجّل إن ' + (c.refused === 1 ? 'موظف واحد' : c.refused + ' موظفين') + ' رفض المكالمة.');
+      if (c.team) parts.push('وقتها: ' + TEAM.filter(([k]) => c.team[k]).map(([k, l]) => c.team[k] + ' ' + l).join('، ') + '.');
+      const story = el('p', 'lost-story', parts.join(' '));
       const teamBox = el('div', 'lost-team');
       row.addEventListener('toggle', async () => {
         if (!row.open || teamBox.dataset.done || !c.u) return; teamBox.dataset.done = '1';
         try {
           const r = await api('/api/trace-raw?u=' + encodeURIComponent(c.u));
-          if (!r.found) { teamBox.textContent = 'تفاصيل الفريق وقتها مش متاحة لمكالمة اتسحبت قبل التحديث.'; teamBox.classList.add('muted'); return; }
+          if (!r.found) { teamBox.textContent = 'تفاصيل حالة كل موظف مش محفوظة للمكالمة دي (اتسحبت قبل التحديث). هتلاقيها في المكالمات الجديدة.'; teamBox.classList.add('muted'); return; }
           const RANG = { 'Was ringing': 'كانت بترنّ عليه', 'Not rung': 'ماترنّتش عليه' };
           const rows = r.team.map(t => ({ name: t.name || t.ext, state: ST[t.code] || t.label || t.code, rang: RANG[t.rang] || t.rang || '—' }));
           table(teamBox, [{ title: 'الموظف', get: t => t.name }, { title: 'كان وقتها', get: t => t.state }, { title: 'المكالمة', get: t => t.rang }], rows, { empty: 'مفيش' });
         } catch { teamBox.textContent = 'تعذّر تحميل حالة الفريق.'; teamBox.classList.add('muted'); }
       });
-      body.append(tl, facts, teamBox); row.append(sum, body); return row;
+      body.prepend(story); body.append(tl, facts, teamBox); row.append(sum, body); return row;
     }));
   }
   const lostFilter = $('lostFilter');

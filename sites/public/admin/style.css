@@ -535,3 +535,4 @@ a.arc-cap{text-decoration:none;color:inherit}
 .lost-team{margin-top:10px}.lost-team .tablewrap{max-height:260px}
 .page table.few{width:auto;min-width:min(100%,460px)}
 .lost-cross{margin:6px 0;padding:6px 10px;border-inline-start:3px solid var(--accent);background:var(--panel2);font-size:13px}
+.lost-story{margin:4px 0 10px;font-size:15px;line-height:1.8;font-weight:600}
