@@ -71,6 +71,8 @@ window.MarsadArc = function MarsadArc(ctx) {
   const N = () => S.pulse ? S.pulse.count : 0;
   const minuteAt = i => Date.parse(S.pulse.from) + i * 60000;
 
+  // Who is ringing: now from the live answer, or in the minute being looked at from the pulse.
+  const ringList = () => S.back > 0 ? ((S.pulse?.ring || [])[N() - 1 - S.back] || []).map(e => ({ ext: e })) : (S.live?.ringing || []);
   // ---------- who is on the arc ----------
   function people() {
     const live = S.live?.employees || [], back = S.back, P = S.pulse;
@@ -121,8 +123,8 @@ window.MarsadArc = function MarsadArc(ctx) {
   function paintSeat(P, p, sl, n) {
     const el = p.elapsed;
     let k = p.kind, ring = '#2a3a58', fill = '#0a1222', tone = '#e9eef7', pct = 0, note = '', noteTone = '#8c9ab3', alarm = false, dim = false, track = 'none', timer = el != null && ['call', 'break'].includes(k) ? short(el) : '—';
-    const rg = k === 'ready' && S.back === 0 && p.ext ? (S.live?.ringing || []).find(r => String(r.ext) === String(p.ext)) : null;
-    if (rg) { const t = Math.max(0, Math.round((S.now - rg.since) / 1000)); ring = '#f59e0b'; fill = '#271c08'; tone = '#fcd34d'; pct = 1; note = 'بيرن عنده دلوقتي'; noteTone = '#fcd34d'; timer = short(t); alarm = true; }
+    const rg = k === 'ready' && p.ext ? ringList().find(r => String(r.ext) === String(p.ext)) : null;
+    if (rg) { ring = '#f59e0b'; fill = '#271c08'; tone = '#fcd34d'; pct = 1; note = S.back ? 'كانت بترن عنده' : 'بيرن عنده دلوقتي'; noteTone = '#fcd34d'; if (!S.back) { timer = short(Math.max(0, Math.round((S.now - rg.since) / 1000))); alarm = true; } }
     else if (k === 'ready') { ring = '#4ade80'; fill = '#0c2a1a'; tone = '#86efac'; pct = 1; note = 'فاضي — مستني مكالمة'; noteTone = '#86efac'; timer = el != null ? short(el) : '—'; }
     if (k === 'call') { const over = el != null && el > CALL_S; ring = over ? '#f59e0b' : '#38bdf8'; fill = '#0a2033'; tone = over ? '#fcd34d' : '#7dd3fc'; pct = el == null ? 1 : Math.min(1, el / CALL_S); note = over ? 'مكالمة طويلة' : (p.queue ? QUEUE(p.queue) : 'في مكالمة'); noteTone = over ? '#fcd34d' : '#8c9ab3'; alarm = over; }
     if (k === 'break') { const over = el != null && el > BREAK_S; ring = over ? '#ef4444' : '#f59e0b'; fill = over ? '#2a1015' : '#271c08'; tone = over ? '#fca5a5' : '#fcd34d'; pct = el == null ? 1 : Math.min(1, el / BREAK_S); note = el == null ? 'بريك' : over ? 'عدّى الـ 15 د بـ ' + short(el - BREAK_S) : 'بريك — باقي ' + short(BREAK_S - el); noteTone = tone; alarm = over; }
@@ -195,9 +197,9 @@ window.MarsadArc = function MarsadArc(ctx) {
     root.classList.toggle('alarm', !past && q.known && q.waiting > 0 && !cnt.ready);
 
     // The queue in the middle.
-    const ringNames = (S.live?.ringing || []).map(r => { const pp = list.find(x => String(x.ext) === String(r.ext)); return pp ? pp.name : r.ext; }).join('، ');
+    const ringNames = ringList().map(r => { const pp = list.find(x => String(x.ext) === String(r.ext)); return pp ? pp.name : r.ext; }).join('، ');
     queueList.replaceChildren();
-    if (past) queueList.append(el('span', 'arc-empty', q.known ? (q.waiting ? q.waiting + ' في الانتظار · أطولهم ' + short(q.longest) : 'الطابور كان فاضي') : 'مفيش لقطة انتظار للدقيقة دي'));
+    if (past) queueList.append(el('span', 'arc-empty', q.known ? (q.waiting ? q.waiting + ' في الانتظار · أطولهم ' + short(q.longest) + (ringNames ? ' · كانت بترن على: ' + ringNames : '') : 'الطابور كان فاضي') : 'مفيش لقطة انتظار للدقيقة دي'));
     else if (!q.known) queueList.append(el('span', 'arc-empty', S.live.queue ? 'آخر بيانات انتظار ' + hm(S.live.queue.observedAt) + ' — قديمة' : 'الموصل مش باعت بيانات الانتظار'));
     else if (!q.list.length) queueList.append(el('span', 'arc-empty', q.uncertain ? 'مفيش انتظار مؤكد' : 'الطابور فاضي'));
     else {

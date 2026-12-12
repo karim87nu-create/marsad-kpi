@@ -16,7 +16,7 @@ test('pulse: minute-by-minute states for the now screen, and the shared seat ord
     await t.tick(s.token, 3 * 60000, 'on_call');
     const p = (await admin('GET', '/api/pulse?minutes=30')).body;
     assert.equal(p.count, 30);
-    assert.equal(p.queue.length, 30);
+    assert.equal(p.queue.length, 30); assert.equal(p.ring.length, 30);
     const me = p.people.find(x => x.employeeId === e.id);
     assert.ok(me, JSON.stringify(p.people));
     assert.equal(me.s.length, 30);

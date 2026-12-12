@@ -328,6 +328,8 @@ function setup(app) {
     const to = Math.floor(Math.min(now, w.end) / step) * step, from = Math.max(w.start, to - (Math.max(10, Math.min(360, minutes)) - 1) * step);
     const [d, people, samples] = await Promise.all([day(date, now), names(),
       db.prepare('SELECT observed_at, waiting, longest_wait FROM live_snapshots WHERE observed_at >= ? AND observed_at <= ? ORDER BY observed_at').all(from, to + step)]);
+    // Karim 12-12 «رجوع الدقائق اللي فاتت»: who was ringing in each minute, only from the snapshots that carry a «Ringing» row (a few, not all of them).
+    const ringSamples = await db.prepare("SELECT observed_at, rows FROM live_snapshots WHERE observed_at >= ? AND observed_at <= ? AND rows LIKE '%\"Ringing\"%' ORDER BY observed_at LIMIT 3000").all(from, to + step).catch(() => []);
     const ids = [...new Set(d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId))];
     const times = []; for (let t = from; t <= to; t += step) times.push(t);
     const people2 = ids.map(id => {
@@ -337,7 +339,13 @@ function setup(app) {
     const queue = times.map(t => { const q = samples.filter(x => x.observed_at >= t && x.observed_at < t + step); return q.length ? [Math.max(...q.map(x => x.waiting)), Math.max(...q.map(x => x.longest_wait ?? 0))] : null; });
     const missed = d.history.missed.map(m => ({ ...m, at: d.raw.records[m.index]?.startMs ?? null })).filter(m => m.at != null && m.at >= from && m.at < to + step && m.classification === 'counted')
       .map(m => ({ index: m.index, at: iso(m.at), phone: m.phone, queue: m.queueLabel, waitSeconds: m.waitSeconds }));
-    return { date, from: iso(from), step: 60, count: times.length, people: people2, queue, missed, serverNow: iso(now) };
+    const ring = times.map(() => null);
+    for (const r of ringSamples) {
+      const i = Math.floor((r.observed_at - from) / step); if (i < 0 || i >= ring.length) continue;
+      let rows; try { rows = JSON.parse(r.rows); } catch { continue; }
+      for (const x of rows) if (String(x[10]).trim() === 'Ringing' && /^\d{1,8}$/.test(String(x[1]))) (ring[i] ||= []).includes(String(x[1])) || ring[i].push(String(x[1]));
+    }
+    return { date, from: iso(from), step: 60, count: times.length, people: people2, queue, ring, missed, serverNow: iso(now) };
   };
 
   // Right now: each active employee's state, how long, and the current call.
