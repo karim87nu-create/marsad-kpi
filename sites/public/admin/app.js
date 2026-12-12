@@ -79,7 +79,7 @@
       h('button', { type: 'button', textContent: 'السابق', disabled: box._page === 0, onclick: () => { box._page--; redraw(); } }),
       h('span', { textContent: (box._page + 1) + ' / ' + pages + ' · ' + list.length + ' أوردر' }),
       h('button', { type: 'button', textContent: 'التالي', disabled: box._page === pages - 1, onclick: () => { box._page++; redraw(); } })) : '';
-    box.replaceChildren(h('div', { className: 'tablewrap', tabIndex: 0 }, h('table', { className: columns.length <= 3 ? 'few' : '' }, h('thead', {}, head), body)), pager, !pageSize && list.length > limit ? h('p', { className: 'muted', textContent: 'معروض أول ' + limit + ' من ' + list.length + '؛ التصدير فيه الكل.' }) : '');
+    box.replaceChildren(h('div', { className: 'tablewrap', tabIndex: 0 }, h('table', {}, h('thead', {}, head), body)), pager, !pageSize && list.length > limit ? h('p', { className: 'muted', textContent: 'معروض أول ' + limit + ' من ' + list.length + '؛ التصدير فيه الكل.' }) : '');
   }
   function exportSheets(file, sheets) {
     window.MarsadXlsx.download(file + '-' + periodLabel(), sheets.map(([sheet, columns, rows]) => ({ name: sheet, columns: columns.map(c => ({ title: c.title, type: c.type })), rows: rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })) })));

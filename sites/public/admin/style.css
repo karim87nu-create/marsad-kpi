@@ -526,13 +526,12 @@ a.arc-cap{text-decoration:none;color:inherit}
 .pghead-how p{margin:8px 0 0;color:var(--text);line-height:1.7}
 @media(max-width:700px){.pghead{grid-template-columns:1fr}.pghead-how{grid-column:1;grid-row:auto;max-width:none}.pghead-how summary{text-align:start}}
 /* لوحة موحّدة: أرقام الجداول تتراصّ، والرأس بيثبت لما الجدول يطول */
-.page table td.num,.page table th.num{font-variant-numeric:tabular-nums;text-align:end}
+.page table td.num,.page table th.num{font-variant-numeric:tabular-nums;text-align:start}
 .page .tablewrap{max-height:70vh;overflow:auto}
 .page .tablewrap thead th{position:sticky;top:0;z-index:1}
 .page .panel>h2{font-size:16px}
 .page .muted:empty,.page .note:empty{display:none}
 .step-t{font-variant-numeric:tabular-nums;min-width:62px}
 .lost-team{margin-top:10px}.lost-team .tablewrap{max-height:260px}
-.page table.few{width:auto;min-width:min(100%,460px)}
 .lost-cross{margin:6px 0;padding:6px 10px;border-inline-start:3px solid var(--accent);background:var(--panel2);font-size:13px}
 .lost-story{margin:4px 0 10px;font-size:15px;line-height:1.8;font-weight:600}
