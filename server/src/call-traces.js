@@ -15,10 +15,12 @@ const ENDED = new Set(['agent', 'caller', 'abandoned']);
 // customer's calls, orders and complaints without the number itself.
 export const phoneHash = v => { const p = deliveryPhone(v); return p ? sha256(p) : ''; };
 // The call's steps in the order Arabicss gave them (Karim 12-12: «عايز اعرف مسار المكالمة»): each step keeps its simple fields only.
+const PATH_KEYS = ['t', 'kind', 'ext', 'ringMs', 'who', 'action', 'cutoff', 'title', 'detail', 'dur', 'durKind', 'enterLabel'];
 export function cleanPath(steps) {
   return (Array.isArray(steps) ? steps : []).slice(0, 24).filter(x => x && typeof x === 'object').map(x => {
     const o = {};
-    for (const [k, v] of Object.entries(x).slice(0, 10)) if (/^[A-Za-z_]{1,16}$/.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).length <= 60) o[k] = typeof v === 'number' ? v : text(v, 60);
+    for (const k of PATH_KEYS) { const v = x[k]; if ((typeof v === 'string' || typeof v === 'number') && String(v).length <= 80) o[k] = typeof v === 'number' ? v : text(v, 80); }
+    if (x.status && typeof x.status === 'object' && x.status.code) o.st = text(x.status.code, 24);   // what the employee was doing when it rang
     return o;
   }).filter(o => o.kind);
 }

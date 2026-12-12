@@ -412,6 +412,18 @@ function setup(app) {
     for (const r of rows) if (r.ext && r.name) into[String(r.ext)] = r.name;
     return into;
   };
+  // One call's full trace as Arabicss gave it (kept for a while apart from the short record), with Marsad's names for the team.
+  app.route('GET', '/api/trace-raw', async ctx => {
+    await app.requireAdmin(ctx);
+    const u = String(ctx.query.u || '').slice(0, 40);
+    if (!/^[\d.]+$/.test(u)) fail(400, 'رقم مكالمة غير صحيح');
+    const row = await db.prepare('SELECT data FROM call_trace_raw WHERE uniqueid = ?').get(u);
+    if (!row) return { found: false };
+    const names = await marsadNames(ctx.now);
+    let d = {}; try { d = JSON.parse(row.data); } catch {}
+    return { found: true, call: d.call || null, steps: d.steps || [], team: (d.team || []).map(t => ({ ...t, name: names[String(t.ext)] || t.name || '' })) };
+  });
+
   app.route('GET', '/api/agent-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);

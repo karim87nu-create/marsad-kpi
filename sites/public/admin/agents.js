@@ -99,21 +99,36 @@ window.MarsadAgents = function MarsadAgents(ctx) {
         el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'رنّت على: ' + who), el('span', 'lost-why muted', c.label));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
+      const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
+      const clock = t => /\d{2}:\d{2}:\d{2}/.exec(String(t || ''))?.[0] || '';
+      const stepLine = (kind, text, t, extra) => { const li = el('li', 'step step-' + kind); li.append(el('span', 'step-dot')); if (t) li.append(el('span', 'step-t muted', t)); li.append(el('span', 'step-text', text)); if (extra) li.append(el('span', 'step-extra muted', extra)); return li; };
       if (steps.length) for (const x of steps) {
-        const li = el('li', 'step step-' + x.kind), nm = x.ext != null ? (x.name || x.ext) : '';
-        li.append(el('span', 'step-dot'), el('span', 'step-text', (STEP[x.kind] || x.kind) + (nm && x.kind !== 'enter' && x.kind !== 'abandon' ? ' ' + nm : '')));
-        const extra = [x.ringMs ? 'رنّ ' + sec(x.ringMs) : '', x.dur ? 'مدة ' + x.dur : ''].filter(Boolean).join(' · ');
-        if (extra) li.append(el('span', 'step-extra muted', extra));
-        tl.append(li);
+        const nm = x.ext != null ? (x.name || x.who || x.ext) : '', stt = x.st && ST[x.st] ? 'كان ' + ST[x.st] : '';
+        if (x.kind === 'enter') tl.append(stepLine('enter', 'دخلت الطابور' + (x.enterLabel ? ' ' + x.enterLabel : ''), clock(x.t)));
+        else if (x.kind === 'ring') tl.append(stepLine('ring', x.action === 'cutoff' ? 'كانت بترنّ على ' + nm + ' لما العميل قفل' : 'رنّت على ' + nm + (x.action ? ' (' + x.action + ')' : ''), clock(x.t), [x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', stt].filter(Boolean).join(' · ')));
+        else if (x.kind === 'abandon') tl.append(stepLine('abandon', 'العميل قفل' + (x.dur ? ' بعد ' + String(x.dur).replace('s', ' ث') : ''), clock(x.t)));
+        else if (x.kind === 'connect') tl.append(stepLine('connect', 'اتردّ عليها: ' + nm, clock(x.t), x.ringMs ? 'رنّت ' + sec(x.ringMs) : ''));
+        else tl.append(stepLine(x.kind, STEP[x.kind] || x.title || x.kind, clock(x.t), x.detail || ''));
       } else {
-        const li = el('li', 'step step-enter'); li.append(el('span', 'step-dot'), el('span', 'step-text', 'دخلت الطابور ' + (c.queue || ''))); tl.append(li);
-        for (const r of c.rang) { const l = el('li', 'step step-ring'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'رنّت على ' + (r.name || r.ext)), r.busy ? el('span', 'step-extra muted', 'كان في مكالمة تانية') : ''); tl.append(l); }
-        if (c.refused) { const l = el('li', 'step step-refuse'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'رفض المكالمة (' + c.refused + ')')); tl.append(l); }
-        const l = el('li', 'step step-abandon'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'العميل قفل' + (c.gave != null ? ' بعد ' + c.gave + ' ث' : ''))); tl.append(l);
+        tl.append(stepLine('enter', 'دخلت الطابور ' + (c.queue || '')));
+        for (const r of c.rang) tl.append(stepLine('ring', 'رنّت على ' + (r.name || r.ext), '', r.busy ? 'كان في مكالمة تانية' : ''));
+        if (c.refused) tl.append(stepLine('refuse', 'رفض المكالمة (' + c.refused + ')'));
+        tl.append(stepLine('abandon', 'العميل قفل' + (c.gave != null ? ' بعد ' + c.gave + ' ث' : '')));
       }
       const facts = el('div', 'lost-facts muted');
-      facts.textContent = 'وقت المكالمة كان على الطابور: ' + (c.team ? TEAM.map(([k, l]) => l + ' ' + (c.team[k] || 0)).join(' · ') : 'غير معروف') + (steps.length ? '' : ' — المسار التفصيلي متاح للمكالمات اللي اتسحبت بعد تحديث الإضافة.');
-      body.append(tl, facts); row.append(sum, body); return row;
+      facts.textContent = 'وقت المكالمة كان على الطابور: ' + (c.team ? TEAM.map(([k, l]) => l + ' ' + (c.team[k] || 0)).join(' · ') : 'غير معروف');
+      const teamBox = el('div', 'lost-team');
+      row.addEventListener('toggle', async () => {
+        if (!row.open || teamBox.dataset.done || !c.u) return; teamBox.dataset.done = '1';
+        try {
+          const r = await api('/api/trace-raw?u=' + encodeURIComponent(c.u));
+          if (!r.found) { teamBox.textContent = 'تفاصيل الفريق وقتها مش متاحة لمكالمة اتسحبت قبل التحديث.'; teamBox.classList.add('muted'); return; }
+          const RANG = { 'Was ringing': 'كانت بترنّ عليه', 'Not rung': 'ماترنّتش عليه' };
+          const rows = r.team.map(t => ({ name: t.name || t.ext, state: ST[t.code] || t.label || t.code, rang: RANG[t.rang] || t.rang || '—' }));
+          table(teamBox, [{ title: 'الموظف', get: t => t.name }, { title: 'كان وقتها', get: t => t.state }, { title: 'المكالمة', get: t => t.rang }], rows, { empty: 'مفيش' });
+        } catch { teamBox.textContent = 'تعذّر تحميل حالة الفريق.'; teamBox.classList.add('muted'); }
+      });
+      body.append(tl, facts, teamBox); row.append(sum, body); return row;
     }));
   }
   const lostFilter = $('lostFilter');

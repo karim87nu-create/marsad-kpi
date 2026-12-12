@@ -531,3 +531,5 @@ a.arc-cap{text-decoration:none;color:inherit}
 .page .tablewrap thead th{position:sticky;top:0;z-index:1}
 .page .panel>h2{font-size:16px}
 .page .muted:empty,.page .note:empty{display:none}
+.step-t{font-variant-numeric:tabular-nums;min-width:62px}
+.lost-team{margin-top:10px}.lost-team .tablewrap{max-height:260px}
