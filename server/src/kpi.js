@@ -137,16 +137,18 @@ function setup(app) {
     const to = validDate(String(ctx.query.to || '')) ? ctx.query.to : today;
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to || to > today) fail(400, 'اختار فترة صحيحة');
-    return cachedBuild(from, to, ctx);
+    // Karim 12-12: a week's numbers timed out (46 s, then the platform's 500). Past a few days the period before (arrows only) is left out unless asked for.
+    const withPrev = ctx.query.prev === '1' || (ctx.query.prev !== '0' && daysOf(from, to).length <= 3);
+    return cachedBuild(from, to, ctx, withPrev);
   });
   // Karim 11-30 (admin errors, «ضغط مؤقت»): one page asks for the same period's numbers several times and each ask worked out
   // two periods from scratch (14-16 s on the live server). Asks for the same period share one answer for a short while per copy
   // (45 s for a period that includes today, 3 minutes for finished days); a failed build is never kept.
   const kpiCache = new Map();
-  function cachedBuild(from, to, ctx) {
-    const key = from + '|' + to, ttl = to >= businessDay(ctx.now) ? 45000 : 180000, hit = kpiCache.get(key);
+  function cachedBuild(from, to, ctx, withPrev = true) {
+    const key = from + '|' + to + '|' + (withPrev ? 1 : 0), ttl = to >= businessDay(ctx.now) ? 45000 : 180000, hit = kpiCache.get(key);
     if (hit && ctx.now - hit.at < ttl) return hit.p;
-    const p = build(from, to, ctx);
+    const p = build(from, to, ctx, withPrev);
     kpiCache.set(key, { at: ctx.now, p });
     p.catch(() => kpiCache.delete(key));
     if (kpiCache.size > 20) kpiCache.delete(kpiCache.keys().next().value);
@@ -175,7 +177,7 @@ function setup(app) {
       board: ranked.map((e, i) => ({ rank: i + 1, name: e.name, score: e.score, me: e.id === me.id })), qa };
   });
 
-  async function build(from, to, ctx) {
+  async function build(from, to, ctx, withPrev = true) {
     const n = daysOf(from, to).length;
     const pTo = addDays(from, -1), pFrom = addDays(from, -n);
     // 12-05: the period before is only for the arrows next to each number. It is worked out after the current one, and if the
@@ -196,9 +198,9 @@ function setup(app) {
     };
     const withBx = (list, x) => list.map(b => ({ ...b, ...(x.get(b.name) || {}) }));
     const period = async (f, t, soft) => {
-      const [cc, br] = await Promise.all([callCenter(f, t, ctx.now), branches(f, t)].map(p => soft ? p.catch(() => null) : p));
-      if (!cc) return null;
-      const [pf, qa, sup] = await Promise.all([app.perfRange ? app.perfRange(f, t, ctx.now).catch(() => null) : null, app.qaRange ? app.qaRange(f, t).catch(() => null) : null, supervisors(f, t)]);
+      // Everything of one period is asked together (it was three steps one after another).
+      const [cc, br, pf, qa, sup] = await Promise.all([callCenter(f, t, ctx.now), branches(f, t), app.perfRange ? app.perfRange(f, t, ctx.now).catch(() => null) : null, app.qaRange ? app.qaRange(f, t).catch(() => null) : null, supervisors(f, t)].map((p, i) => soft && i < 2 ? Promise.resolve(p).catch(() => null) : p));
+      if (!cc || !br) return null;
       const bx = await branchExtras(f, t, br.map(b => b.name));
       return { cc, br, pf, qa, sup, bx };
     };
@@ -206,7 +208,7 @@ function setup(app) {
     const { cc, br, pf, qa, sup, bx } = now0;
     let before = null;
     const budget = 24000 - (Date.now() - started);
-    if (budget > 3000) {
+    if (withPrev && budget > 3000) {
       before = await Promise.race([period(pFrom, pTo, true).catch(() => null), new Promise(r => setTimeout(() => r(null), budget))]);
     }
     const [pcc, pbr, ppf, pqa, psup, pbx] = before ? [before.cc, before.br, before.pf, before.qa, before.sup, before.bx] : [null, [], null, null, [], new Map()];
