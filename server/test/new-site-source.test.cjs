@@ -74,3 +74,9 @@ test('an agent whose phone is ringing becomes a «Ringing» row; waiting counts 
   assert.equal(rows.length, 2); assert.equal(rows.filter(r => r[10] === 'On Wait').length, 1);
   const r = rows.find(x => x[10] === 'Ringing'); assert.equal(r.length, 11); assert.equal(r[1], '4344'); assert.equal(r[8], '00:00:03');
 });
+test('a «Ringing» call that names its agent also gives a Ringing row (once per extension)', () => {
+  const { liveRowsFromNew } = load();
+  const j = { ok: true, time: '2026-12-12 23:00:10', calls: [{ dir: 'in', queue: '7671', state: 'Ringing', agent: '4344', dur: 3, party: '0103' }], agents: [{ ext: 4344, name: 'Abdelrahman', activity: 'ringing', dur: 3, party: '0103' }], queues: { 7671: { waiting: 1 } } };
+  const rows = liveRowsFromNew(j);
+  assert.equal(rows.filter(r => r[10] === 'Ringing').length, 1); assert.equal(rows.filter(r => r[10] === 'On Wait').length, 1);
+});

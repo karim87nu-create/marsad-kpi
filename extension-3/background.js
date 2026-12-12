@@ -547,20 +547,18 @@ function liveRowsFromNew(j) {
   const names = new Map(j.agents.map(a => [String(a.ext), String(a.name || '')]));
   const now = secOfDay(j.time), date = j.time.slice(0, 10);
   if (now == null || !/^\d{4}-\d{2}-\d{2}/.test(date)) throw Error('رد المراقبة الحية في أرابيكس الجديد غير معروف');
-  const rows = []; let waiting = 0;
+  const rows = [], ringAgents = new Map(); let waiting = 0;
   for (const c of j.calls) {
     if (c.dir !== 'in' || !c.queue) continue;
     const dur = Math.max(0, Number(c.dur) || 0), q = String(c.queue), phone = String(c.party ?? '');
     if (c.state === 'Talking') rows.push([q, String(c.agent ?? ''), names.get(String(c.agent)) || String(c.agent ?? ''), date, clock12(now - dur), 'N/A', '00:00:00', clock12(now - dur), '00:00:00', phone, 'Live Call']);
-    else if (c.state === 'Ringing' || c.state === 'Waiting') { waiting++; rows.push([q, 'N/A', 'N/A', date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), phone, 'On Wait']); }
+    else if (c.state === 'Ringing' || c.state === 'Waiting') { if (c.state === 'Ringing' && c.agent) ringAgents.set(String(c.agent), { dur, party: phone }); waiting++; rows.push([q, 'N/A', 'N/A', date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), phone, 'On Wait']); }
     else throw Error('حالة مكالمة حية غير معروفة في أرابيكس الجديد: ' + c.state);
   }
   // Karim 12-12 «بترن عند مين»: Arabicss's live page marks the agent whose phone is ringing (activity «ringing»); kept as its own status so the waiting counts are untouched.
-  for (const a of j.agents) {
-    if (!a || a.activity !== 'ringing' || a.ext == null) continue;
-    const dur = Math.max(0, Number(a.dur) || 0);
-    rows.push(['', String(a.ext), String(a.name || '').slice(0, 80), date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), String(a.party ?? '').slice(0, 40), 'Ringing']);
-  }
+  // (and a «Ringing» call that names its agent, in case that is where Arabicss puts it)
+  for (const a of j.agents) if (a && a.activity === 'ringing' && a.ext != null) ringAgents.set(String(a.ext), { dur: Math.max(0, Number(a.dur) || 0), party: String(a.party ?? '') });
+  for (const [ext, r] of ringAgents) if (/^\d{1,8}$/.test(ext)) rows.push(['', ext, (names.get(ext) || '').slice(0, 80), date, '12:00:00 AM', '', '', clock12(now - r.dur), hmsOf(r.dur), r.party.slice(0, 40), 'Ringing']);
   // The queues say how many are waiting: a caller missing from the list would be a missed alert, so the old report takes over instead.
   const said = Object.entries(j.queues || {}).filter(([q]) => /^\d+$/.test(q)).reduce((n, [, v]) => n + (Number(v && v.waiting) || 0), 0);
   if (said > waiting) throw Error('عدد المنتظرين في الطوابير أكبر من المكالمات المعروضة');
@@ -576,11 +574,27 @@ function queueSummary(j) {
   }
   return Object.keys(out).length ? out : null;
 }
+// Karim 12-12 «بترن عند مين»: while a customer is waiting, keep what Arabicss's live page said about the calls and the busy agents (the last 8, one every 8 s),
+// so the way it marks «ringing» can be read from real data instead of guessed. Sent with the pages the collector already posts.
+let liveSamples = [], lastSampleAt = 0, sampleDirty = false;
+function noteLiveSample(j) {
+  if (!j.calls.some(c => c && c.state !== 'Talking') || Date.now() - lastSampleAt < 8000) return;
+  lastSampleAt = Date.now();
+  const flat = o => { const r = {}; for (const k of Object.keys(o || {}).slice(0, 20)) if (['string', 'number', 'boolean'].includes(typeof o[k])) r[k] = typeof o[k] === 'string' ? o[k].slice(0, 60) : o[k]; return r; };
+  liveSamples.push({ at: j.time, calls: j.calls.filter(c => c && c.state !== 'Talking').slice(0, 5).map(flat), agents: j.agents.filter(a => a && a.activity !== 'idle').slice(0, 10).map(flat) });
+  liveSamples = liveSamples.slice(-8); sampleDirty = true;
+}
+function sendLiveSamples() {
+  if (!sampleDirty) return; sampleDirty = false;
+  const day = cairoHour() < 9 ? cairoDate(Date.now() - 86400000) : cairoDate();
+  collectorPost({ action: 'pages', date: day, pages: { live_sample: { cols: ['json'], rows: liveSamples.map(x => [JSON.stringify(x)]) } } }).catch(() => {});
+}
 async function liveFromNewSite() {
   const r = await newGet('livemon.php?action=data', 15000);
   let j; try { j = JSON.parse(r.text); } catch { throw Error('رد المراقبة الحية في أرابيكس الجديد مش مقروء'); }
   const rows = liveRowsFromNew(j);
   lastQueues = queueSummary(j);
+  noteLiveSample(j);
   return rows;
 }
 // The employees' logins and breaks (Arabicss «Agent Data»): two pages of the business day, every 30 minutes in operating hours, hourly at night.
@@ -701,7 +715,7 @@ async function collectLive() {
       try { rows = await liveFromNewSite(); }
       catch (e) { newSiteDown(e); fell = 'أرابيكس الجديد: ' + (e.message || e); }
     }
-    if (rows) { await sendLiveRows(rows, clock.now()); setState({ liveSource: 'new' }); return; }
+    if (rows) { await sendLiveRows(rows, clock.now()); setState({ liveSource: 'new' }); sendLiveSamples(); return; }
     lastQueues = null;
     const html = await reports('get_inbound_calls_real_time.php');   // the old report: only while the new site is not answering
     await sendLive(html, clock.now()); setState({ liveSource: 'old', liveError: fell || null });
