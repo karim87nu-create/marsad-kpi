@@ -122,7 +122,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       const names = c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان في مكالمة)' : ''));
       const parts = ['العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
       parts.push(names.length ? 'السيستم رنّ على: ' + names.join('، ') + '.' : 'السيستم ماوزّعش المكالمة على أي موظف.');
-      if (c.refused) parts.push('أرابيكس مسجّل إن ' + (c.refused === 1 ? 'موظف واحد' : c.refused + ' موظفين') + ' رفض المكالمة.');
+      if (c.refused) parts.push('أرابيكس سجّل ' + (c.refused === 1 ? 'رفض واحد' : c.refused + ' رفض') + ' للمكالمة على تحويلة (ممكن الموظف رفضها، أو التليفون ماكانش جاهز يستقبل)، ورفض زي ده بيحصل قبل ما العميل يقفل مش بسببه.');
       if (c.team) parts.push('وقتها: ' + TEAM.filter(([k]) => c.team[k]).map(([k, l]) => c.team[k] + ' ' + l).join('، ') + '.');
       const story = el('p', 'lost-story', parts.join(' '));
       const teamBox = el('div', 'lost-team');
