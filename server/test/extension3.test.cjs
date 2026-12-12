@@ -302,7 +302,9 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
     assert.ok(status.lastHistory, JSON.stringify(status));
     assert.ok(t.app.db.raw.prepare('SELECT COUNT(*) n FROM history_reports').get().n >= 1);
     assert.equal(oldHits, 0, 'the old report is not asked while the new site answers');
-    const day = (await admin('GET', '/api/history?date=' + date + '&all=1')).body;
+    // The business day (it starts at 09:00): between midnight and 09:00 it is yesterday's date, not the calendar date.
+    let day = null;
+    for (let i = 0; i < 100; i++) { day = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()) + '&all=1')).body; if (day.records.length >= 2) break; await settle(100); }
     assert.deepEqual(day.records.map(r => r.status).sort(), ['Abandoned', 'Success']);
     for (let i = 0; i < 200 && !t.app.db.raw.prepare("SELECT 1 FROM settings WHERE key = 'collector_status'").get(); i++) await settle(100);
     const reported = JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().value);
