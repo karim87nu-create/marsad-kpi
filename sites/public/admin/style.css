@@ -514,3 +514,20 @@ a.arc-cap{text-decoration:none;color:inherit}
 .step-ring .step-dot{background:#fbbf24}.step-refuse .step-dot,.step-refused .step-dot,.step-decline .step-dot{background:#f87171}.step-abandon .step-dot{background:#94a3b8}.step-connect .step-dot,.step-answer .step-dot{background:#4ade80}
 .step-text{font-weight:600}.step-extra{font-size:.85em}
 .lost-facts{font-size:.9em}
+
+/* رأس موحّد لكل صفحة (Karim 12-12) */
+.pghead{display:grid;grid-template-columns:1fr auto;align-items:end;column-gap:var(--sp-4);row-gap:2px;margin:0 0 var(--sp-4);padding:0 0 var(--sp-3);border-bottom:1px solid var(--line)}
+.pghead h1{grid-column:1;margin:0;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:0}
+.pghead-q{grid-column:1;margin:0;color:var(--muted);font-size:15px}
+.pghead-how{grid-column:2;grid-row:1 / span 2;align-self:center;max-width:360px;font-size:13px}
+.pghead-how summary{cursor:pointer;color:var(--accent);font-weight:600;list-style:none;text-align:end}
+.pghead-how summary::-webkit-details-marker{display:none}
+.pghead-how[open]{padding:10px 14px;border:1px solid var(--line2);border-radius:var(--r-md);background:var(--panel)}
+.pghead-how p{margin:8px 0 0;color:var(--text);line-height:1.7}
+@media(max-width:700px){.pghead{grid-template-columns:1fr}.pghead-how{grid-column:1;grid-row:auto;max-width:none}.pghead-how summary{text-align:start}}
+/* لوحة موحّدة: أرقام الجداول تتراصّ، والرأس بيثبت لما الجدول يطول */
+.page table td.num,.page table th.num{font-variant-numeric:tabular-nums;text-align:end}
+.page .tablewrap{max-height:70vh;overflow:auto}
+.page .tablewrap thead th{position:sticky;top:0;z-index:1}
+.page .panel>h2{font-size:16px}
+.page .muted:empty,.page .note:empty{display:none}
