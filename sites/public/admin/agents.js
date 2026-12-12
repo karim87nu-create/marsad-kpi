@@ -4,7 +4,7 @@
 //  الفائتة: ليه فاتت المكالمات؟   خدمة العملاء: تكرار الاتصال + أوردراته وشكاواه + مكالمات سببها الأوردر + قصة العميل
 //  أسباب المكالمات: نسبة أوردرات الكول سنتر للمكالمات.   (الموظفين المطلوبين: صفحة التوقع، ومكالمات التقييم: صفحة الجودة — موجودين هناك.)
 window.MarsadAgents = function MarsadAgents(ctx) {
-  const { api, $, table, kpi, state, pill } = ctx;
+  const { api, $, table, kpi, state, pill, openProfile } = ctx;
   const number = new Intl.NumberFormat('ar-EG');
   const tk = {};
   const bump = k => (tk[k] = (tk[k] || 0) + 1);
@@ -76,7 +76,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('متوسط الرنين قبل الرد', tr ? sec(tr.avgRingMs) : '—', '', 'من أول رنة لحد الرد'),
       kpi('رفض أو ماردّش', number.format(refused), refused ? 'warn' : 'good', 'مرات اتعرضت فيها مكالمة على موظف ومارداش'),
       kpi('موظفين عليهم ملاحظة', number.format(t.flagged), t.flagged ? 'warn' : 'good'));
-    table($('agentsTable'), columns, rows, { empty: when ? 'مفيش دخول مسجّل لليوم ده' : 'مفيش بيانات لليوم ده' });
+    table($('agentsTable'), columns, rows, { empty: when ? 'مفيش دخول مسجّل لليوم ده' : 'مفيش بيانات لليوم ده', onRow: openProfile ? a => { if (a.employeeId != null) openProfile(a.employeeId); } : undefined });
   }
 
 

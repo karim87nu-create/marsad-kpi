@@ -151,7 +151,7 @@
   const ROSTER = window.MarsadRoster({ api, h, $, canWrite: () => canWrite(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const QA = window.MarsadQa({ api, h, $, table, pill, kpi, state, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
-  const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill });
+  const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
   const FOLLOW = window.MarsadFollow({ api, $, table, kpi, state, pill });
   const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
   const CS = window.MarsadCs({ api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
