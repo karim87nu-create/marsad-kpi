@@ -1242,7 +1242,7 @@
   let homeAt = 0;
   setInterval(() => {
     if (token && !document.hidden && state.view === 'home') HOME.tick();
-    if (!token || document.hidden || state.view !== 'home' || Date.now() - homeAt < 10000) return;
+    if (!token || document.hidden || state.view !== 'home' || Date.now() - homeAt < 5000) return;
     homeAt = Date.now();
     HOME.refresh().then(() => { syncStatus(true); showError(null); }).catch(() => syncStatus(false));
   }, 1000);
