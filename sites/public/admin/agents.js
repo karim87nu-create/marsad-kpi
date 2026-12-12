@@ -79,6 +79,46 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     table($('agentsTable'), columns, rows, { empty: when ? 'مفيش دخول مسجّل لليوم ده' : 'مفيش بيانات لليوم ده' });
   }
 
+
+  // مسار المكالمة الضايعة: سطر لكل مكالمة، ولما تفتحه بتشوف خطواتها بالترتيب.
+  let lostRows = [], lostKind = '';
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const STEP = { enter: 'دخلت الطابور', ring: 'رنّت على', connect: 'اتردّ عليها', answer: 'اتردّ عليها', abandon: 'العميل قفل', refuse: 'رفض المكالمة', refused: 'رفض المكالمة', decline: 'ماقبلش المكالمة', declined: 'ماقبلش المكالمة', noanswer: 'ماردّش', timeout: 'ماردّش', transfer: 'اتحوّلت', hold: 'استنى على الخط', leave: 'خرجت من الطابور', end: 'انتهت' };
+  const TEAM = [['available', 'متاح'], ['onCall', 'في مكالمة'], ['onBreak', 'بريك'], ['out', 'خارج']];
+  const isAfter = c => c.cause === 'afterHours';
+  function drawLost() {
+    const box = $('lostList'); if (!box) return;
+    const list = lostRows.filter(c => !lostKind || (lostKind === 'after' ? isAfter(c) : lostKind === 'refused' ? c.kind === 'refused' : c.kind === 'missed' && !isAfter(c)));
+    for (const b of document.querySelectorAll('#lostFilter button')) b.classList.toggle('on', b.dataset.k === lostKind);
+    if (!list.length) { box.replaceChildren(el('p', 'muted', 'مفيش مكالمات من النوع ده')); return; }
+    box.replaceChildren(...list.map(c => {
+      const row = el('details', 'lost-row ' + (c.kind === 'refused' ? 'is-refused' : isAfter(c) ? 'is-after' : 'is-missed'));
+      const sum = el('summary');
+      const who = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
+      sum.append(el('b', 'lost-time', clockOf(c.at)), pill(c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) ? '' : 'warn'),
+        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'رنّت على: ' + who), el('span', 'lost-why muted', c.label));
+      const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
+      const steps = (c.path || []).filter(x => x.kind);
+      if (steps.length) for (const x of steps) {
+        const li = el('li', 'step step-' + x.kind), nm = x.ext != null ? (x.name || x.ext) : '';
+        li.append(el('span', 'step-dot'), el('span', 'step-text', (STEP[x.kind] || x.kind) + (nm && x.kind !== 'enter' && x.kind !== 'abandon' ? ' ' + nm : '')));
+        const extra = [x.ringMs ? 'رنّ ' + sec(x.ringMs) : '', x.dur ? 'مدة ' + x.dur : ''].filter(Boolean).join(' · ');
+        if (extra) li.append(el('span', 'step-extra muted', extra));
+        tl.append(li);
+      } else {
+        const li = el('li', 'step step-enter'); li.append(el('span', 'step-dot'), el('span', 'step-text', 'دخلت الطابور ' + (c.queue || ''))); tl.append(li);
+        for (const r of c.rang) { const l = el('li', 'step step-ring'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'رنّت على ' + (r.name || r.ext)), r.busy ? el('span', 'step-extra muted', 'كان في مكالمة تانية') : ''); tl.append(l); }
+        if (c.refused) { const l = el('li', 'step step-refuse'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'رفض المكالمة (' + c.refused + ')')); tl.append(l); }
+        const l = el('li', 'step step-abandon'); l.append(el('span', 'step-dot'), el('span', 'step-text', 'العميل قفل' + (c.gave != null ? ' بعد ' + c.gave + ' ث' : ''))); tl.append(l);
+      }
+      const facts = el('div', 'lost-facts muted');
+      facts.textContent = 'وقت المكالمة كان على الطابور: ' + (c.team ? TEAM.map(([k, l]) => l + ' ' + (c.team[k] || 0)).join(' · ') : 'غير معروف') + (steps.length ? '' : ' — المسار التفصيلي متاح للمكالمات اللي اتسحبت بعد تحديث الإضافة.');
+      body.append(tl, facts); row.append(sum, body); return row;
+    }));
+  }
+  const lostFilter = $('lostFilter');
+  if (lostFilter && !lostFilter.dataset.bound) { lostFilter.dataset.bound = '1'; lostFilter.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { lostKind = b.dataset.k; drawLost(); } }); }
+
   // الفائتة: ليه فاتت؟
   async function renderMisses() {
     const my = bump('renderMisses'), day = state.to;
@@ -88,13 +128,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const m = d.misses;
     $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها (مين رنّ عليه ومين رفض). مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
     $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'));
-    table($('lostTable'), [
-      { title: 'الوقت', get: c => c.at, show: c => clockOf(c.at), type: 'num' },
-      { title: 'النوع', get: c => c.kind, show: c => pill(c.kind === 'refused' ? 'رفض مكالمة' : 'فاتت', c.kind === 'refused' ? 'bad' : 'warn') },
-      { title: 'استنى', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : c.gave + ' ث', type: 'num' },
-      { title: 'رنّت على', get: c => c.rang.map(r => r.name || r.ext).join('، '), show: c => c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش)' },
-      { title: 'متاحين وقتها', get: c => c.free, type: 'num' },
-      { title: 'السبب', get: c => c.label }], d.lost || [], { empty: 'مفيش مكالمات ضايعة متتبّعة' });
+    lostRows = d.lost || []; drawLost();
     table($('missTable'), [{ title: 'السبب', get: c => c.label }, { title: 'العدد', get: c => c.n, type: 'num' }, { title: 'النسبة', get: c => c.pct, show: c => c.pct + '٪', type: 'num' },
       { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
   }

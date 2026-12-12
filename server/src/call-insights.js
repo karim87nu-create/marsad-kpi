@@ -24,7 +24,8 @@ export function lostCalls(traces, names = {}, opts = {}) {
   return traces.filter(t => t && !t.ext && t.by !== 'agent').map(t => {
     const c = missCause(t, opts), busy = new Set(t.busy || []);
     return { at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' ? 'refused' : 'missed', rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
-      rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0 };
+      rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
+      path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? names[String(x.ext)] || '' : undefined })) };
   }).sort((a, b) => b.at - a.at).slice(0, 300);
 }
 export function summarizeMisses(traces, opts = {}) {

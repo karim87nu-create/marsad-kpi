@@ -634,7 +634,7 @@ async function collectTraces() {
       for (const id of missing.slice(0, left)) {
         const r = await newGet('call_history.php?action=trace&uniqueid=' + encodeURIComponent(id), 20000);
         let j; try { j = JSON.parse(r.text); } catch { throw Error('رد تتبع المكالمة في أرابيكس الجديد مش مقروء'); }
-        if (j && j.ok && j.found && j.call && Array.isArray(j.steps)) batch.push({ ok: true, found: true, call: j.call, steps: j.steps.map(x => ({ kind: x.kind, ext: x.ext, ringMs: x.ringMs, dur: x.dur })), team: (j.team || []).map(t => ({ ext: t.ext, code: t.code })) });
+        if (j && j.ok && j.found && j.call && Array.isArray(j.steps)) batch.push({ ok: true, found: true, call: j.call, steps: j.steps.slice(0, 24).map(x => { const o = {}; for (const k of Object.keys(x || {}).slice(0, 10)) if (['string', 'number'].includes(typeof x[k]) && String(x[k]).length <= 60) o[k] = x[k]; return o; }), team: (j.team || []).map(t => ({ ext: t.ext, code: t.code })) });
         await new Promise(res => setTimeout(res, 120));
       }
       for (let i = 0; i < batch.length; i += 50) await collectorPost({ action: 'traces', date: day, items: batch.slice(i, i + 50) });

@@ -27,3 +27,9 @@ test('ringing an employee who was already on a call is not counted as their miss
   assert.equal(by['4338'].rangNotAnswered, 1); assert.equal(by['4338'].rangBusy, 0);
   assert.equal(by['4346'].rangNotAnswered, 0); assert.equal(by['4346'].rangBusy, 1);
 });
+test('the call path keeps each step in order with its simple fields only', async () => {
+  const { cleanTrace } = await import('../src/call-traces.js');
+  const t = cleanTrace({ call: { uniqueid: '8.8', caller: '010', queue: '7671 · Orders', enteredAt: '2026-12-12 12:00:00', endedBy: 'abandoned', answeredBy: '' },
+    steps: [{ kind: 'enter', at: '12:00:00' }, { kind: 'ring', ext: '4344', ringMs: 4000, junk: { a: 1 } }, { kind: 'abandon', dur: '30s' }], team: [] });
+  assert.deepEqual(t.path, [{ kind: 'enter', at: '12:00:00' }, { kind: 'ring', ext: '4344', ringMs: 4000 }, { kind: 'abandon', dur: '30s' }]);
+});

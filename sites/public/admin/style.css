@@ -492,3 +492,25 @@ a.arc-cap{text-decoration:none;color:inherit}
 
 /* A customer-service account: its page alone (Karim 11-16). */
 .cs-only #sections, .cs-only #reqBell, .cs-only #nav .tabset button:not([data-view="cs"]), .cs-only #breakRequests { display: none !important; }
+
+/* الفائتة: مسار المكالمة الضايعة (Karim 12-12) */
+.lost-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-3)}
+.seg{display:inline-flex;border:1px solid var(--line,#1d2b47);border-radius:10px;overflow:hidden}
+.seg button{background:transparent;border:0;border-inline-start:1px solid var(--line,#1d2b47);color:inherit;padding:6px 12px;cursor:pointer}
+.seg button:first-child{border-inline-start:0}
+.seg button.on{background:var(--accent,#2dd4bf);color:#06121f;font-weight:700}
+.lost-list{display:flex;flex-direction:column;gap:6px;max-height:640px;overflow:auto}
+.lost-row{border:1px solid var(--line,#1d2b47);border-inline-start:4px solid #fbbf24;border-radius:10px;background:rgba(255,255,255,.02)}
+.lost-row.is-refused{border-inline-start-color:#f87171}.lost-row.is-after{border-inline-start-color:#64748b}
+.lost-row summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;list-style:none}
+.lost-row summary::-webkit-details-marker{display:none}
+.lost-time{min-width:64px}.lost-wait{min-width:88px}.lost-who{flex:1 1 220px}
+.lost-body{padding:4px 16px 14px}
+.lost-steps{list-style:none;margin:6px 0 10px;padding:0;position:relative}
+.lost-steps .step{position:relative;display:flex;gap:10px;align-items:baseline;padding:6px 0;padding-inline-start:22px}
+.lost-steps .step::before{content:"";position:absolute;inset-inline-start:5px;top:0;bottom:0;border-inline-start:2px solid var(--line,#1d2b47)}
+.lost-steps .step:first-child::before{top:50%}.lost-steps .step:last-child::before{bottom:50%}
+.step-dot{position:absolute;inset-inline-start:0;top:12px;width:12px;height:12px;border-radius:50%;background:#38bdf8;border:2px solid #0b1426}
+.step-ring .step-dot{background:#fbbf24}.step-refuse .step-dot,.step-refused .step-dot,.step-decline .step-dot{background:#f87171}.step-abandon .step-dot{background:#94a3b8}.step-connect .step-dot,.step-answer .step-dot{background:#4ade80}
+.step-text{font-weight:600}.step-extra{font-size:.85em}
+.lost-facts{font-size:.9em}

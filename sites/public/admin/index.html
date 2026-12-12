@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مرصد الدهان — الإدارة</title>
 <link rel="preload" href="fonts/plex-arabic-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 <!-- Icons: drawn in one stroke style (after Lucide, ISC license). -->
@@ -215,15 +215,20 @@
         <select id="missedClass" aria-label="نوع المكالمات الفائتة"><option value="">كل الفائتة</option><option value="counted">محتسبة (أكثر من 7 ث)</option><option value="short_exempt">قصيرة — للتوضيح</option><option value="after_hours">خارج ساعات العمل</option></select>
         <button class="ghost small" data-export="missed">تصدير Excel</button>
       </div>
-      <article class="panel"><h2>ليه فاتت المكالمات؟</h2><p id="missNote" class="muted"></p><div id="missCards" class="cards"></div><div id="missTable"></div></article>
-      <article class="panel"><h2>مسار كل مكالمة ضايعة: رنّت على مين</h2><div id="lostTable"></div></article>
-      <article class="panel"><h2>العملاء اللي ما اتردّش عليهم: سطر لكل عميل</h2><p id="unNote" class="muted"></p><div id="unCards" class="cards"></div><div id="unTable"></div></article>
       <div id="missedCards" class="cards"></div>
+      <p id="missNote" class="muted"></p>
+      <div id="missCards" class="cards"></div>
+      <article class="panel lost-panel"><div class="lost-head"><h2>مسار كل مكالمة ضايعة</h2>
+        <div class="seg" id="lostFilter" role="group" aria-label="نوع المكالمة"><button type="button" data-k="" class="on">الكل</button><button type="button" data-k="refused">رفض مكالمة</button><button type="button" data-k="missed">فاتت</button><button type="button" data-k="after">برّه ساعات الشغل</button></div></div>
+        <p class="muted">دوس على أي مكالمة تشوف مسارها خطوة خطوة: دخلت الطابور، رنّت على مين، حصل إيه، وقفل بعد كام ثانية. المصدر تتبع أرابيكس للمكالمة نفسها.</p>
+        <div id="lostList" class="lost-list"></div></article>
       <div class="two">
         <article class="panel"><h2>الفائتة على مدار اليوم</h2><div id="missedChart"></div></article>
         <article class="panel"><h2>حسب نوع الطلب</h2><div id="missedQueues"></div></article>
       </div>
-      <article class="panel"><h2>كل المكالمات الفائتة</h2><div id="missedTable"></div></article>
+      <article class="panel"><h2>العملاء اللي ما اتردّش عليهم: سطر لكل عميل</h2><p id="unNote" class="muted"></p><div id="unCards" class="cards"></div><div id="unTable"></div></article>
+      <details class="panel more"><summary>الأسباب بالأرقام</summary><div id="missTable"></div></details>
+      <details class="panel more"><summary>كل المكالمات الفائتة (جدول أرابيكس)</summary><div id="missedTable"></div></details>
       <details class="panel more"><summary>تفاصيل لوحة متابعة الفايت (من أرابيكس)</summary><p id="followNote" class="muted"></p><div id="followCards" class="cards"></div><div id="followTable"></div></details>
       <details class="panel more"><summary>تفاصيل: وقفوا في القائمة الصوتية قبل الطابور</summary><p id="ivrNote" class="muted"></p><div id="ivrCards" class="cards"></div><div id="ivrTable"></div></details>
       <dialog id="contextDialog"><h2 id="contextTitle"></h2><p id="contextNote" class="muted"></p><div id="contextTable"></div><button class="ghost" data-close>إغلاق</button></dialog>
@@ -649,7 +654,7 @@
 <script src="cs.js?v=5"></script>
 <script src="reasons.js?v=5"></script>
 <script src="ivr.js?v=1"></script>
-  <script src="agents.js?v=14"></script>
+  <script src="agents.js?v=15"></script>
   <script src="follow.js?v=1"></script>
 <script src="exports.js?v=16"></script>
 <script src="forecast.js?v=1"></script>

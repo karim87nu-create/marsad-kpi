@@ -14,6 +14,14 @@ const ENDED = new Set(['agent', 'caller', 'abandoned']);
 // Marsad does not keep customers' phone numbers (the 10-28 clean-up): the caller is kept only as a one-way hash, enough to link the same
 // customer's calls, orders and complaints without the number itself.
 export const phoneHash = v => { const p = deliveryPhone(v); return p ? sha256(p) : ''; };
+// The call's steps in the order Arabicss gave them (Karim 12-12: «عايز اعرف مسار المكالمة»): each step keeps its simple fields only.
+export function cleanPath(steps) {
+  return (Array.isArray(steps) ? steps : []).slice(0, 24).filter(x => x && typeof x === 'object').map(x => {
+    const o = {};
+    for (const [k, v] of Object.entries(x).slice(0, 10)) if (/^[A-Za-z_]{1,16}$/.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).length <= 60) o[k] = typeof v === 'number' ? v : text(v, 60);
+    return o;
+  }).filter(o => o.kind);
+}
 // One Arabicss trace answer → the short record kept for the call (null when it is not a usable trace).
 export function cleanTrace(raw) {
   const c = raw && raw.found !== false && raw.call;
@@ -37,7 +45,7 @@ export function cleanTrace(raw) {
     q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
-    ringMs: connect ? num(connect.ringMs) : null, rang, busy, team: state,
+    ringMs: connect ? num(connect.ringMs) : null, rang, busy, team: state, path: cleanPath(steps),
   };
 }
 
