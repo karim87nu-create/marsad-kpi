@@ -449,9 +449,9 @@ async function collectHistory() {
 // nothing on the page is run. One page per read (today's, and yesterday's too until 09:00, which is still the same business day),
 // every 15 minutes in operating hours and hourly at night, so Arabicss is asked for very little.
 function ivrRows(html) {
-  const k = html.indexOf('var ROWS = ');
-  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش بيانات المكالمات)');
-  const s = k + 11; let depth = 0, end = -1, inStr = false, esc = false;
+  const m0 = /\bvar\s+ROWS\s*=\s*/.exec(html), s = m0 ? m0.index + m0[0].length : -1;
+  if (s < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش بيانات المكالمات)');
+  let depth = 0, end = -1, inStr = false, esc = false;
   for (let i = s; i < html.length; i++) {
     const c = html[i];
     if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
@@ -498,10 +498,15 @@ async function newGet(path, timeout) {
   if (/type=["']password/i.test(r.text)) throw Error('سجّل دخول تقارير أرابيكس الجديدة على هذا الجهاز مرة واحدة');
   return r;
 }
+// Where a script variable's value starts, whatever spaces the page puts around the «=» («var AD_ROWS     = [» on the Agent Data pages): -1 when it is not there.
+function varStart(html, name) {
+  const m = new RegExp('\\bvar\\s+' + name + '\\s*=\\s*').exec(html);
+  return m ? m.index + m[0].length : -1;
+}
 function scanVar(html, name, what) {
-  const k = html.indexOf('var ' + name + ' = ');
-  if (k < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش ' + what + ')');
-  const s = k + name.length + 7; let depth = 0, end = -1, inStr = false, esc = false;
+  const s = varStart(html, name);
+  if (s < 0) throw Error('شكل صفحة أرابيكس الجديدة اتغير (مفيش ' + what + ')');
+  let depth = 0, end = -1, inStr = false, esc = false;
   for (let i = s; i < html.length; i++) {
     const c = html[i];
     if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }

@@ -60,6 +60,10 @@ test('12-12: the «Agent Data» pages are read as text: AD_ROWS cells, a changed
   const rows = scanVar(page, 'AD_ROWS', 'بيانات الموظفين');
   assert.equal(rows.length, 2); assert.equal(rows[0].cells[1], 'Rawan [x]');
   assert.equal(scanVar('<script>var AD_ROWS = [];</script>', 'AD_ROWS', 'x').length, 0);
+  // The real Agent Data pages pad the name: «var AD_ROWS     = [» (12-12: that made every employee look «not in Arabicss»).
+  assert.equal(scanVar('<script>var AD_COLS     = ["a"];\nvar AD_ROWS     = [{"k":"0","cells":["2026-12-12","X","4337"],"agg":{}}];</script>', 'AD_ROWS', 'x')[0].cells[2], '4337');
+  assert.equal(scanVar('<script>var ROWS=[{"a":1}];</script>', 'ROWS', 'x').length, 1);
+  assert.throws(() => scanVar('<script>var AD_ROWS = [];</script>', 'ROWS', 'x'), /اتغير/);   // «ROWS» is not the end of «AD_ROWS»
   assert.throws(() => scanVar('<html>nothing</html>', 'AD_ROWS', 'بيانات الموظفين'), /اتغير/);
   assert.throws(() => scanVar('<script>var AD_ROWS = [{"k":</script>', 'AD_ROWS', 'بيانات الموظفين'), /مش مقروءة/);
 });
