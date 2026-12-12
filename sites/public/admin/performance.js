@@ -105,43 +105,56 @@ window.MarsadPerformance = function ({ api, h, $, kpi, state, table, exportSheet
     tableSheet('performanceAutoReasons', 'أسباب وقوف التحويل', [col('السبب', r => r.reason), numeric('لسه محتاج تدخل', 'orders'), numeric('اتسجل بعد الوقف', 'recovered'), percent('من الأوردرات اللي لسه محتاجة تدخل', 'share'), numeric('طلبات', 'talabat'), numeric('الموقع', 'site')], auto?.reasons || []);
     $('performanceExport').disabled = !!pending || !rendered.some(([, , r]) => r.length);
   }
+  // Karim 12-12: this page was slow (four asks one after another) and kept nothing (it hid everything on each visit). Now the four asks go
+  // out together, the last answer per period is kept for a short while and shown at once, and a refresh replaces it quietly.
+  const kept = new Map();   // 'from|to' → { at, results }
+  const SOURCES = [
+    ['cs', 'الشكاوى والتقييمات', '/api/reports/complaint-performance'],
+    ['kpis', 'أداء الفروع والكول سنتر', '/api/kpi'],
+    ['cancels', 'إلغاءات المطعم', '/api/reports/platform-cancels'],
+    ['auto', 'التحويل الآلي', '/api/auto-transfer/report'],
+  ];
+  const fillBranches = () => {
+    const branch = $('performanceBranch'), previous = branch.value;
+    branch.replaceChildren(h('option', { value: '', textContent: 'كل الفروع' }),
+      ...['مدينة نصر', 'التجمع', 'مدينتي', ...(data.cs?.branches.some(b => b.name === 'غير محدد') ? ['غير محدد'] : [])].map(name => h('option', { value: name, textContent: name })));
+    if ([...branch.options].some(o => o.value === previous)) branch.value = previous;
+  };
+  const show = (results, failed, pendingNow, fromCache) => {
+    data = results;
+    const note = failed.length ? 'تعذّر تحميل ' + failed.join('، ') + '. ' : '';
+    $('performanceStatus').textContent = (pendingNow ? (fromCache ? 'ده آخر تحميل، وبيتحدّث دلوقتي… ' : 'جاري تحميل باقي المؤشرات… ') : '') + note +
+      (data.kpis?.team?.complete === false ? 'سجل مكالمات أرابيكس للفترة غير مكتمل. ' : '') +
+      (data.cs && data.cs.totals.apexDays < data.cs.days ? 'فيه أيام أو فروع قراءاتها ناقصة، وده بيظهر في نسبة الشكاوى.' : '');
+    if (data.cs) fillBranches();
+    for (const panel of document.querySelectorAll('#view-performance [data-performance-result]')) panel.hidden = false;
+    redraw();
+  };
   async function render() {
-    const start = state.day, end = state.to, query = '?from=' + start + '&to=' + end;
+    const start = state.day, end = state.to, query = '?from=' + start + '&to=' + end, key = start + '|' + end;
     const request = {};
     pending = request;
-    data = null;
-    $('performanceExport').disabled = true;
-    $('performanceStatus').textContent = 'جاري تحميل التقرير…';
-    for (const panel of document.querySelectorAll('#view-performance [data-performance-result]')) panel.hidden = true;
-    const sources = [
-      ['cs', 'الشكاوى والتقييمات', '/api/reports/complaint-performance'],
-      ['kpis', 'أداء الفروع والكول سنتر', '/api/kpi'],
-      ['cancels', 'إلغاءات المطعم', '/api/reports/platform-cancels'],
-      ['auto', 'التحويل الآلي', '/api/auto-transfer/report'],
-    ];
-    const results = {}, failed = [];
-    let remaining = sources.length;
-    for (const [key, label, path] of sources) {
-      if (pending !== request || state.day !== start || state.to !== end) return;
-      try { results[key] = await api(path + query, { timeout: 120000 }); }
-      catch (error) { results[key] = null; failed.push(label + ' (' + error.message + ')'); }
-      remaining--;
-      if (pending !== request || state.day !== start || state.to !== end) return;
-      data = results;
-      if (!remaining) pending = null;
-      const note = failed.length ? 'تعذّر تحميل ' + failed.join('، ') + '. ' : '';
-      $('performanceStatus').textContent = (remaining ? 'جاري تحميل باقي المؤشرات… ' : '') + note +
-        (data.kpis?.team?.complete === false ? 'سجل مكالمات أرابيكس للفترة غير مكتمل. ' : '') +
-        (data.cs && data.cs.totals.apexDays < data.cs.days ? 'فيه أيام أو فروع قراءاتها ناقصة، وده بيظهر في نسبة الشكاوى.' : '');
-      if (key === 'cs') {
-        const branch = $('performanceBranch'), previous = branch.value;
-        branch.replaceChildren(h('option', { value: '', textContent: 'كل الفروع' }),
-          ...['مدينة نصر', 'التجمع', 'مدينتي', ...(data.cs?.branches.some(b => b.name === 'غير محدد') ? ['غير محدد'] : [])].map(name => h('option', { value: name, textContent: name })));
-        if ([...branch.options].some(o => o.value === previous)) branch.value = previous;
-      }
-      for (const panel of document.querySelectorAll('#view-performance [data-performance-result]')) panel.hidden = false;
-      redraw();
+    const old = kept.get(key), live = () => pending === request && state.day === start && state.to === end;
+    if (old) show(old.results, [], true, true);
+    else {
+      data = null; $('performanceExport').disabled = true;
+      $('performanceStatus').textContent = 'جاري تحميل التقرير…';
+      for (const panel of document.querySelectorAll('#view-performance [data-performance-result]')) panel.hidden = true;
     }
+    const results = {}, failed = [];
+    let remaining = SOURCES.length;
+    await Promise.all(SOURCES.map(async ([k, label, path]) => {
+      try { results[k] = await api(path + query, { timeout: 120000 }); }
+      catch (error) { results[k] = old?.results?.[k] ?? null; failed.push(label + ' (' + error.message + ')'); }
+      remaining--;
+      if (!live()) return;
+      if (!old || !remaining) show({ ...(old ? old.results : {}), ...results }, failed, remaining > 0, false);
+    }));
+    if (!live()) return;
+    pending = null;
+    if (!failed.length) kept.set(key, { at: Date.now(), results: { ...results } });
+    if (kept.size > 8) kept.delete(kept.keys().next().value);
+    show({ ...results }, failed, false, false);
   }
   $('performanceBranch').onchange = redraw;
   $('performanceExport').onclick = () => {
