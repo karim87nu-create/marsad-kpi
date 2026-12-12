@@ -324,7 +324,9 @@ function setup(app) {
     const hotline = hot ? Number(((JSON.parse(hot.data).totals || {}).kinds || {}).Hotline) : NaN;
     const rep = (await dayHistory(day, ctx.now)).report;
     const conversion = { hotlineOrders: Number.isFinite(hotline) ? hotline : null, answered: rep ? rep.answered : null, calls: rep ? rep.calls : null };
-    return { day, conversion, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
+    const csr = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null);
+    let recordingsRoot = null; try { recordingsRoot = JSON.parse(csr?.value || '{}').recordingsRoot || null; } catch {}
+    return { day, conversion, recordingsRoot, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: the stored call traces, read two ways: why calls were missed, and calls caused by order delays.

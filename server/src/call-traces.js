@@ -33,7 +33,8 @@ export function cleanTrace(raw) {
     else if (code === 'break') state.onBreak++; else if (code === 'loggedout') state.out++; else state.other++;
   }
   return {
-    u: text(c.uniqueid, 40), who: phoneHash(c.caller), q: queue ? queue[0] : '', at: wall(c.enteredAt),
+    u: text(c.uniqueid, 40), who: phoneHash(c.caller), ph: deliveryPhone(c.caller) || '',   // Karim 12-12: the number is shown again on the customers screen (he chose it over the hash alone)
+    q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
     ringMs: connect ? num(connect.ringMs) : null, rang, busy, team: state,

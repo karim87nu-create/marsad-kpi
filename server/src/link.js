@@ -29,7 +29,7 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
       const q = qaBy.get(who); if (q && t.by !== 'abandoned') { a.evaluated++; a.qaSum += q.reduce((x, y) => x + y, 0) / q.length; } }
     if (list.length > 1) {
       day.repeatCustomers++;
-      repeat.push({ who: who.slice(0, 8), calls: list.length, answered: list.filter(t => t.ext).length, abandoned: list.filter(t => !t.ext).length, agents: exts.map(e => names[e] || e),
+      repeat.push({ who: who.slice(0, 8), phone: (list.find(t => t.ph) || {}).ph || '', calls: list.length, answered: list.filter(t => t.ext).length, abandoned: list.filter(t => !t.ext).length, agents: exts.map(e => names[e] || e),
         onlineOrder: ord.length ? ord.map(o => o.status).filter(Boolean).slice(0, 2).join('، ') || 'عنده أوردر أونلاين' : null, complaint: cmp.length > 0, firstAt: list[0].at, lastAt: list[list.length - 1].at,
         endedByAgent: list.filter(t => t.by === 'agent').length });
     }

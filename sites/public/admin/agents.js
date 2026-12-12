@@ -100,8 +100,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   }
 
   // خدمة العملاء: العملاء المتكرّرين + مكالمات سببها الأوردر
+  let recordingsRoot = null;
   const repeatColumns = [
-    { title: 'العميل', get: r => r.who, show: r => 'عميل ' + r.who },
+    { title: 'العميل', get: r => r.phone || r.who, show: r => r.phone || ('عميل ' + r.who + ' (رقمه مش متسجل لسه)') },
+    { title: 'التسجيل', get: r => r.phone ? 1 : 0, show: r => { if (!r.phone || !recordingsRoot) return '—'; const a = document.createElement('a'); a.href = recordingsRoot + 'recordings.php?allnum=' + encodeURIComponent(r.phone); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'اسمع التسجيل'; return a; } },
     { title: 'مرات الاتصال', get: r => r.calls, type: 'num' },
     { title: 'اتردّ / فاتت', get: r => r.answered, show: r => number.format(r.answered) + ' / ' + number.format(r.abandoned), type: 'num' },
     { title: 'الموظفين', get: r => r.agents.join('، '), show: r => r.agents.join('، ') || '—' },
@@ -114,7 +116,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     let d, c;
     try { [d, c] = await Promise.all([api('/api/link-day?day=' + day), api('/api/insights-day?day=' + day)]); } catch (e) { note.textContent = 'تعذر قراءة الربط: ' + (e.message || e); return; }
     if (my !== tk.renderCustomers) return;
-    note.textContent = d.calls ? 'الربط برقم العميل مشفّر (مرصد مش بيحتفظ بالأرقام نفسها). الأوردرات هنا أوردرات الموقع وطلبات اللي عدّت على التحويل؛ أوردرات التليفون اللي بتتكتب في Apex مش بتوصل لمرصد.' : 'لسه مفيش تتبع متسحوب لليوم ده، فمفيش ربط.';
+    recordingsRoot = d.recordingsRoot || null;
+    note.textContent = d.calls ? 'الربط بيتم برقم العميل. الرقم بيظهر للمكالمات اللي اتسحبت بعد آخر تحديث للإضافة، وغيرها بيظهر بكود بس. الأوردرات هنا أوردرات الموقع وطلبات اللي عدّت على التحويل؛ أوردرات التليفون اللي بتتكتب في Apex مش بتوصل لمرصد.' : 'لسه مفيش تتبع متسحوب لليوم ده، فمفيش ربط.';
     $('linkAlerts').replaceChildren(...d.alerts.map(a => { const p = document.createElement('p'); p.append(pill('تنبيه', 'warn'), ' ' + a.text); return p; }));
     $('linkCards').replaceChildren(kpi('عملاء اتصلوا', number.format(d.customers)), kpi('اتصلوا أكتر من مرة', number.format(d.repeatCustomers), d.repeatCustomers ? 'warn' : 'good'),
       kpi('عندهم أوردر أونلاين', number.format(d.onlineOrderCustomers), '', number.format(d.callsFromOnlineOrderCustomers) + ' مكالمة'),
