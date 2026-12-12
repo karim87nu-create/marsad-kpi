@@ -31,7 +31,7 @@ test('admin from/to selection loads the selected period in summary and followup'
   // مؤشرات الأداء: its own section, the period presets, the scorecards and both tables.
   w.document.querySelector('[data-view="kpi"]').click();
   await until(()=>requests.some(x=>x.includes('/api/kpi?from=')) && w.document.querySelector('#kpiEmployees table') && w.document.querySelector('#kpiBranches table'));
-  assert.equal(w.document.querySelector('#nav .tabset[data-sec="reports"]').hidden,false);
+  assert.equal(w.document.querySelector('#nav .tabset[data-sec="team"]').hidden,false);
   assert.match(w.document.getElementById('kpiTeamCards').textContent,/الرد خلال 10 ثواني/);
   w.document.querySelector('[data-range="week"]').click();
   await until(()=>/آخر|الفترة/.test(w.document.getElementById('kpiPeriod').textContent) && w.document.getElementById('day').value!==w.document.getElementById('dayTo').value);

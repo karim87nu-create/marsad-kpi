@@ -555,10 +555,22 @@ function liveRowsFromNew(j) {
   if (said > waiting) throw Error('عدد المنتظرين في الطوابير أكبر من المكالمات المعروضة');
   return rows;
 }
+// Karim 12-12: each queue's available / waiting / active counts (from the same live answer), so Marsad can say «طابور مفيهوش متاحين».
+let lastQueues = null;
+function queueSummary(j) {
+  const out = {};
+  for (const [q, v] of Object.entries((j && j.queues) || {}).slice(0, 20)) {
+    if (!/^\d{1,8}$/.test(q) || !v || typeof v !== 'object') continue;
+    out[q] = { a: Math.max(0, Number(v.avail) || 0), w: Math.max(0, Number(v.waiting) || 0), n: Math.max(0, Number(v.active) || 0) };
+  }
+  return Object.keys(out).length ? out : null;
+}
 async function liveFromNewSite() {
   const r = await newGet('livemon.php?action=data', 15000);
   let j; try { j = JSON.parse(r.text); } catch { throw Error('رد المراقبة الحية في أرابيكس الجديد مش مقروء'); }
-  return liveRowsFromNew(j);
+  const rows = liveRowsFromNew(j);
+  lastQueues = queueSummary(j);
+  return rows;
 }
 // The employees' logins and breaks (Arabicss «Agent Data»): two pages of the business day, every 30 minutes in operating hours, hourly at night.
 let agentsBusy = false, lastAgentsRun = 0, agentsRetry = false;
@@ -634,7 +646,7 @@ async function reportStatus() {
   const s = collectorState;
   collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, lastTrace: s.lastTrace, traceError: s.traceError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
 }
-let lastLiveSignature = '', lastLiveSent = 0, lastNative = 0;
+let lastLiveSignature = '', lastQueuesSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
 // to Arabicss, and as live as the report itself); otherwise the collector reads it every 3 seconds.
 async function sendLive(html, observedAt) {
@@ -646,9 +658,10 @@ async function sendLive(html, observedAt) {
 async function sendLiveRows(rows, observedAt) {
   // Waiting times tick every second (and the times worked out from them): an unchanged queue is resent every 10 s only.
   const signature = JSON.stringify(rows.map(r => r.filter((_, i) => i !== 4 && i !== 6 && i !== 7 && i !== 8)));
-  if (signature === lastLiveSignature && Date.now() - lastLiveSent < 10000) return;
-  lastLiveSignature = signature; lastLiveSent = Date.now();
-  const reply = await collectorPost({ action: 'live', rows, capture: { id: crypto.randomUUID(), kind: 'native_report_snapshot', changed: true, observedAt: new Date(observedAt).toISOString(), timeBasis: 'server-clock-v1' } });
+  const qsig = JSON.stringify(lastQueues);
+  if (signature === lastLiveSignature && qsig === lastQueuesSignature && Date.now() - lastLiveSent < 10000) return;
+  lastLiveSignature = signature; lastQueuesSignature = qsig; lastLiveSent = Date.now();
+  const reply = await collectorPost({ action: 'live', rows, ...(lastQueues ? { queues: lastQueues } : {}), capture: { id: crypto.randomUUID(), kind: 'native_report_snapshot', changed: true, observedAt: new Date(observedAt).toISOString(), timeBasis: 'server-clock-v1' } });
   setState({ lastLive: reply.observedAt, liveError: null });
 }
 async function collectLive() {
@@ -662,6 +675,7 @@ async function collectLive() {
       catch (e) { newSiteDown(e); fell = 'أرابيكس الجديد: ' + (e.message || e); }
     }
     if (rows) { await sendLiveRows(rows, clock.now()); setState({ liveSource: 'new' }); return; }
+    lastQueues = null;
     const html = await reports('get_inbound_calls_real_time.php');   // the old report: only while the new site is not answering
     await sendLive(html, clock.now()); setState({ liveSource: 'old', liveError: fell || null });
   } catch (e) { setState({ liveError: e.message }); } finally { liveBusy = false; }

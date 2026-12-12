@@ -1146,7 +1146,7 @@
   // ---------- navigation ----------
   // Seven sections across the top; each has its own pages as tabs under it. One period (from–to) for every page that has one.
   const VIEWS = { home: ['الرئيسية', null], performance: ['أداء الفروع والكول سنتر', () => PERFORMANCE.render()], now: ['الكول سنتر الآن', null],
-    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours(), renderCalls(), DAILY.render(state.to)])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
+    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours(), renderCalls(), DAILY.render(state.to), AGENTS.renderRecon()])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
     breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses(), AGENTS.renderUnanswered()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()],
     branchesNow: ['الفروع الآن', null], transferLive: ['التحويلات لايف', () => TL.refresh()], transfer: ['تحويل وضرب الأوردرات: طلبات والموقع', () => Promise.all([SITE.renderTalabat(), SITE.renderTransfer(), OR.renderEntry()])], transferReport: ['مراجعة التحويل الآلي', () => Promise.all([renderAutoReasons(), renderPriceDiffs()])], trend: ['على مدار الوقت', () => TREND.render(state.day, state.to)],
     sales: ['المبيعات', () => INS.renderSales()], branches: ['الفروع', () => Promise.all([KPI.render(), renderClosures(), OR.renderBranches(), INS.renderBranch(), SITE.renderBranches()])],
@@ -1162,7 +1162,7 @@
   // Karim 11-16 «شيل التكرارات»: the three live pages are on home (its headings open them full size).
   SECTION_OF.home = SECTION_OF.now = SECTION_OF.transferLive = SECTION_OF.branchesNow = 'home';
   // Karim 11-14: home first, then orders; reports with the KPIs and follow-up; the team's pages together.
-  const lastIn = { home: 'home', orders: 'transfer', calls: 'day', reports: 'performance', team: 'team', settings: 'auto' };
+  const lastIn = { home: 'home', calls: 'day', lost: 'missed', team: 'team', orders: 'transfer', settings: 'auto' };
   function setSection(sec) {
     state.section = sec;
     for (const b of document.querySelectorAll('#sections [data-section]')) { const on = b.dataset.section === sec; b.classList.toggle('active', on); b.setAttribute('aria-current', on ? 'true' : 'false'); }
@@ -1189,7 +1189,7 @@
     showError(null);
     refreshRequests();
     if (view === 'now') return tick();
-    if (view === 'home') { tick(); OR.drawBoard(); OR.refreshBoard().catch(() => {}); TL.refresh().catch(() => {}); }
+    if (view === 'home') { AGENTS.renderQueues(); tick(); OR.drawBoard(); OR.refreshBoard().catch(() => {}); TL.refresh().catch(() => {}); }
     if (view === 'home') return HOME.refresh().then(() => syncStatus(true)).catch(e => { syncStatus(false); showError(e); });
     if (view === 'branchesNow') { OR.drawBoard(); return OR.refreshBoard().then(() => syncStatus(true)).catch(e => { syncStatus(false); showError(e); }); }
     try { syncStatus(true, 'جارٍ التحميل…'); if (force) cache.delete(rangeKey()); await VIEWS[view][1](); syncStatus(true); } catch (e) { syncStatus(false); showError(e); }
@@ -1225,6 +1225,7 @@
     try { await refreshNow(); syncStatus(true); showError(null); } catch (e) { syncStatus(false); } finally { ticking = false; }
   }
   // One draw per second: fetch, then draw (timers keep counting from the last good data).
+  setInterval(() => { if (token && !document.hidden && (state.view === 'home' || state.view === 'now')) AGENTS.renderQueues(); }, 5000);
   setInterval(() => { tick(); if (liveOn('now') && Date.now() - (state.drawnAt || 0) > 900) { renderNow(); state.drawnAt = Date.now(); } }, 1000);
   setInterval(() => { if (token && !document.hidden) refreshRequests(); }, 30000);
   // الفروع الآن: timers every second, the summary every 5 seconds; elsewhere only the late badge, every 30 seconds.

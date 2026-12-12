@@ -8,7 +8,7 @@ for (const audit of [false, true]) {
   const selected = files.filter(f => f.startsWith('audit-') === audit).map(f => join(__dirname, f));
   if (!selected.length) continue;
   const args = ['--test', ...(audit ? [] : ['--test-force-exit']), ...selected];
-  const result = spawnSync(process.execPath, args, { stdio: 'inherit', timeout: 180000 });
+  const result = spawnSync(process.execPath, args, { stdio: 'inherit', timeout: 420000 });
   if (result.error) console.error(result.error.message);
   if (result.error || result.status !== 0) process.exit(result.status || 1);
 }

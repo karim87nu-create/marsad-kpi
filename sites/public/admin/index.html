@@ -23,7 +23,7 @@
 <div id="app" hidden>
   <header id="bar">
     <div class="brand"><span class="mark">م</span><div><strong>مرصد الدهان</strong><small id="who"></small></div></div>
-    <nav id="sections" aria-label="أقسام المرصد"><button type="button" data-section="home" data-view="home"><svg class="ic" aria-hidden="true"><use href="#i-now"/></svg><span>الرئيسية</span><span class="badge" id="lateBadge" hidden></span></button><button type="button" data-section="orders"><svg class="ic" aria-hidden="true"><use href="#i-bag"/></svg><span>الأوردرات</span></button><button type="button" data-section="calls"><svg class="ic" aria-hidden="true"><use href="#i-calls"/></svg><span>الكول سنتر</span></button><button type="button" data-section="reports"><svg class="ic" aria-hidden="true"><use href="#i-report"/></svg><span>التقارير</span></button><button type="button" data-section="team"><svg class="ic" aria-hidden="true"><use href="#i-team"/></svg><span>الفريق</span></button><button type="button" data-section="settings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>الإعدادات</span></button></nav>
+    <nav id="sections" aria-label="أقسام المرصد"><button type="button" data-section="home" data-view="home"><svg class="ic" aria-hidden="true"><use href="#i-now"/></svg><span>الآن</span><span class="badge" id="lateBadge" hidden></span></button><button type="button" data-section="calls"><span>اليوم</span></button><button type="button" data-section="lost"><span>عملاء ما اتردّش عليهم</span></button><button type="button" data-section="team"><span>الموظفين</span></button><button type="button" data-section="orders"><span>الفروع والأوردرات</span></button><button type="button" data-section="settings"><span>الإدارة والتشغيل</span></button></nav>
     <div class="bar-end">
       <button type="button" id="reqBell" class="ghost icon" title="طلبات البريك" aria-label="طلبات البريك"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span class="badge" id="reqBellN" hidden></span></button>
       <span id="sync" class="sync"></span>
@@ -31,7 +31,12 @@
     </div>
   </header>
   <div id="subbar">
-    <nav id="nav" aria-label="صفحات القسم"><div class="tabset" data-sec="orders" hidden><button type="button" data-view="transfer">تحويل وضرب الأوردرات</button><button type="button" data-view="transferReport">مراجعة التحويل الآلي</button></div><div class="tabset" data-sec="calls" hidden><button type="button" data-view="day">اليوم</button><button type="button" data-view="missed">الفائتة ومتابعتها</button><button type="button" data-view="reasons">أسباب المكالمات</button><button type="button" data-view="cs">العملاء والشكاوى</button></div><div class="tabset" data-sec="reports" hidden><button type="button" data-view="performance">أداء الفروع والكول سنتر</button><button type="button" data-view="exports">التقارير Excel</button><button type="button" data-view="trend">على مدار الوقت</button><button type="button" data-view="branches">الفروع</button><button type="button" data-view="sales">المبيعات</button><button type="button" data-view="cancels">الإلغاءات</button><button type="button" data-view="kpi">تقييم الموظفين والمشرفين</button><button type="button" data-view="qa">الجودة</button><button type="button" data-view="followup">المتابعة والاستثناءات</button></div><div class="tabset" data-sec="team" hidden><button type="button" data-view="team">أداء الموظفين</button><button type="button" data-view="profile">ملف الموظف</button><button type="button" data-view="breaks">البريك والحضور<span class="badge" id="reqBadge" hidden></span></button><button type="button" data-view="roster">جدول المواعيد</button><button type="button" data-view="forecast">التوقع والاحتياج</button><button type="button" data-view="people">الموظفين والمستخدمين</button><button type="button" data-view="messages">رسايل للموظفين</button></div><div class="tabset" data-sec="settings" hidden><button type="button" data-view="auto">التشغيل الآلي</button><button type="button" data-view="bot">بوت الفروع</button><button type="button" data-view="telegram">تليجرام</button><button type="button" data-view="system">حالة النظام</button><button type="button" data-view="guide">طريقة الحساب</button></div></nav>
+    <nav id="nav" aria-label="صفحات القسم"><div class="tabset" data-sec="calls" hidden><button type="button" data-view="day">اليوم</button><button type="button" data-view="trend">على مدار الوقت</button><button type="button" data-view="exports">التقارير Excel</button></div>
+<div class="tabset" data-sec="lost" hidden><button type="button" data-view="missed">الفائتة ومتابعتها</button><button type="button" data-view="reasons">أسباب المكالمات</button><button type="button" data-view="followup">المتابعة والاستثناءات</button></div>
+<div class="tabset" data-sec="team" hidden><button type="button" data-view="team">أداء الموظفين</button><button type="button" data-view="profile">ملف الموظف</button><button type="button" data-view="kpi">تقييم الموظفين والمشرفين</button><button type="button" data-view="qa">الجودة</button><button type="button" data-view="breaks">البريك والحضور<span class="badge" id="reqBadge" hidden></span></button><button type="button" data-view="roster">جدول المواعيد</button><button type="button" data-view="forecast">التوقع والاحتياج</button><button type="button" data-view="messages">رسايل للموظفين</button></div>
+<div class="tabset" data-sec="orders" hidden><button type="button" data-view="transfer">تحويل وضرب الأوردرات</button><button type="button" data-view="transferReport">مراجعة التحويل الآلي</button><button type="button" data-view="performance">أداء الفروع والكول سنتر</button><button type="button" data-view="branches">الفروع</button><button type="button" data-view="sales">المبيعات</button><button type="button" data-view="cancels">الإلغاءات</button><button type="button" data-view="cs">العملاء والشكاوى</button><button type="button" data-view="bot">بوت الفروع</button></div>
+<div class="tabset" data-sec="settings" hidden><button type="button" data-view="people">الموظفين والمستخدمين</button><button type="button" data-view="auto">التشغيل الآلي</button><button type="button" data-view="telegram">تليجرام</button><button type="button" data-view="system">حالة النظام</button><button type="button" data-view="guide">طريقة الحساب</button></div>
+</nav>
     <div id="dayPicker" class="period" hidden>
       <div class="presets"><button type="button" class="chip" data-range="today">النهارده</button><button type="button" class="chip" data-range="yesterday">امبارح</button><button type="button" class="chip" data-range="week">آخر 7 أيام</button><button type="button" class="chip" data-range="month">الشهر ده</button></div>
       <div class="dates"><button class="ghost small icon" id="dayPrev" title="اليوم اللي قبله" aria-label="اليوم اللي قبله"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button><label>من <input id="day" type="date"></label><label>إلى <input id="dayTo" type="date"></label><button class="ghost small icon" id="dayNext" title="اليوم اللي بعده" aria-label="اليوم اللي بعده"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button><button class="small" id="applyRange">عرض</button><button class="ghost small" id="dayToday" hidden>النهارده</button></div>
@@ -44,6 +49,7 @@
 
     <section id="view-home" class="view" hidden>
       <div id="homeRoot"></div>
+      <p id="queueAlert" class="stalebar" role="alert" hidden></p>
       <h2 class="home-sec"><a href="#now">الكول سنتر لايف</a></h2><div id="homeCalls" class="home-live"></div>
       <h2 class="home-sec"><a href="#transferLive">التحويلات لايف</a></h2><div id="homeTransfers" class="home-live page"></div>
       <h2 class="home-sec"><a href="#branchesNow">الفروع لايف</a></h2><div id="homeBranches" class="home-live orders-now"></div>
@@ -102,6 +108,7 @@
 
     <section id="view-day" class="view page" hidden>
       <p id="dayNote" class="note"></p>
+      <p id="reconNote" class="note" role="status" hidden></p>
       <div id="dayCards" class="cards four"></div>
       <div id="teamCards" class="cards"></div>
       <div class="two">
@@ -641,7 +648,7 @@
 <script src="cs.js?v=5"></script>
 <script src="reasons.js?v=4"></script>
 <script src="ivr.js?v=1"></script>
-  <script src="agents.js?v=8"></script>
+  <script src="agents.js?v=9"></script>
   <script src="follow.js?v=1"></script>
 <script src="exports.js?v=16"></script>
 <script src="forecast.js?v=1"></script>
@@ -650,7 +657,7 @@
 <script src="daily.js?v=4"></script>
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=3"></script>
-<script src="app.js?v=84"></script>
+<script src="app.js?v=85"></script>
 </body>
 </html>
 

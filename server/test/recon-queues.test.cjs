@@ -1,0 +1,33 @@
+'use strict';
+// Karim 12-12 (screen map): the day's call count at Arabicss against Marsad's own, and queues with callers waiting and nobody available.
+const test = require('node:test'), assert = require('node:assert/strict');
+const { start } = require('./helpers.cjs');
+
+test('12-12: Arabicss day count is kept and compared with Marsad, within the admin tolerance', async () => {
+  const t = await start({ at: Date.UTC(2026, 11, 12, 12, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
+    assert.equal((await admin('GET', '/api/recon-day?day=2026-12-12')).body.known, false);
+    const ids = Array.from({ length: 10 }, (_, i) => 'u' + i);
+    assert.equal((await push({ action: 'trace_missing', date: '2026-12-12', ids })).status, 200);
+    const r = (await admin('GET', '/api/recon-day?day=2026-12-12')).body;
+    assert.equal(r.known, true); assert.equal(r.arabicss, 10); assert.equal(r.marsad, 0); assert.equal(r.diff, 10);
+    assert.equal(r.ok, false); assert.equal(typeof r.tolerance, 'number');
+    assert.equal((await t.call('GET', '/api/recon-day?day=2026-12-12')).status, 401);
+  } finally { await t.close(); }
+});
+
+test('12-12: queue state: waiting with nobody available is flagged, and it is stale when the live feed stops', async () => {
+  const t = await start({ at: Date.UTC(2026, 11, 12, 12, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    assert.equal((await admin('GET', '/api/queue-state')).body.known, false);
+    const live = await t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body: { action: 'live', rows: [], queues: { 7671: { a: 0, w: 2, n: 1 }, 7672: { a: 3, w: 0, n: 0 }, bad: { a: 1 } },
+      capture: { id: '11111111-1111-4111-8111-111111111111', kind: 'native_report_snapshot', changed: true, observedAt: new Date(Date.UTC(2026, 11, 12, 12, 0)).toISOString(), timeBasis: 'server-clock-v1' } } });
+    assert.equal(live.status, 200, JSON.stringify(live.body));
+    const q = (await admin('GET', '/api/queue-state')).body;
+    assert.equal(q.known, true); assert.equal(q.queues.length, 2);
+    assert.equal(q.queues.find(x => x.queue === '7671').nobody, true); assert.equal(q.queues.find(x => x.queue === '7672').nobody, false);
+  } finally { await t.close(); }
+});

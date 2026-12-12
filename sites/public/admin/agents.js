@@ -149,6 +149,24 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       number.format(cv.hotlineOrders) + ' أوردر من ' + number.format(cv.answered) + ' مكالمة (تقريبي: المكالمات فيها استفسارات وشكاوى كمان)')] : []));
   }
 
+  // Karim 12-12 (screen map): the day's call count at Arabicss against Marsad's own, and queues with callers waiting and nobody available.
+  async function renderRecon() {
+    const my = bump('renderRecon'), el = $('reconNote');
+    let d; try { d = await api('/api/recon-day?day=' + state.to); } catch { return; }
+    if (my !== tk.renderRecon || !el) return;
+    if (!d.known || d.ok) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = 'تنبيه: أرابيكس مسجل ' + number.format(d.arabicss) + ' مكالمة في اليوم ده ومرصد مسجل ' + number.format(d.marsad) + ' (الفرق ' + number.format(Math.abs(d.diff)) + '). ' + (d.diff > 0 ? 'ممكن يكون فيه مكالمات لسه ما اتسحبتش لمرصد.' : 'مرصد عنده مكالمات أكتر من أرابيكس، راجع السجل.');
+  }
+  async function renderQueues() {
+    const my = bump('renderQueues'), el = $('queueAlert');
+    let d; try { d = await api('/api/queue-state'); } catch { return; }
+    if (my !== tk.renderQueues || !el) return;
+    const bad = d.known && !d.stale ? d.queues.filter(q => q.nobody) : [];
+    el.hidden = !bad.length;
+    if (bad.length) el.textContent = bad.map(q => 'طابور ' + q.queue + ': ' + number.format(q.w) + ' منتظر ومفيش موظف متاح').join(' — ');
+  }
+
   const storyGo = $('storyGo');
   if (storyGo && !storyGo.dataset.bound) {
     storyGo.dataset.bound = '1';
@@ -164,5 +182,5 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       } catch (e) { note.textContent = e.message || String(e); }
     });
   }
-  return { renderStaff, renderProfileCard, renderMisses, renderUnanswered, renderCustomers, renderConversion };
+  return { renderStaff, renderProfileCard, renderMisses, renderUnanswered, renderCustomers, renderConversion, renderRecon, renderQueues };
 };

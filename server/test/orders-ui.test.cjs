@@ -106,7 +106,7 @@ test('admin page: مرصد الدهان sections, live branches board, reports, 
       doc.querySelector('[data-view="' + v + '"]').click();
       await until(() => doc.getElementById(id).textContent.includes(text), v);
     }
-    doc.querySelector('[data-section="reports"]').click(); await until(() => !doc.querySelector('[data-sec="reports"]').hidden, 'reports');
+    doc.querySelector('[data-section="orders"]').click(); await until(() => !doc.querySelector('[data-sec="orders"]').hidden, "orders");
     doc.querySelector('[data-view="branches"]').click();
     await until(() => doc.getElementById('siteBTable').textContent.includes('الموقع مش متربط'), 'siteBranches');
     assert.equal(doc.getElementById('error').hidden, true, doc.getElementById('error').textContent);

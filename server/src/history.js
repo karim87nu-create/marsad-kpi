@@ -101,6 +101,17 @@ function setup(app) {
   const latestLive = () => db.prepare('SELECT * FROM live_snapshots ORDER BY observed_at DESC, id DESC LIMIT 1').get();
   app.latestLive = latestLive;
 
+  // Karim 12-12: the queues' available / waiting counts as Arabicss shows them. One small row, written only when it changes.
+  let lastQueuesJson = '';
+  async function saveQueues(q, now) {
+    if (!q || typeof q !== 'object') return;
+    const out = {};
+    for (const [k, v] of Object.entries(q).slice(0, 20)) if (/^\d{1,8}$/.test(k) && v && typeof v === 'object') out[k] = { a: Math.max(0, Math.round(Number(v.a) || 0)), w: Math.max(0, Math.round(Number(v.w) || 0)), n: Math.max(0, Math.round(Number(v.n) || 0)) };
+    const json = JSON.stringify(out);
+    if (json === lastQueuesJson) return;
+    lastQueuesJson = json;
+    await db.prepare('INSERT INTO queue_state (id, data, at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, at = excluded.at').run(json, now);
+  }
   async function ingestLive(body, now) {
     const c = body.capture || {}, rows = body.rows;
     if (!UUID.test(String(c.id || '')) || c.kind !== 'native_report_snapshot') fail(400, 'invalid_capture');
@@ -109,6 +120,7 @@ function setup(app) {
     if (c.timeBasis !== 'server-clock-v1' || !Number.isFinite(observed) || observed > now + 5000) fail(400, 'invalid_capture_time');
     const dup = await db.prepare('SELECT * FROM live_snapshots WHERE capture_id = ?').get(c.id);
     if (dup) return { ok: true, duplicate: true, captureId: c.id, observedAt: iso(dup.observed_at), liveAccepted: false, liveReason: 'duplicate' };
+    await saveQueues(body.queues, now);
     const prev = await latestLive(), s = A.liveSummary(rows);
     const superseded = prev && prev.observed_at > observed;
     const track = advanceWaitState(superseded ? [] : unpackWaitState(prev), superseded ? null : prev?.observed_at, rows, observed);
@@ -188,6 +200,8 @@ function setup(app) {
       // Which of the day's calls have no stored trace yet (the collector reads only those, newest first).
       if (!validDate(b.date) || !Array.isArray(b.ids)) fail(400, 'invalid_trace');
       const ids = [...new Set(b.ids.map(x => String(x).slice(0, 40)))].slice(0, 3000);
+      // Karim 12-12 (the screen map): the day's number as Arabicss lists it, kept to set against Marsad's own count.
+      await db.prepare('INSERT INTO arabicss_counts (day, calls, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET calls = excluded.calls, at = excluded.at').run(b.date, ids.length, ctx.now);
       const have = new Set((await db.prepare('SELECT uniqueid FROM call_traces WHERE day = ?').all(b.date)).map(r => r.uniqueid));
       return { ok: true, missing: ids.filter(x => !have.has(x)) };
     }
@@ -357,6 +371,27 @@ function setup(app) {
     const got = await db.prepare('SELECT data, at FROM follow_days WHERE date = ?').get(day);
     const out = buildFollowDay(day, got ? JSON.parse(got.data) : [], { now: ctx.now, fastSec: TUNE.followFastSec });
     return { ...out, receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now) };
+  });
+
+  // The day's calls: Arabicss's own list against what Marsad recorded. A gap means calls missing from the collector.
+  app.route('GET', '/api/recon-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const got = await db.prepare('SELECT calls, at FROM arabicss_counts WHERE day = ?').get(day);
+    if (!got) return { day, known: false };
+    const h = await dayHistory(day, ctx.now), marsad = h.records.length;
+    const diff = got.calls - marsad;
+    return { day, known: true, arabicss: got.calls, marsad, diff, ok: Math.abs(diff) <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(got.at), serverNow: iso(ctx.now) };
+  });
+
+  // Queues with callers waiting and nobody available — shown on the live page, on screen only.
+  app.route('GET', '/api/queue-state', async ctx => {
+    await app.requireAdmin(ctx);
+    const got = await db.prepare('SELECT data, at FROM queue_state WHERE id = 1').get();
+    if (!got) return { known: false };
+    const queues = JSON.parse(got.data), latest = await latestLive(), stale = !latest || ctx.now - latest.observed_at > 30000;
+    return { known: true, stale, queues: Object.entries(queues).map(([q, v]) => ({ queue: q, ...v, nobody: v.w > 0 && v.a === 0 })), at: iso(got.at), serverNow: iso(ctx.now) };
   });
 
   app.route('GET', '/api/agent-day', async ctx => {
