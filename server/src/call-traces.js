@@ -23,6 +23,9 @@ export function cleanTrace(raw) {
   const rang = [...new Set(steps.filter(s => s && (s.kind === 'ring' || s.kind === 'connect') && s.ext != null).map(s => text(s.ext, 12)))];
   const by = text(c.endedBy, 20), quit = steps.find(x => x && x.kind === 'abandon');
   const queue = /^\d+/.exec(text(c.queue, 40));
+  // Rang an employee who was already on another call: not a miss of theirs (Karim 12-12), so it is kept apart.
+  const busyExt = new Set(team.filter(t => t && /^oncall/.test(text(t.code, 30)) && t.ext != null).map(t => text(t.ext, 12)));
+  const busy = rang.filter(e => busyExt.has(e));
   const state = { available: 0, onCall: 0, onBreak: 0, out: 0, other: 0 };
   for (const t of team.slice(0, 80)) {
     const code = text(t && t.code, 30);
@@ -33,7 +36,7 @@ export function cleanTrace(raw) {
     u: text(c.uniqueid, 40), who: phoneHash(c.caller), q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
-    ringMs: connect ? num(connect.ringMs) : null, rang, team: state,
+    ringMs: connect ? num(connect.ringMs) : null, rang, busy, team: state,
   };
 }
 
@@ -41,7 +44,7 @@ export function cleanTrace(raw) {
 export function summarizeTraces(rows, names = {}) {
   const day = { calls: 0, answered: 0, endedByAgent: 0, endedByCaller: 0, abandoned: 0, abandonedWithFree: 0, refused: 0, declined: 0, ringMs: [] };
   const agents = new Map();
-  const of = ext => { if (!agents.has(ext)) agents.set(ext, { ext, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0 }); return agents.get(ext); };
+  const of = ext => { if (!agents.has(ext)) agents.set(ext, { ext, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0, rangBusy: 0 }); return agents.get(ext); };
   for (const r of rows) {
     if (!r) continue;
     day.calls++; day.refused += r.refused; day.declined += r.declined;
@@ -53,7 +56,7 @@ export function summarizeTraces(rows, names = {}) {
       if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
       if (r.ringMs != null) { a.ringMs.push(r.ringMs); day.ringMs.push(r.ringMs); }
     }
-    for (const e of r.rang || []) if (e !== r.ext) of(e).rangNotAnswered++;
+    for (const e of r.rang || []) if (e !== r.ext) { if ((r.busy || []).includes(e)) of(e).rangBusy++; else of(e).rangNotAnswered++; }
   }
   const avg = xs => xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
   return {

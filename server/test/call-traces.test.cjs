@@ -16,3 +16,13 @@ test('trace record keeps who ended the call, ring time, refusals and the team st
   const a = s.agents.find(x => x.ext === '4338'); assert.equal(a.answered, 2); assert.equal(a.agentEndPct, 50); assert.equal(a.name, 'Abdelrahman');
   assert.equal(s.agents.find(x => x.ext === '4344').rangNotAnswered, 3);
 });
+test('ringing an employee who was already on a call is not counted as their miss', async () => {
+  const { cleanTrace, summarizeTraces } = await import('../src/call-traces.js');
+  const t = cleanTrace({ call: { uniqueid: '9.9', caller: '010', queue: '7671 · Orders', enteredAt: '2026-12-12 12:00:00', answeredBy: 'Ali (4344)', endedBy: 'agent' },
+    steps: [{ kind: 'ring', ext: '4338' }, { kind: 'ring', ext: '4346' }, { kind: 'connect', ext: '4344', ringMs: 4000 }],
+    team: [{ ext: '4338', code: 'available' }, { ext: '4346', code: 'oncall_in' }, { ext: '4344', code: 'available' }] });
+  assert.deepEqual(t.busy, ['4346']);
+  const s = summarizeTraces([t]), by = Object.fromEntries(s.agents.map(a => [a.ext, a]));
+  assert.equal(by['4338'].rangNotAnswered, 1); assert.equal(by['4338'].rangBusy, 0);
+  assert.equal(by['4346'].rangNotAnswered, 0); assert.equal(by['4346'].rangBusy, 1);
+});

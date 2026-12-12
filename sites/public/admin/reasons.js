@@ -76,7 +76,7 @@ window.MarsadReasons = function MarsadReasons(ctx) {
       if (request !== renderToken) return;
       const orders = d.reasons.filter(r => r.reason === 'أوردر'), ordersN = orders.reduce((n, r) => n + r.n, 0), fail = d.total - ordersN;
       const by = new Map(); for (const r of d.reasons) { const x = by.get(r.reason) || { reason: r.reason, n: 0, ok: 0 }; x.n += r.n; x.ok += r.ok; by.set(r.reason, x); }
-      $('reasonsCards').replaceChildren(kpi('مكالمات متسجلة', d.total, 'info'), kpi('أوردرات', ordersN, 'good', pct(ordersN, d.total) + ' من المكالمات'), kpi('من غير أوردر', fail, fail ? 'warn' : '', pct(fail, d.total)),
+      $('reasonsCards').replaceChildren(kpi('مكالمات متسجلة', d.total, 'info'), kpi('أوردرات (من أسباب المكالمات)', ordersN, 'good', pct(ordersN, d.total) + ' من المكالمات'), kpi('من غير أوردر', fail, fail ? 'warn' : '', pct(fail, d.total)),
         kpi('الشيت اتنقل من/لحد', d.coverage.first ? d.coverage.first + ' → ' + d.coverage.last : 'لسه ما اتنقلش', d.coverage.first ? '' : 'warn', d.coverage.all ? d.coverage.all + ' سطر' : ''));
       table('reasonsTable', [{ title: 'السبب', get: x => x.reason }, { title: 'العدد', get: x => x.n, type: 'number' }, { title: 'النسبة', get: x => x.n / (d.total || 1), show: x => pct(x.n, d.total), type: 'number' }],
         [...by.values()].sort((a, b) => b.n - a.n), { empty: 'مفيش مكالمات متسجلة في الفترة دي' });

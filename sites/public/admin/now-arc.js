@@ -45,7 +45,7 @@ window.MarsadArc = function MarsadArc(ctx) {
 
   const pulse = el('section', 'arc-pulse'); pulse.setAttribute('aria-label', 'النبض');
   const pHead = el('div', 'arc-phead');
-  const pTitle = el('span', 'arc-ptitle', 'النبض'), pHint = el('span', 'arc-hint muted');
+  const pTitle = el('span', 'arc-ptitle', 'شريط الوقت (رجّع لأي دقيقة)'), pHint = el('span', 'arc-hint muted');
   const playBtn = el('button', 'ghost small', 'شغّل آخر 3 ساعات'); playBtn.type = 'button';
   const nowBtn = el('button', 'small', 'رجوع للآن'); nowBtn.type = 'button'; nowBtn.hidden = true;
   const pBtns = el('div', 'inline'); pBtns.append(playBtn, nowBtn);
@@ -221,9 +221,7 @@ window.MarsadArc = function MarsadArc(ctx) {
       const c = el('span', 'arc-chip'); c.append(el('strong', '', p.name), el('span', '', (p.outKind ? OUT[p.outKind] : 'خرج') + (p.since ? ' · ' + hm(p.since) : '')));
       c.title = p.name + (p.extension ? ' · تحويلة ' + p.extension : ''); return c; }));
     outRow.hidden = !outs.length || past;
-    const offToday = (S.live.employees || []).filter(p => !KIND[p.state]);
-    away.textContent = offToday.length ? 'مش في الشيفت دلوقتي: ' + offToday.map(p => first(p.name)).join('، ') : '';
-    away.hidden = !offToday.length || past;
+    away.textContent = ''; away.hidden = true; // Karim 12-12: the off-shift name list was noise
 
     // Tools and the time bar.
     arrangeBtn.hidden = true; arrangeBtn.textContent = S.arranging ? 'خلصت' : 'رتّب الأماكن'; arrangeBtn.classList.toggle('on', S.arranging);

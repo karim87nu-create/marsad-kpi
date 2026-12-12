@@ -411,7 +411,10 @@ function setup(app) {
       .filter(r => r.ext).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
     const eidOf = new Map(own.map(r => [String(r.ext), r.eid]));
     const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin });
-    return { ...out, agents: out.agents.map(a => ({ ...a, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
+    // Why the numbers may be empty: the collector's own last error for this page's source (Karim 12-12: a silent screen of zeros hid it).
+    let sourceError = null;
+    if (!got || !out.agents.length) { const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null); try { sourceError = (cs && JSON.parse(cs.value).agentsError) || null; } catch { sourceError = null; } }
+    return { ...out, sourceError, agents: out.agents.map(a => ({ ...a, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
   });
 
   app.route('GET', '/api/history', async ctx => {

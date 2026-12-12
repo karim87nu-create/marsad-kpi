@@ -24,7 +24,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'نسبة الاشتغال', get: a => a.occupancy == null ? -1 : a.occupancy, show: a => a.occupancy == null ? '—' : Math.round(a.occupancy * 100) + '٪', type: 'num' },
     { title: 'سرعة الرد (متوسط الرنين)', get: a => a.avgRingMs == null ? -1 : a.avgRingMs, show: a => sec(a.avgRingMs), type: 'num' },
     { title: 'هو اللي قفل', get: a => a.agentEndPct == null ? -1 : a.agentEndPct, show: a => a.agentEndPct == null ? '—' : a.agentEndPct + '٪ (' + number.format(a.endedByAgent) + ')', type: 'num' },
-    { title: 'رنّ عليه ومردّش', get: a => a.rangNotAnswered || 0, type: 'num' },
+    { title: 'رنّ عليه ومردّش (وهو فاضي)', get: a => a.rangNotAnswered || 0, show: a => number.format(a.rangNotAnswered || 0) + (a.rangBusy ? ' (+' + number.format(a.rangBusy) + ' كان مشغول)' : ''), type: 'num' },
     { title: 'جودة مكالماته المقيَّمة', get: a => a.qaPct == null ? -1 : a.qaPct, show: a => a.qaPct == null ? '—' : a.qaPct + '٪ (' + number.format(a.evaluated) + ')', type: 'num' },
     { title: 'ساعات مرصد', get: a => a.marsadSec, show: a => a.marsadSec ? hm(a.marsadSec) : '—', type: 'num' },
     { title: 'ملاحظات', get: a => a.flags.length, show: a => { const f = a.flags.map(k => FLAGS[k]).filter(Boolean); if (!f.length) return '—'; const s = document.createElement('span'); f.forEach(([t, c]) => s.append(pill(t, c), ' ')); return s; } },
@@ -33,7 +33,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   const staffRows = (d, tr, lk) => {
     const T = new Map(((tr && tr.agents) || []).map(a => [a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
     return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.ext)?.endedByAgent ?? 0,
-      rangNotAnswered: T.get(a.ext)?.rangNotAnswered ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
+      rangNotAnswered: T.get(a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.ext)?.rangBusy ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
   };
   // ملف الموظف: نفس كارت الموظف من أرابيكس، للموظف المختار بس
   async function renderProfileCard(employeeId) {
@@ -63,6 +63,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     try { [d, tr, lk] = await Promise.all([api('/api/agent-day?day=' + day), api('/api/trace-day?day=' + day).catch(() => null), api('/api/link-day?day=' + day).catch(() => null)]); }
     catch (e) { note.textContent = 'تعذر قراءة بيانات الموظفين من أرابيكس: ' + (e.message || e); return; }
     if (my !== tk.renderStaff) return;
+    const bannerEl = $('agentsError');
+    if (bannerEl) { const bad = !d.receivedAt || !d.agents.length; bannerEl.hidden = !bad; if (bad) bannerEl.textContent = 'مفيش بيانات موظفين من أرابيكس لليوم ده' + (d.sourceError ? ' — السبب: ' + d.sourceError : ' — لسه ماجتش قراءة من جهاز التجميع') + '. الأرقام تحت مش حقيقية.'; }
     const when = d.receivedAt ? new Date(d.receivedAt).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) : null;
     note.textContent = (state.day !== state.to ? 'المعروض يوم ' + day + ' بس. ' : '') + (when ? 'آخر قراءة من أرابيكس الساعة ' + when + '.' : 'لسه مفيش قراءة لليوم ده.')
       + ' نسبة الاشتغال = وقت الكلام ÷ (ساعات الدخول − البريك). سرعة الرد والقفل ورفض الرد من تتبع المكالمات' + (tr && tr.traced ? ' (' + number.format(tr.traced) + ' مكالمة)' : ' (لسه مفيش تتبع متسحوب)')
@@ -144,8 +146,9 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const my = bump('renderConversion'), day = state.to;
     let d; try { d = await api('/api/link-day?day=' + day); } catch { return; }
     if (my !== tk.renderConversion) return;
-    const cv = d.conversion;
-    $('convCards').replaceChildren(...(cv && cv.hotlineOrders != null && cv.answered ? [kpi('أوردرات الكول سنتر ÷ المكالمات المردود عليها', Math.round(cv.hotlineOrders / cv.answered * 100) + '٪', '',
+    const cv = d.conversion, cn = $('convNote');
+    if (cn) cn.textContent = 'النسبة دي ليوم ' + day + ' بس' + (state.day !== state.to ? ' (باقي الأرقام تحت للفترة ' + state.day + ' ← ' + state.to + ')' : '') + '. «أوردرات أبيكس» من الفروع، و«أوردرات الجدول» من مكالمات اتسجل سببها أوردر، فالرقمين مش لازم يتطابقوا.';
+    $('convCards').replaceChildren(...(cv && cv.hotlineOrders != null && cv.answered ? [kpi('أوردرات هوتلاين (أبيكس) ÷ المكالمات المردود عليها', Math.round(cv.hotlineOrders / cv.answered * 100) + '٪', '',
       number.format(cv.hotlineOrders) + ' أوردر من ' + number.format(cv.answered) + ' مكالمة (تقريبي: المكالمات فيها استفسارات وشكاوى كمان)')] : []));
   }
 
