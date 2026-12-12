@@ -1,4 +1,5 @@
 import { RELEASES } from './extension-releases.js';
+import { TUNE } from './tune.js';
 
 const ADDON = 'arabicss-kpi@eldahan.local';
 const ORIGIN = 'https://karim87nu-create.github.io/marsad-kpi/releases/';
@@ -28,7 +29,9 @@ export function setup(app) {
   const feedPath = '/api/firefox/updates';
   app.route('GET', feedPath, async () => {
     const state = await read();
-    return { addons: { [ADDON]: { updates: state.paused ? [] : [catalog.get(state.version)] } } };
+    // Karim 12-12: with extensionAutoUpdate on, the newest signed release goes out without a manual approval; «paused» still stops everything.
+    const newest = [...catalog.keys()].sort(compare).pop(), version = TUNE.extensionAutoUpdate && compare(newest, state.version) > 0 ? newest : state.version;
+    return { addons: { [ADDON]: { updates: state.paused ? [] : [catalog.get(version)] } } };
   });
   const managePath = '/api/admin/extension-rollout';
   app.route('GET', managePath, async ctx => {
@@ -39,7 +42,7 @@ export function setup(app) {
       FROM employee_sessions WHERE revoked_at IS NULL AND expires_at > ? AND issued_at >= ? AND last_seen >= ?
       AND client_version IS NOT NULL GROUP BY client_version`).all(ctx.now, cutoff, cutoff);
     const calls = samples.filter(s => VERSION.test(s.version)).sort((a,b) => compare(b.version,a.version));
-    return { ...state, releases: [...catalog.values()].sort((a,b) => compare(b.version,a.version)), calls };
+    return { ...state, auto: !!TUNE.extensionAutoUpdate, releases: [...catalog.values()].sort((a,b) => compare(b.version,a.version)), calls };
   });
   app.route('PUT', managePath, async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
