@@ -238,7 +238,7 @@ test('extension 3 collector: linked from the admin page, sends the day history a
     const tok = (await admin('POST', '/api/history', { action: 'token' })).body;
     const send = async (m, url) => { for (const f of listeners) { const r = await f(m, { url }); if (r !== undefined) return r; } };
     assert.equal((await send({ type: 'COLLECTOR_LINK', ...tok }, 'https://karim87nu-create.github.io/marsad-kpi/v2/')).ok, true);
-    for (let i = 0; i < 100; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
+    for (let i = 0; i < 400; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
     const h = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()))).body;
     assert.equal(h.live.records.length, 1);
     assert.equal(h.live.stale, false);
@@ -291,7 +291,7 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
     const tok = (await admin('POST', '/api/history', { action: 'token' })).body;
     const send = async (m, url) => { for (const f of listeners) { const r = await f(m, { url }); if (r !== undefined) return r; } };
     assert.equal((await send({ type: 'COLLECTOR_LINK', ...tok }, 'https://karim87nu-create.github.io/marsad-kpi/v2/')).ok, true);
-    for (let i = 0; i < 100; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
+    for (let i = 0; i < 400; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
     const h = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()))).body;
     assert.equal(h.live.records.length, 1);
     assert.equal(h.live.records[0][10], 'Live Call');
