@@ -139,7 +139,17 @@ export function autoReport(rows) {
 }
 
 
+// Karim 12-12 «ابدأ» (33 of 46 website orders stopped here): the website's branch differs from the branch that serves the address.
+// autoSiteBranchFix: 0 = stays with staff (as before), 1 = trial (nothing changes; the report says which orders would have gone by themselves), 2 = the branch is taken from the address.
+const BRANCH_MISMATCH = 'الفرع على الموقع مش فرع العنوان — بيتصلّح';
 export function decide(o, x) {
+  const base = decideCore(o, x, false), mode = Number(TUNE.autoSiteBranchFix) || 0;
+  if (!mode || !base || base.ok || !base.why.includes(BRANCH_MISMATCH)) return base;
+  const fixed = decideCore(o, x, true);
+  if (mode === 2) return fixed;
+  return fixed && fixed.ok ? { ...base, why: base.why.map(w => w === BRANCH_MISMATCH ? BRANCH_MISMATCH + ' (كان هيتحوّل آلي لو التصحيح شغّال)' : w) } : base;
+}
+function decideCore(o, x, fixBranch) {
   if (!o || o.done || o.apex || o.out) return null;
   if (o.job && o.job.state !== 'released') return null;
   const why = [], warnings = [];
@@ -178,7 +188,10 @@ export function decide(o, x) {
   // A Gardenia order keeps the branch provided by the website, even when a
   // previously cached queue row still carries the old address-based branch rule.
   const gardeniaAssigned = !!branch && forcedCompound?.addAddress === 'جاردينيا سيتي';
-  if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) why.push('الفرع على الموقع مش فرع العنوان — بيتصلّح');
+  if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) {
+    if (fixBranch) { warnings.push('الفرع اتصلّح من العنوان: الموقع كان على فرع ' + branch + ' والعنوان تابع لفرع ' + o.branchRule); branch = Number(o.branchRule); }
+    else why.push(BRANCH_MISMATCH);
+  }
   let loc = null, locHow = null;
   if (pickup) { loc = PICKUP_AREAS[branch]?.no ?? null; locHow = 'pickup'; }
   else if (forcedCompound) { loc = forcedCompound.no; locHow = 'rule'; }

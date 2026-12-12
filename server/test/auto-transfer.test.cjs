@@ -481,3 +481,17 @@ test('Gardenia City uses the incoming website branch and only its own Apex area 
   const blankFee = decide(order, { ...cfg, locations: [{ ...own, service: null }] });
   assert.match(blankFee.why.join(' '), /ملهاش سعر توصيل/);
 });
+
+test('website branch that is not the address branch: stays with staff, trial counts it, mode 2 takes the address branch', () => {
+  const { TUNE } = require('../src/tune.js');
+  const order = base({ source: 'site', apexBranch: 2, branchRule: 1, customer: { name: 'عميل تجريبي', phone: '01000000001', address: 'التجمع الخامس شارع التسعين عمارة ٥', siteArea: 'التجمع الخامس' }, areaGuess: { no: 218, how: 'name' } });
+  const MSG = /الفرع على الموقع مش فرع العنوان/;
+  try {
+    TUNE.autoSiteBranchFix = 0;
+    const off = decide(order, X); assert.equal(off.ok, false); assert.match(off.why.join(' '), MSG); assert.doesNotMatch(off.why.join(' '), /كان هيتحوّل/);
+    TUNE.autoSiteBranchFix = 1;
+    const trial = decide(order, X); assert.equal(trial.ok, false); assert.match(trial.why.join(' '), /كان هيتحوّل آلي لو التصحيح شغّال/);
+    TUNE.autoSiteBranchFix = 2;
+    const on = decide(order, X); assert.equal(on.ok, true, on.why.join(' ')); assert.equal(on.body.branchNo, 1); assert.match(on.warnings.join(' '), /الفرع اتصلّح من العنوان/);
+  } finally { TUNE.autoSiteBranchFix = 0; }
+});
