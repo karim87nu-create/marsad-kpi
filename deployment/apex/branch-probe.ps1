@@ -28,6 +28,8 @@ try {
   foreach ($t in 'Orders_M_Daily', 'Orders_M') {
     try { foreach ($r in (Q $db "SELECT BranchNo, TransType, ISNULL(OnlineType,'') AS OnlineType, COUNT(*) AS n FROM $t WITH (NOLOCK) WHERE OrderDate = '$d' GROUP BY BranchNo, TransType, ISNULL(OnlineType,'') ORDER BY 1,2,3").Rows) { Add-Line ("  $t | branch $($r.BranchNo) | $($r.TransType) | $($r.OnlineType) | $($r.n)") } } catch { Add-Line "  $t : $($_.Exception.Message.Split([char]10)[0])" }
   }
+  Add-Line '--- tables that look like user rights (names and columns only, no data)'
+  try { foreach ($r in (Q $db "SELECT t.name AS tb, STUFF((SELECT ',' + c.name FROM sys.columns c WHERE c.object_id = t.object_id ORDER BY c.column_id FOR XML PATH('')), 1, 1, '') AS cols FROM sys.tables t WHERE t.name LIKE '%right%' OR t.name LIKE '%permis%' OR t.name LIKE '%priv%' OR t.name LIKE '%role%' OR t.name LIKE '%UserGroup%' OR t.name = 'Users' ORDER BY t.name").Rows) { Add-Line ("  $($r.tb): $($r.cols)") } } catch { Add-Line "  rights : $($_.Exception.Message.Split([char]10)[0])" }
   Add-Line '--- which branches have their own price rows'
   try { foreach ($r in (Q $db "SELECT BranchNo, COUNT(*) AS n FROM ItemsBranches WITH (NOLOCK) GROUP BY BranchNo ORDER BY 1").Rows) { Add-Line ("  ItemsBranches | branch $($r.BranchNo) | $($r.n)") } } catch { Add-Line "  ItemsBranches : $($_.Exception.Message.Split([char]10)[0])" }
 } catch { Add-Line ('FAILED: ' + $_.Exception.Message.Split([char]10)[0]) }
