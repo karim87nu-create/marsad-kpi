@@ -21,3 +21,8 @@ test('a lost call someone refused is counted as a refusal, not as missed', async
   const r = m.summarizeMisses([{ ...base, refused: 1, rang: ['4344'] }, { ...base, rang: ['4344'] }, { ...base }]);
   assert.equal(r.lost, 3); assert.equal(r.refused, 1); assert.equal(r.missed, 2);
 });
+test('lost calls list shows who each call rang at', async () => {
+  const m = await import('../src/call-insights.js');
+  const l = m.lostCalls([{ ext: '', by: 'abandoned', gave: 30, at: 5, rang: ['4344', '4346'], busy: ['4346'], refused: 1, team: { available: 1 } }], { 4344: 'Ali' });
+  assert.equal(l.length, 1); assert.equal(l[0].kind, 'refused'); assert.deepEqual(l[0].rang, [{ ext: '4344', name: 'Ali', busy: false }, { ext: '4346', name: '', busy: true }]);
+});

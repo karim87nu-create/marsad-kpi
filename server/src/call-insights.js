@@ -17,6 +17,14 @@ export function missCause(t, { quickSec = 10 } = {}) {
   if ((s.onCall || 0) > 0) return 'busy';
   return 'other';
 }
+// Each lost call with its ring path: who it rang at (and who of them was already on a call), for the missed-calls page.
+export function lostCalls(traces, names = {}, opts = {}) {
+  return traces.filter(t => t && !t.ext && t.by !== 'agent').map(t => {
+    const c = missCause(t, opts), busy = new Set(t.busy || []);
+    return { at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' ? 'refused' : 'missed', rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
+      rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0 };
+  }).sort((a, b) => b.at - a.at).slice(0, 300);
+}
 export function summarizeMisses(traces, opts = {}) {
   const missed = traces.filter(t => t && !t.ext && t.by !== 'agent'), causes = {}, byHour = {};
   for (const t of missed) {

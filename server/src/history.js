@@ -10,7 +10,7 @@ import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
 import { buildUnanswered } from './unanswered.js';
-import { summarizeMisses, callCauses } from './call-insights.js';
+import { summarizeMisses, lostCalls, callCauses } from './call-insights.js';
 import { phoneHash } from './call-traces.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
@@ -340,7 +340,7 @@ function setup(app) {
       if (n.source === 'site') { const o = site.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.created_at, deliveredAt: o.delivered_at, branch: o.branch, cancelled: /cancel|failed|refund/i.test(o.status || '') }; }
       const o = tal.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.placed_at, deliveredAt: o.delivered_at, branch: o.store, cancelled: !!o.cancelled_at || /cancel/i.test(o.status || '') };
     }).filter(Boolean);
-    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: lostCalls(traces, names, { quickSec: TUNE.missQuickSec }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).

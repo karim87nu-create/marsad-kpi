@@ -88,6 +88,13 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const m = d.misses;
     $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها (مين رنّ عليه ومين رفض). مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
     $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'));
+    table($('lostTable'), [
+      { title: 'الوقت', get: c => c.at, show: c => clockOf(c.at), type: 'num' },
+      { title: 'النوع', get: c => c.kind, show: c => pill(c.kind === 'refused' ? 'رفض مكالمة' : 'فاتت', c.kind === 'refused' ? 'bad' : 'warn') },
+      { title: 'استنى', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : c.gave + ' ث', type: 'num' },
+      { title: 'رنّت على', get: c => c.rang.map(r => r.name || r.ext).join('، '), show: c => c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش)' },
+      { title: 'متاحين وقتها', get: c => c.free, type: 'num' },
+      { title: 'السبب', get: c => c.label }], d.lost || [], { empty: 'مفيش مكالمات ضايعة متتبّعة' });
     table($('missTable'), [{ title: 'السبب', get: c => c.label }, { title: 'العدد', get: c => c.n, type: 'num' }, { title: 'النسبة', get: c => c.pct, show: c => c.pct + '٪', type: 'num' },
       { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
   }
