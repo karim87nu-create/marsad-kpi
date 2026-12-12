@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 test('missed calls get a cause and order delays are found', async () => {
   const m = await import('../src/call-insights.js'), { phoneHash } = await import('../src/call-traces.js');
-  const T = o => ({ u: 'x', who: phoneHash('01001112222'), at: 1e12, ext: '', by: 'abandoned', rang: [], team: { available: 0, onCall: 0, onBreak: 0, out: 3, other: 0 }, gave: 30, refused: 0, declined: 0, ...o });
+  const T = o => ({ u: 'x', who: phoneHash('01001112222'), at: 1e12 + 43200000, ext: '', by: 'abandoned', rang: [], team: { available: 0, onCall: 0, onBreak: 0, out: 3, other: 0 }, gave: 30, refused: 0, declined: 0, ...o });
   assert.equal(m.missCause(T({ gave: 3 })), 'quick'); assert.equal(m.missCause(T({})), 'nobody');
   assert.equal(m.missCause(T({ team: { available: 0, onCall: 2, onBreak: 0 } })), 'busy'); assert.equal(m.missCause(T({ team: { available: 0, onCall: 0, onBreak: 2 } })), 'breaks');
   assert.equal(m.missCause(T({ team: { available: 1, onCall: 0, onBreak: 0 }, rang: ['4344'] })), 'ringedNoAnswer'); assert.equal(m.missCause(T({ team: { available: 1, onCall: 0, onBreak: 0 } })), 'freeNotRung');
@@ -23,6 +23,12 @@ test('a lost call someone refused is counted as a refusal, not as missed', async
 });
 test('lost calls list shows who each call rang at', async () => {
   const m = await import('../src/call-insights.js');
-  const l = m.lostCalls([{ ext: '', by: 'abandoned', gave: 30, at: 5, rang: ['4344', '4346'], busy: ['4346'], refused: 1, team: { available: 1 } }], { 4344: 'Ali' });
+  const l = m.lostCalls([{ ext: '', by: 'abandoned', gave: 30, at: 1e12 + 43200000, rang: ['4344', '4346'], busy: ['4346'], refused: 1, team: { available: 1 } }], { 4344: 'Ali' });
   assert.equal(l.length, 1); assert.equal(l[0].kind, 'refused'); assert.deepEqual(l[0].rang, [{ ext: '4344', name: 'Ali', busy: false }, { ext: '4346', name: '', busy: true }]);
+});
+test('a lost call outside opening hours is after-hours, not an employee absence', async () => {
+  const m = await import('../src/call-insights.js'), { cairoToUtc } = await import('../src/time.js');
+  const night = cairoToUtc(2026, 12, 12, 5, 0, 0), day = cairoToUtc(2026, 12, 12, 15, 0, 0);
+  assert.equal(m.missCause({ ext: '', by: 'abandoned', gave: 60, at: night, team: {} }), 'afterHours');
+  assert.equal(m.missCause({ ext: '', by: 'abandoned', gave: 60, at: day, team: {} }), 'nobody');
 });
