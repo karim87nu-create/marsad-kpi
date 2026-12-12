@@ -99,5 +99,45 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     table($('linkTable'), repeatColumns, d.repeat, { empty: 'مفيش عميل كرّر الاتصال' });
     table($('linkAgents'), linkAgentColumns, d.agents, { empty: 'مفيش بيانات' });
   }
-  return { render: async () => { await render(); await renderTraces(); await renderLinks(); } };
+  const slotClock = ms => new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
+  const pctOf = (n, t) => t ? Math.round(100 * n / t) + '٪' : '—';
+  async function renderInsights() {
+    const my = token, day = state.to;
+    let d;
+    try { d = await api('/api/insights-day?day=' + day); } catch (e) { $('missNote').textContent = 'تعذر قراءة التحليلات: ' + (e.message || e); return; }
+    if (my !== token) return;
+    const m = d.misses;
+    $('missNote').textContent = d.traced ? 'مبني على تتبع ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (حد السرعة من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
+    $('missCards').replaceChildren(kpi('مكالمات فاتت', number.format(m.missed), m.missed ? 'warn' : 'good'));
+    table($('missTable'), [{ title: 'السبب', get: c => c.label }, { title: 'العدد', get: c => c.n, type: 'num' }, { title: 'النسبة', get: c => c.pct, show: c => c.pct + '٪', type: 'num' },
+      { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
+    const st = d.staffing;
+    $('staffNote').textContent = st.aht ? 'متوسط مدة المكالمة ' + number.format(st.aht) + ' ثانية. المطلوب محسوب بمعادلة Erlang C على هدف الرد وسقف الاشتغال من إعدادات التشغيل. الموجودين = ساعات الدخول − البريك.' : 'لسه مفيش مكالمات متردّ عليها لحساب المطلوب.';
+    table($('staffTable'), [{ title: 'الفترة', get: r => r.at, show: r => slotClock(r.at), type: 'num' }, { title: 'المكالمات', get: r => r.calls, type: 'num' }, { title: 'المطلوب', get: r => r.need, type: 'num' },
+      { title: 'الموجود', get: r => r.have, type: 'num' }, { title: 'الفرق', get: r => r.have - r.need, show: r => r.have - r.need < -0.5 ? 'ناقص ' + number.format(Math.round(r.need - r.have)) : r.have - r.need > 1.5 ? 'زيادة ' + number.format(Math.round(r.have - r.need)) : 'تمام', type: 'num' }], st.slots, { empty: 'مفيش بيانات' });
+    const c = d.causes, total = c.late + c.cancelled + c.afterDelivery + c.normal;
+    $('causeNote').textContent = total ? 'من مكالمات عملاء عندهم أوردر موقع أو طلبات: الأوردر كان متأخر (أكتر من الحد في إعدادات التشغيل ولسه ماوصلش) أو ملغي وقت المكالمة.' : 'مفيش مكالمات متربطة بأوردرات أونلاين لليوم ده.';
+    $('causeCards').replaceChildren(kpi('مكالمات بسبب تأخير', number.format(c.late), c.late ? 'warn' : 'good'), kpi('بعد إلغاء الأوردر', number.format(c.cancelled), c.cancelled ? 'warn' : 'good'),
+      kpi('بعد التوصيل', number.format(c.afterDelivery)), kpi('أوردر لسه في وقته', number.format(c.normal)));
+    table($('causeTable'), [{ title: 'الفرع', get: b => b.branch }, { title: 'بسبب تأخير', get: b => b.late, type: 'num' }, { title: 'بعد إلغاء', get: b => b.cancelled, type: 'num' }, { title: 'بعد التوصيل', get: b => b.afterDelivery, type: 'num' }, { title: 'في الوقت', get: b => b.normal, type: 'num' }], c.branches, { empty: 'مفيش' });
+    $('pickNote').textContent = d.qaPicks.length ? 'أهم ' + number.format(d.qaPicks.length) + ' مكالمة للتقييم. المفتاح بتدوّر بيه في تتبع أرابيكس أو في التسجيلات (مرصد مش بيحتفظ بالرقم).' : 'مفيش مكالمات مرشّحة لليوم ده.';
+    table($('pickTable'), [{ title: 'الوقت', get: p => p.at || 0, show: p => p.at ? slotClock(p.at) : '—', type: 'num' }, { title: 'الموظف', get: p => p.name },
+      { title: 'ليه مرشّحة', get: p => p.why.join('، ') }, { title: 'مفتاح المكالمة', get: p => p.u }], d.qaPicks, { empty: 'مفيش' });
+  }
+  const storyGo = $('storyGo');
+  if (storyGo && !storyGo.dataset.bound) {
+    storyGo.dataset.bound = '1';
+    const KIND = { call: 'مكالمة', order: 'أوردر', complaint: 'شكوى / تقييم', quality: 'جودة', missed: 'فايت' };
+    storyGo.addEventListener('click', async () => {
+      const note = $('storyNote'); note.textContent = 'بدوّر…';
+      try {
+        const d = await api('/api/customer-story?phone=' + encodeURIComponent($('storyPhone').value));
+        note.textContent = d.total ? 'لقيت ' + number.format(d.total) + ' حدث' + (d.total > d.events.length ? ' (بعرض أحدث ' + number.format(d.events.length) + ')' : '') + '.' : 'مفيش حاجة لعميل بالرقم ده في مرصد.';
+        $('storyPhone').value = '';
+        table($('storyTable'), [{ title: 'الوقت', get: e => e.at || 0, show: e => e.at ? new Date(e.at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }) : '—', type: 'num' },
+          { title: 'النوع', get: e => KIND[e.kind] || e.kind }, { title: 'التفاصيل', get: e => e.text }], d.events, { empty: 'مفيش' });
+      } catch (e) { note.textContent = e.message || String(e); }
+    });
+  }
+  return { render: async () => { await render(); await renderTraces(); await renderLinks(); await renderInsights(); } };
 };

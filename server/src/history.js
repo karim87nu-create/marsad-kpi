@@ -9,6 +9,8 @@ import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
+import { summarizeMisses, staffing, callCauses, qaPicks } from './call-insights.js';
+import { phoneHash } from './call-traces.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
 const LIVE_FRESH_MS = 15000;
@@ -289,6 +291,54 @@ function setup(app) {
     const rep = (await dayHistory(day, ctx.now)).report;
     const conversion = { hotlineOrders: Number.isFinite(hotline) ? hotline : null, answered: rep ? rep.answered : null, calls: rep ? rep.calls : null };
     return { day, reasons, conversion, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
+  });
+
+  // Karim 12-12: the stored call traces, read four ways: why calls were missed, agents needed per half hour, calls caused by order delays, calls worth a review.
+  app.route('GET', '/api/insights-day', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
+    const ad = await db.prepare('SELECT data FROM agent_days WHERE date = ?').get(day), agentData = ad ? JSON.parse(ad.data) : { sessions: [], breaks: [] };
+    const names = {}; for (const x of agentData.sessions || []) if (x.ext) names[x.ext] = x.name || '';
+    const notes = await db.prepare('SELECT source, ref, phone_hash FROM apex_customer_notes WHERE day = ? AND phone_hash IS NOT NULL').all(day).catch(() => []);
+    const site = new Map((await db.prepare('SELECT id, status, created_at, branch, delivered_at FROM site_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o]));
+    const tal = new Map((await db.prepare('SELECT id, status, placed_at, store, delivered_at, cancelled_at FROM talabat_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o]));
+    const orders = notes.map(n => {
+      if (n.source === 'site') { const o = site.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.created_at, deliveredAt: o.delivered_at, branch: o.branch, cancelled: /cancel|failed|refund/i.test(o.status || '') }; }
+      const o = tal.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.placed_at, deliveredAt: o.delivered_at, branch: o.store, cancelled: !!o.cancelled_at || /cancel/i.test(o.status || '') };
+    }).filter(Boolean);
+    const w = dayWindow(day), h = await dayHistory(day, ctx.now);
+    const complaints = await db.prepare("SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ''").all(day).catch(() => []);
+    const complaintWho = new Set(complaints.map(c => phoneHash(c.phone)).filter(Boolean));
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }),
+      staffing: staffing({ records: h.records, sessions: agentData.sessions || [], breaks: agentData.breaks || [], from: w.start, to: Math.min(w.end, ctx.now) }, { target: TUNE.staffTargetSec, pct: TUNE.staffTargetPct, maxOcc: TUNE.staffMaxOccPct }),
+      causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }),
+      qaPicks: qaPicks(traces, { complaintWho, shortTalk: TUNE.qaShortTalkSec, slowRing: TUNE.qaSlowRingSec, count: TUNE.qaPickCount, names }), traced: traces.length, serverNow: iso(ctx.now) };
+  });
+
+  // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).
+  app.route('GET', '/api/customer-story', async ctx => {
+    await app.requireAdmin(ctx);
+    const digits = String(ctx.query.phone || '').replace(/\D/g, ''), who = phoneHash(ctx.query.phone);
+    if (!who || digits.length < 8) fail(400, 'اكتب رقم موبايل صحيح');
+    const last = digits.slice(-8), ev = [];
+    for (const r of await db.prepare('SELECT data FROM call_traces WHERE phone = ? ORDER BY day DESC LIMIT 100').all(who)) {
+      const t = JSON.parse(r.data);
+      ev.push({ at: t.at, kind: 'call', text: t.ext ? 'مكالمة اتردّ عليها (موظف ' + t.ext + (t.talk != null ? '، ' + t.talk + ' ثانية' : '') + (t.by === 'agent' ? '، الموظف قفل' : t.by === 'caller' ? '، العميل قفل' : '') + ')' : 'مكالمة فاتت' });
+    }
+    for (const n of await db.prepare('SELECT source, ref, day FROM apex_customer_notes WHERE phone_hash = ? ORDER BY day DESC LIMIT 50').all(who)) {
+      const o = n.source === 'site' ? await db.prepare('SELECT status, created_at, delivered_at FROM site_orders WHERE id = ?').get(n.ref) : await db.prepare('SELECT status, placed_at AS created_at, delivered_at, cancelled_at FROM talabat_orders WHERE id = ?').get(n.ref);
+      if (o && o.created_at) ev.push({ at: o.created_at, kind: 'order', text: 'أوردر ' + (n.source === 'site' ? 'الموقع' : 'طلبات') + ' (' + (o.status || '—') + ')' + (o.delivered_at ? '' : ' — لسه ماوصلش') });
+    }
+    for (const c of await db.prepare('SELECT day, platform, complaint, rating, created_at FROM cs_entries WHERE phone LIKE ? ORDER BY day DESC LIMIT 50').all('%' + last).catch(() => []))
+      ev.push({ at: c.created_at, kind: 'complaint', text: 'خدمة العملاء (' + c.platform + ')' + (c.complaint ? ': ' + String(c.complaint).slice(0, 120) : '') + (c.rating ? ' — تقييم ' + c.rating : '') });
+    for (const q of await db.prepare('SELECT day, pct, employee_name FROM qa_scores WHERE phone LIKE ? ORDER BY day DESC LIMIT 20').all('%' + last).catch(() => []))
+      ev.push({ at: dayWindow(q.day).start, kind: 'quality', text: 'تقييم جودة ' + Math.round(q.pct) + '٪ للموظف ' + q.employee_name });
+    for (const f of await db.prepare('SELECT date, data FROM follow_days ORDER BY date DESC LIMIT 14').all()) for (const i of JSON.parse(f.data)) if (String(i.caller || '').slice(-8) === last)
+      ev.push({ at: i.last || i.entered, kind: 'missed', text: 'فايت في المتابعة (' + (i.status || '') + ')' });
+    ev.sort((a, b) => (b.at || 0) - (a.at || 0));
+    return { events: ev.slice(0, 150), total: ev.length };
   });
 
   app.route('GET', '/api/follow-day', async ctx => {

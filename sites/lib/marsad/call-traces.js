@@ -8,6 +8,7 @@ import { deliveryPhone } from './delivery-fields.js';
 const text = (v, n = 80) => String(v ?? '').trim().slice(0, n);
 const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n) : null; };
 const wall = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(text(v, 30)); return m ? cairoToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]) : null; };
+const secOf = v => { let t = 0, any = false; for (const [, n, u] of String(v ?? '').matchAll(/(\d+)\s*([hms])/g)) { t += Number(n) * { h: 3600, m: 60, s: 1 }[u]; any = true; } return any ? t : null; };
 const ENDED = new Set(['agent', 'caller', 'abandoned']);
 
 // Marsad does not keep customers' phone numbers (the 10-28 clean-up): the caller is kept only as a one-way hash, enough to link the same
@@ -20,7 +21,7 @@ export function cleanTrace(raw) {
   const steps = Array.isArray(raw.steps) ? raw.steps : [], team = Array.isArray(raw.team) ? raw.team : [];
   const connect = steps.find(s => s && s.kind === 'connect');
   const rang = [...new Set(steps.filter(s => s && (s.kind === 'ring' || s.kind === 'connect') && s.ext != null).map(s => text(s.ext, 12)))];
-  const by = text(c.endedBy, 20);
+  const by = text(c.endedBy, 20), quit = steps.find(x => x && x.kind === 'abandon');
   const queue = /^\d+/.exec(text(c.queue, 40));
   const state = { available: 0, onCall: 0, onBreak: 0, out: 0, other: 0 };
   for (const t of team.slice(0, 80)) {
@@ -31,7 +32,7 @@ export function cleanTrace(raw) {
   return {
     u: text(c.uniqueid, 40), who: phoneHash(c.caller), q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
-    wait: num(c.waitSec), talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
+    wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
     ringMs: connect ? num(connect.ringMs) : null, rang, team: state,
   };
 }
