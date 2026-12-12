@@ -282,6 +282,7 @@ function setup(app) {
     const rows = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
+    await marsadNames(ctx.now, names);
     return { day, ...summarizeTraces(rows, names), serverNow: iso(ctx.now) };
   });
 
@@ -311,6 +312,7 @@ function setup(app) {
     const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
+    await marsadNames(ctx.now, names);
     const notes = await db.prepare('SELECT source, ref, phone_hash FROM apex_customer_notes WHERE day = ? AND phone_hash IS NOT NULL').all(day).catch(() => []);
     const site = new Map((await db.prepare('SELECT id, status FROM site_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o.status]));
     const tal = new Map((await db.prepare('SELECT id, status FROM talabat_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o.status]));
@@ -333,6 +335,7 @@ function setup(app) {
     const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
     const ad = await db.prepare('SELECT data FROM agent_days WHERE date = ?').get(day), agentData = ad ? JSON.parse(ad.data) : { sessions: [], breaks: [] };
     const names = {}; for (const x of agentData.sessions || []) if (x.ext) names[x.ext] = x.name || '';
+    await marsadNames(ctx.now, names);
     const notes = await db.prepare('SELECT source, ref, phone_hash FROM apex_customer_notes WHERE day = ? AND phone_hash IS NOT NULL').all(day).catch(() => []);
     const site = new Map((await db.prepare('SELECT id, status, created_at, branch, delivered_at FROM site_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o]));
     const tal = new Map((await db.prepare('SELECT id, status, placed_at, store, delivered_at, cancelled_at FROM talabat_orders WHERE day = ?').all(day).catch(() => [])).map(o => [String(o.id), o]));
@@ -397,6 +400,12 @@ function setup(app) {
     return { known: true, stale, queues: Object.entries(queues).map(([q, v]) => ({ queue: q, ...v, nobody: v.w > 0 && v.a === 0 })), at: iso(got.at), serverNow: iso(ctx.now) };
   });
 
+  // Karim 12-12: show the Arabic names Marsad uses for people, not Arabicss's English ones: extension → name from the last 60 days of Marsad sessions.
+  const marsadNames = async (now, into = {}) => {
+    const rows = await db.prepare("SELECT s.extension AS ext, e.name AS name FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.extension != '' AND s.issued_at > ? ORDER BY s.issued_at").all(now - 60 * 86400000).catch(() => []);
+    for (const r of rows) if (r.ext && r.name) into[String(r.ext)] = r.name;
+    return into;
+  };
   app.route('GET', '/api/agent-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
@@ -414,7 +423,8 @@ function setup(app) {
     // Why the numbers may be empty: the collector's own last error for this page's source (Karim 12-12: a silent screen of zeros hid it).
     let sourceError = null;
     if (!got || !out.agents.length) { const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null); try { sourceError = (cs && JSON.parse(cs.value).agentsError) || null; } catch { sourceError = null; } }
-    return { ...out, sourceError, agents: out.agents.map(a => ({ ...a, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
+    const arNames = await marsadNames(ctx.now);
+    return { ...out, sourceError, agents: out.agents.map(a => ({ ...a, name: arNames[String(a.ext)] || a.name, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
   });
 
   app.route('GET', '/api/history', async ctx => {
