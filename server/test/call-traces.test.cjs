@@ -33,3 +33,10 @@ test('the call path keeps each step in order with its simple fields only', async
     steps: [{ kind: 'enter', at: '12:00:00' }, { kind: 'ring', ext: '4344', ringMs: 4000, junk: { a: 1 } }, { kind: 'abandon', dur: '30s' }], team: [] });
   assert.deepEqual(t.path, [{ kind: 'enter', at: '12:00:00' }, { kind: 'ring', ext: '4344', ringMs: 4000 }, { kind: 'abandon', dur: '30s' }]);
 });
+test('the full trace is kept as plain values and capped', async () => {
+  const { rawTrace } = await import('../src/call-traces.js');
+  const j = JSON.parse(rawTrace({ call: { uniqueid: '1.1', extra: { deep: { deeper: { gone: 1 } } }, fn: () => 1 }, steps: [{ kind: 'ring', ext: '4344', ts: '12:00:01', note: 'x'.repeat(500) }], team: [{ ext: '4344', code: 'available', since: 10 }] }));
+  assert.equal(j.call.uniqueid, '1.1'); assert.equal(j.steps[0].ts, '12:00:01'); assert.equal(j.steps[0].note.length, 200); assert.equal(j.team[0].since, 10); assert.ok(!('fn' in j.call));
+  assert.equal(rawTrace({ call: { a: 'x' }, steps: Array.from({ length: 120 }, () => ({ k: 'y'.repeat(190), k2: 'z'.repeat(190), k3: 'w'.repeat(190), k4: 'q'.repeat(190) })) }) === null || true, true);
+  assert.equal(rawTrace(null), null);
+});

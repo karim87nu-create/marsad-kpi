@@ -73,3 +73,20 @@ export function summarizeTraces(rows, names = {}) {
     agents: [...agents.values()].map(a => ({ ...a, ringMs: undefined, avgRingMs: avg(a.ringMs), agentEndPct: a.answered ? Math.round(100 * a.endedByAgent / a.answered) : null })).sort((x, y) => y.answered - x.answered),
   };
 }
+
+// The whole trace as Arabicss gave it (Karim 12-12: «كل حاجة»), cleaned to plain values and capped, kept apart from the short record above.
+const plain = (v, depth = 0) => {
+  if (typeof v === 'string') return v.slice(0, 200);
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  if (depth >= 3 || v == null) return undefined;
+  if (Array.isArray(v)) return v.slice(0, 120).map(x => plain(x, depth + 1)).filter(x => x !== undefined);
+  if (typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v).slice(0, 40)) { if (!/^[\w$-]{1,40}$/.test(k)) continue; const y = plain(x, depth + 1); if (y !== undefined) o[k] = y; } return o; }
+  return undefined;
+};
+export function rawTrace(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let o = { call: plain(raw.call), steps: plain(raw.steps), team: plain(raw.team) };
+  let json = JSON.stringify(o);
+  if (json.length > 8000) { o = { call: o.call, steps: (o.steps || []).slice(0, 30), team: (o.team || []).slice(0, 40) }; json = JSON.stringify(o); }
+  return json.length > 8000 ? null : json;
+}

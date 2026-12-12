@@ -7,7 +7,7 @@ import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
-import { cleanTrace, summarizeTraces } from './call-traces.js';
+import { rawTrace, cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
 import { buildUnanswered } from './unanswered.js';
 import { summarizeMisses, lostCalls, callCauses } from './call-insights.js';
@@ -214,7 +214,11 @@ function setup(app) {
         const t = cleanTrace(raw); if (!t) continue;
         // The business day of the call itself (a call at 01:00 belongs to the day before), not the calendar date it was read under.
         await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, t.who, JSON.stringify(t), ctx.now); n++;
+        const full = rawTrace(raw);
+        if (full) await db.prepare('INSERT INTO call_trace_raw (uniqueid, day, data, at) VALUES (?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, full, ctx.now);
       }
+      // Old full traces go by themselves (the days to keep are in the operating settings).
+      if (n) await db.prepare('DELETE FROM call_trace_raw WHERE day < ?').run(addDays(businessDay(ctx.now), -TUNE.traceRawKeepDays)).catch(() => {});
       return { ok: true, stored: n };
     }
     if (b.action === 'status') {
