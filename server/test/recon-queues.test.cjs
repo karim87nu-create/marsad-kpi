@@ -10,9 +10,10 @@ test('12-12: Arabicss day count is kept and compared with Marsad, within the adm
     const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
     assert.equal((await admin('GET', '/api/recon-day?day=2026-12-12')).body.known, false);
     const ids = Array.from({ length: 10 }, (_, i) => 'u' + i);
-    assert.equal((await push({ action: 'trace_missing', date: '2026-12-12', ids })).status, 200);
+    // 4 of the 10 calls of the 12th are before 09:00: they belong to the 11th, so today's number is the other 6.
+    assert.equal((await push({ action: 'trace_missing', date: '2026-12-12', ids, am: 4, pm: 6 })).status, 200);
     const r = (await admin('GET', '/api/recon-day?day=2026-12-12')).body;
-    assert.equal(r.known, true); assert.equal(r.arabicss, 10); assert.equal(r.marsad, 0); assert.equal(r.diff, 10);
+    assert.equal(r.known, true); assert.equal(r.arabicss, 6); assert.equal(r.marsad, 0); assert.equal(r.diff, 6);
     assert.equal(r.ok, false); assert.equal(typeof r.tolerance, 'number');
     assert.equal((await t.call('GET', '/api/recon-day?day=2026-12-12')).status, 401);
   } finally { await t.close(); }

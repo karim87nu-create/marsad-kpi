@@ -201,8 +201,10 @@ function setup(app) {
       if (!validDate(b.date) || !Array.isArray(b.ids)) fail(400, 'invalid_trace');
       const ids = [...new Set(b.ids.map(x => String(x).slice(0, 40)))].slice(0, 3000);
       // Karim 12-12 (the screen map): the day's number as Arabicss lists it, kept to set against Marsad's own count.
-      await db.prepare('INSERT INTO arabicss_counts (day, calls, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET calls = excluded.calls, at = excluded.at').run(b.date, ids.length, ctx.now);
-      const have = new Set((await db.prepare('SELECT uniqueid FROM call_traces WHERE day = ?').all(b.date)).map(r => r.uniqueid));
+      // A calendar date holds two business days' calls: before 09:00 (the day before's tail) and from 09:00 on.
+      const am = Number.isInteger(b.am) && b.am >= 0 && b.am <= ids.length ? b.am : 0, pm = ids.length - am;
+      await db.prepare('INSERT INTO arabicss_day_counts (day, am, pm, at) VALUES (?,?,?,?) ON CONFLICT(day) DO UPDATE SET am = excluded.am, pm = excluded.pm, at = excluded.at').run(b.date, am, pm, ctx.now);
+      const have = new Set((await db.prepare('SELECT uniqueid FROM call_traces WHERE day IN (?, ?)').all(b.date, addDays(b.date, -1))).map(r => r.uniqueid));
       return { ok: true, missing: ids.filter(x => !have.has(x)) };
     }
     if (b.action === 'traces') {
@@ -210,7 +212,8 @@ function setup(app) {
       let n = 0;
       for (const raw of b.items.slice(0, 100)) {
         const t = cleanTrace(raw); if (!t) continue;
-        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, b.date, t.who, JSON.stringify(t), ctx.now); n++;
+        // The business day of the call itself (a call at 01:00 belongs to the day before), not the calendar date it was read under.
+        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, t.who, JSON.stringify(t), ctx.now); n++;
       }
       return { ok: true, stored: n };
     }
@@ -378,11 +381,11 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
-    const got = await db.prepare('SELECT calls, at FROM arabicss_counts WHERE day = ?').get(day);
-    if (!got) return { day, known: false };
-    const h = await dayHistory(day, ctx.now), marsad = h.records.length;
-    const diff = got.calls - marsad;
-    return { day, known: true, arabicss: got.calls, marsad, diff, ok: Math.abs(diff) <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(got.at), serverNow: iso(ctx.now) };
+    // The business day = the calls from 09:00 of its date + the calls before 09:00 of the next date (once that date has been read).
+    const a = await db.prepare('SELECT pm, at FROM arabicss_day_counts WHERE day = ?').get(day), n = await db.prepare('SELECT am FROM arabicss_day_counts WHERE day = ?').get(addDays(day, 1));
+    if (!a || (!n && day < businessDay(ctx.now))) return { day, known: false };
+    const arabicss = a.pm + (n ? n.am : 0), h = await dayHistory(day, ctx.now), marsad = h.records.length, diff = arabicss - marsad;
+    return { day, known: true, arabicss, marsad, diff, ok: Math.abs(diff) <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(a.at), serverNow: iso(ctx.now) };
   });
 
   // Queues with callers waiting and nobody available — shown on the live page, on screen only.

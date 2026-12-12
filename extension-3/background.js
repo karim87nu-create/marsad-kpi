@@ -627,7 +627,9 @@ async function collectTraces() {
       const log = scanRows((await newGet('call_history.php?tab=all&from=' + day + '&to=' + day, 90000)).text);
       const ids = log.map(r => r && r.uniqueid).filter(Boolean).reverse();
       if (!ids.length) continue;
-      const missing = (await collectorPost({ action: 'trace_missing', date: day, ids })).missing || [];
+      // The business day starts at 09:00: of this calendar date, the calls before 09:00 belong to the day before (the number is kept in two parts).
+      const am = log.filter(r => r && r.uniqueid && secOfDay(r.enterFull || r.startFull) != null && secOfDay(r.enterFull || r.startFull) < 9 * 3600).length;
+      const missing = (await collectorPost({ action: 'trace_missing', date: day, ids, am, pm: ids.length - am })).missing || [];
       const batch = [];
       for (const id of missing.slice(0, left)) {
         const r = await newGet('call_history.php?action=trace&uniqueid=' + encodeURIComponent(id), 20000);

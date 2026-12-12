@@ -279,7 +279,7 @@ CREATE TABLE IF NOT EXISTS call_traces (uniqueid TEXT PRIMARY KEY, day TEXT NOT 
 CREATE INDEX IF NOT EXISTS call_traces_day ON call_traces(day);
 CREATE INDEX IF NOT EXISTS call_traces_phone ON call_traces(phone);
 CREATE TABLE IF NOT EXISTS queue_state (id INTEGER PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS arabicss_counts (day TEXT PRIMARY KEY, calls INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS arabicss_day_counts (day TEXT PRIMARY KEY, am INTEGER NOT NULL, pm INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS site_orders (id INTEGER PRIMARY KEY, day TEXT NOT NULL, status TEXT, fulfillment TEXT, total REAL, created_at INTEGER NOT NULL, modified_at INTEGER, notes_at INTEGER, received_at INTEGER, transfer_at INTEGER, branch TEXT, out_at INTEGER, driver TEXT, delivered_at INTEGER, scheduled INTEGER NOT NULL DEFAULT 0, scheduled_at INTEGER, transfers INTEGER, gone_at INTEGER);
 CREATE INDEX IF NOT EXISTS site_orders_day ON site_orders(day);
 CREATE TABLE IF NOT EXISTS site_cancel_notes (site_id INTEGER PRIMARY KEY, reason TEXT, at INTEGER);
