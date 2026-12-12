@@ -5,8 +5,13 @@ window.MarsadDaily = function MarsadDaily(ctx) {
   let rows = [], branchRows = [];
   const fmt = (v, unit = '') => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 }) + unit;
   // better: +1 when higher is better, -1 when lower is better, 0 neutral.
-  function change(a, b, better) {
+  // Karim 12-12 «ينفع؟»: today's counts (a day still running) were shown next to last week's FULL day, as if it had dropped 29%.
+  let partial = false;
+  const cairoDay = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    const d = new Date(Date.UTC(+p.year, +p.month - 1, +p.day)); if (+p.hour < 9) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+  function change(a, b, better, count = false) {
     if (a == null || b == null || !Number(b)) return { text: '', tone: '' };
+    if (partial && count) return { text: 'الأسبوع اللي فات اتقفل على ' + fmt(b) + '، واليوم لسه شغال (مفيش مقارنة عادلة)', tone: '' };
     const pc = Math.round((a - b) / Math.abs(b) * 100), up = pc > 0;
     const tone = !better || !pc ? '' : (up ? better > 0 : better < 0) ? 'good' : 'bad';
     return { text: (up ? '▲ ' : pc < 0 ? '▼ ' : '') + Math.abs(pc) + '% عن الأسبوع اللي فات (' + fmt(b) + ')', tone, pc };
@@ -49,6 +54,7 @@ window.MarsadDaily = function MarsadDaily(ctx) {
     const d = await api('/api/daily?day=' + encodeURIComponent(day), { timeout: 60000 });
     if (my !== seq) return;
     shownDay = d.day || day;
+    partial = d.day === cairoDay();
     rows = metrics(d.cur, d.prev);
     // The eight headline numbers (تصور المؤشرات): each against its target and the same day a week before.
     const U = (v, u) => fmt(v, !u ? '' : u === '%' ? '%' : ' ' + u);
@@ -57,10 +63,10 @@ window.MarsadDaily = function MarsadDaily(ctx) {
     $('dailyHead').replaceChildren(...(d.headline || []).map(x => { const c = change(x.value, x.before, lower(x) ? -1 : 1);
       return kpi(x.label, U(x.value, x.unit), x.tone, 'الهدف ' + T(x) + (c.text ? ' · ' + c.text : '')); }));
     rows = [...(d.headline || []).map(x => M('المؤشرات الرئيسية', x.label, x.value, x.before, x.unit ? ' ' + x.unit : '', lower(x) ? -1 : 1)), ...rows];
-    $('dailyNote').textContent = 'يوم ' + d.day + ' مقارنة بنفس اليوم الأسبوع اللي فات (' + d.compareDay + '). الأخضر أحسن، الأحمر أسوأ.';
+    $('dailyNote').textContent = 'يوم ' + d.day + ' مقارنة بنفس اليوم الأسبوع اللي فات (' + d.compareDay + '). الأخضر أحسن، الأحمر أسوأ.' + (partial ? ' اليوم لسه شغال، فالأعداد جزئية ومش بتتقارن بيوم كامل؛ النسب والمتوسطات بس بتتقارن.' : '');
     const groups = [...new Set(rows.map(r => r.group))].filter(g => g !== 'المؤشرات الرئيسية');
     $('dailyGroups').replaceChildren(...groups.map(g => h('article', { className: 'panel' }, h('h2', { textContent: g }),
-      h('div', { className: 'cards' }, ...rows.filter(r => r.group === g).map(r => { const c = change(r.a, r.b, r.better); return kpi(r.label, r.show ? r.show(r.a) : fmt(r.a, r.unit), c.tone, c.text); })))));
+      h('div', { className: 'cards' }, ...rows.filter(r => r.group === g).map(r => { const c = change(r.a, r.b, r.better, !r.unit && !r.show); return kpi(r.label, r.show ? r.show(r.a) : fmt(r.a, r.unit), c.tone, c.text); })))));
     const pb = new Map((d.prev.branches || []).map(b => [b.no, b]));
     branchRows = (d.cur.branches || []).map(b => ({ ...b, prev: pb.get(b.no) || {} }));
     const col = (title, k, unit, better) => ({ title, get: b => b[k], show: b => { const c = change(b[k], b.prev[k], better); return h('span', {}, fmt(b[k], unit), c.text ? h('small', { className: 'muted ' + c.tone, textContent: ' ' + (c.pc > 0 ? '▲' : c.pc < 0 ? '▼' : '') + Math.abs(c.pc) + '%' }) : ''); }, type: 'number' });
