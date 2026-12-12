@@ -67,3 +67,10 @@ test('12-12: the «Agent Data» pages are read as text: AD_ROWS cells, a changed
   assert.throws(() => scanVar('<html>nothing</html>', 'AD_ROWS', 'بيانات الموظفين'), /اتغير/);
   assert.throws(() => scanVar('<script>var AD_ROWS = [{"k":</script>', 'AD_ROWS', 'بيانات الموظفين'), /مش مقروءة/);
 });
+test('an agent whose phone is ringing becomes a «Ringing» row; waiting counts stay the same', () => {
+  const { liveRowsFromNew } = load();
+  const j = { ok: true, time: '2026-12-12 23:00:10', calls: [{ dir: 'in', queue: '7671', state: 'Waiting', dur: 4, party: '01030236900' }], agents: [{ ext: 4344, name: 'Abdelrahman', activity: 'ringing', dur: 3, party: '01030236900' }, { ext: 4346, name: 'Nour', activity: 'idle', dur: 0, party: '' }], queues: { 7671: { waiting: 1 } } };
+  const rows = liveRowsFromNew(j);
+  assert.equal(rows.length, 2); assert.equal(rows.filter(r => r[10] === 'On Wait').length, 1);
+  const r = rows.find(x => x[10] === 'Ringing'); assert.equal(r.length, 11); assert.equal(r[1], '4344'); assert.equal(r[8], '00:00:03');
+});

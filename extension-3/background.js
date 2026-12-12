@@ -555,6 +555,12 @@ function liveRowsFromNew(j) {
     else if (c.state === 'Ringing' || c.state === 'Waiting') { waiting++; rows.push([q, 'N/A', 'N/A', date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), phone, 'On Wait']); }
     else throw Error('حالة مكالمة حية غير معروفة في أرابيكس الجديد: ' + c.state);
   }
+  // Karim 12-12 «بترن عند مين»: Arabicss's live page marks the agent whose phone is ringing (activity «ringing»); kept as its own status so the waiting counts are untouched.
+  for (const a of j.agents) {
+    if (!a || a.activity !== 'ringing' || a.ext == null) continue;
+    const dur = Math.max(0, Number(a.dur) || 0);
+    rows.push(['', String(a.ext), String(a.name || '').slice(0, 80), date, '12:00:00 AM', '', '', clock12(now - dur), hmsOf(dur), String(a.party ?? '').slice(0, 40), 'Ringing']);
+  }
   // The queues say how many are waiting: a caller missing from the list would be a missed alert, so the old report takes over instead.
   const said = Object.entries(j.queues || {}).filter(([q]) => /^\d+$/.test(q)).reduce((n, [, v]) => n + (Number(v && v.waiting) || 0), 0);
   if (said > waiting) throw Error('عدد المنتظرين في الطوابير أكبر من المكالمات المعروضة');

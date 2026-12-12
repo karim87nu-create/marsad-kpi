@@ -8,6 +8,7 @@ function setup(app) {
   const rangeMemo = memo(app);
   const date = ctx => { const today = businessDay(ctx.now), d = ctx.query.date || today; if (!validDate(d) || d > today) fail(400, 'تاريخ غير صحيح'); return d; };
 
+  const parseHms = v => { const m = /^(\d+):(\d{2}):(\d{2})$/.exec(String(v || '').trim()); return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null; };
   // Now: employees' states and the customers waiting. Cheap; the admin page asks every second.
   app.route('GET', '/api/live', async ctx => {
     await app.requireAdmin(ctx);
@@ -18,8 +19,13 @@ function setup(app) {
       const wait = s == null ? null : [Math.floor(s / 3600), String(Math.floor(s % 3600 / 60)).padStart(2, '0'), String(s % 60).padStart(2, '0')].join(':');
       return { queue: r.queue, phone: r.phone, enteredAt: r.enteredAt, wait };
     };
+    // Karim 12-12 «بترن عند مين»: the agents Arabicss marks as ringing, read from the snapshot already in hand (no extra query).
+    let ringing = [];
+    if (snap && ctx.now - snap.observed_at < 30000 && String(snap.rows).includes('Ringing')) {
+      try { ringing = JSON.parse(snap.rows).filter(r => String(r[10]).trim() === 'Ringing' && /^\d{1,8}$/.test(String(r[1]))).slice(0, 40).map(r => ({ ext: String(r[1]), since: snap.observed_at - (parseHms(r[8]) || 0) * 1000, phone: String(r[9] || '') })); } catch {}
+    }
     return {
-      serverNow: iso(ctx.now), employees,
+      serverNow: iso(ctx.now), employees, ringing,
       queue: snap ? { observedAt: iso(snap.observed_at), stale: ctx.now - snap.observed_at > 30000,
         waiting: waiting.map(shape), uncertain: uncertain.map(shape), active: snap.active } : null,
       pendingBreaks: pending.n,

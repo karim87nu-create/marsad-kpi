@@ -33,7 +33,7 @@ window.MarsadArabicssData = function MarsadArabicssData(ctx) {
     box.textContent = 'جاري التحميل…';
     let d; try { d = await api('/api/arabicss-page?day=' + day + '&view=' + view); } catch (e) { box.textContent = 'تعذّر التحميل: ' + (e.message || e); return; }
     if (mine !== view) return;
-    if (!d.found) { box.replaceChildren(el('p', 'muted', 'مفيش بيانات من أرابيكس للصفحة دي في اليوم ده. بتوصل بعد ما الإضافة 3.1.90 تتفعّل وتسحب (كل 30 دقيقة في وقت الشغل).')); return; }
+    if (!d.found) { box.replaceChildren(el('p', 'muted', 'مفيش بيانات من أرابيكس للصفحة دي في اليوم ده. بتوصل بعد ما الإضافة الأحدث تتفعّل وتسحب (كل 30 دقيقة في وقت الشغل).')); return; }
     note.textContent += ' آخر قراءة ' + new Date(d.at).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) + '.';
     let cols, rows;
     if (d.rows.length && !Array.isArray(d.rows[0])) {   // call lists: every simple field of the call

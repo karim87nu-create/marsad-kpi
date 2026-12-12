@@ -69,6 +69,11 @@ test('live snapshots: fresh, duplicate and stale captures', async () => {
     const h = (await admin('GET', '/api/history?date=2026-10-22&live=1')).body;
     assert.equal(h.live.records.length, 2);
     assert.equal(Date.parse(h.live.observedAt), t.clock.now);
+    // Karim 12-12 «بترن عند مين»: a «Ringing» row shows on the live answer with the extension, and does not count as waiting or active.
+    const c2 = cap(-1000), ringRow = ['', '4344', 'Abdelrahman', '', '', '', '', '', '00:00:03', '0103', 'Ringing'];
+    assert.equal((await post({ action: 'live', rows: [row('On Wait', '0:00:09'), ringRow], capture: c2 })).body.liveAccepted, true);
+    const lv = (await admin('GET', '/api/live')).body;
+    assert.deepEqual(lv.ringing.map(r => r.ext), ['4344']);
   } finally { await t.close(); }
 });
 
