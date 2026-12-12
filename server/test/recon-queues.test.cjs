@@ -31,3 +31,16 @@ test('12-12: queue state: waiting with nobody available is flagged, and it is st
     assert.equal(q.queues.find(x => x.queue === '7671').nobody, true); assert.equal(q.queues.find(x => x.queue === '7672').nobody, false);
   } finally { await t.close(); }
 });
+
+test('12-12: the quality screen gets the recordings page address from the collector PC, and only a safe https address', async () => {
+  const t = await start({ at: Date.UTC(2026, 11, 12, 12, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
+    assert.equal((await admin('GET', '/api/qa')).body.recordingsRoot, null);
+    await push({ action: 'status', state: { version: '3.1.85', recordingsRoot: 'javascript:alert(1)' } });
+    assert.equal((await admin('GET', '/api/qa')).body.recordingsRoot, null);
+    await push({ action: 'status', state: { version: '3.1.85', recordingsRoot: 'https://f.arabicss.com:11594/modules/arabicss_recordings/' } });
+    assert.equal((await admin('GET', '/api/qa')).body.recordingsRoot, 'https://f.arabicss.com:11594/modules/arabicss_recordings/');
+  } finally { await t.close(); }
+});

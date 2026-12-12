@@ -54,6 +54,8 @@ window.MarsadQa = function MarsadQa(ctx) {
         { title: 'اليوم', get: e => e.day }, { title: 'الموظف', get: e => e.employee }, { title: 'الرقم', get: e => e.phone || '—' }, { title: 'الوقت', get: e => e.time || '—' }, { title: 'النوع', get: e => e.type || '—' },
         { title: 'الدرجة', get: e => e.total, show: e => e.total + ' / ' + e.max, type: 'number' }, { title: 'النسبة', get: e => e.pct, show: e => pill(pct(e.pct) + ' ' + e.grade, tone(e.pct)), type: 'number' },
         { title: 'ملاحظات', get: e => e.notes || '', cls: () => 'wrap' }, { title: 'المقيم', get: e => e.evaluator || '' },
+        // The recording is on Arabicss: its recordings page opened on this number (all dates), where the call's time and the player are.
+        { title: 'التسجيل', get: () => '', show: e => { const d = String(e.phone || '').replace(/\D/g, ''); return data.recordingsRoot && d.length >= 7 ? h('a', { href: data.recordingsRoot + 'recordings.php?allnum=' + encodeURIComponent(d), target: '_blank', rel: 'noopener', textContent: 'اسمع التسجيل' }) : ''; } },
         { title: '', get: () => '', show: e => !canWrite() ? '' : h('span', { className: 'inline' },
           h('button', { type: 'button', className: 'ghost small', textContent: 'تعديل', onclick: () => { editing = e; prefill = null; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }),
           h('button', { type: 'button', className: 'ghost small', textContent: 'مسح', onclick: async () => { if (!confirm('مسح تقييم ' + e.employee + ' (' + e.day + ')؟')) return; try { await api('/api/qa', { method: 'DELETE', body: { id: e.id } }); await render(); } catch (x) { showError(x); } } })) }],

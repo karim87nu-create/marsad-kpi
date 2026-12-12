@@ -101,7 +101,10 @@ function setup(app) {
     const names = new Map(emps.map(e => [e.id, e.name]));
     const rows = await db.prepare('SELECT * FROM qa_scores WHERE day BETWEEN ? AND ? ORDER BY day DESC, call_time DESC, id DESC LIMIT 5000').all(from, to);
     const calls = (await sample(week, ctx.now)).map(c => ({ ...c, employee: names.get(c.employeeId) || '—' }));
-    return { from, to, week, form: FORM, types: TYPES, calls, entries: rows.map(shape),
+    // Karim 12-12: where the call recordings page of Arabicss is (as the collector PC reports it), so a rated call links to its recording.
+    const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null);
+    let recordingsRoot = null; try { recordingsRoot = JSON.parse(cs?.value || '{}').recordingsRoot || null; } catch {}
+    return { from, to, week, recordingsRoot, form: FORM, types: TYPES, calls, entries: rows.map(shape),
       employees: emps.filter(e => e.active && !e.deleted_at && !skip.has(e.id)).map(e => ({ id: e.id, name: e.name })) };
   });
 

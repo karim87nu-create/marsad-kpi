@@ -644,7 +644,7 @@ async function reportStatus() {
   if (Date.now() - lastStatusSent < 60000) return;
   lastStatusSent = Date.now();
   const s = collectorState;
-  collectorPost({ action: 'status', state: { version: VERSION, at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, lastTrace: s.lastTrace, traceError: s.traceError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
+  collectorPost({ action: 'status', state: { version: VERSION, recordingsRoot: IVR_ROOT || '', at: new Date().toISOString(), lastHistory: s.lastHistory, historyError: s.historyError, liveError: s.liveError, historyDays: s.historyDays, lastIvr: s.lastIvr, ivrError: s.ivrError, lastAgents: s.lastAgents, agentsError: s.agentsError, lastFollow: s.lastFollow, followError: s.followError, lastTrace: s.lastTrace, traceError: s.traceError, liveSource: s.liveSource, historySource: s.historySource, newSiteError: s.newSiteError } }).catch(() => {});
 }
 let lastLiveSignature = '', lastQueuesSignature = '', lastLiveSent = 0, lastNative = 0;
 // The live queue is taken from the report page's own refreshes when it is open on this PC (no extra request
