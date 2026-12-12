@@ -42,8 +42,13 @@ window.MarsadDaily = function MarsadDaily(ctx) {
     if (ax.done || ax.manual || ax.withPilot || ay.done || ay.manual) out.push(M('الإلغاء من التعليق', 'اتلغى تلقائي', ax.done, ay.done, '', 0), M('الإلغاء من التعليق', 'اتساب للفرع', ax.manual, ay.manual, '', -1), M('الإلغاء من التعليق', 'خرج مع الطيار', ax.withPilot, ay.withPilot, '', -1));
     return out;
   }
+  // The export is of the day the screen shows: a late answer for an older date never replaces a newer one, and the file is named by the day inside it.
+  let shownDay = null, seq = 0;
   async function render(day) {
+    const my = ++seq;
     const d = await api('/api/daily?day=' + encodeURIComponent(day), { timeout: 60000 });
+    if (my !== seq) return;
+    shownDay = d.day || day;
     rows = metrics(d.cur, d.prev);
     // The eight headline numbers (تصور المؤشرات): each against its target and the same day a week before.
     const U = (v, u) => fmt(v, !u ? '' : u === '%' ? '%' : ' ' + u);
@@ -64,5 +69,8 @@ window.MarsadDaily = function MarsadDaily(ctx) {
   }
   const exportColumns = [{ title: 'القسم', get: r => r.group }, { title: 'المؤشر', get: r => r.label }, { title: 'اليوم', get: r => r.a }, { title: 'نفس اليوم الأسبوع اللي فات', get: r => r.b },
     { title: 'التغير %', get: r => change(r.a, r.b, r.better).pc ?? null }];
-  return { render, export: () => exportRows('تقرير-اليوم', exportColumns, rows) };
+  return { render, export: wanted => {
+    if (!shownDay || (wanted && wanted !== shownDay)) throw Error('تقرير اليوم لسه بيتحمّل لليوم ' + (wanted || '') + '؛ استنى لحد ما التاريخ المكتوب فوق يطابقه وصدّر تاني');
+    return exportRows('تقرير-اليوم', exportColumns, rows, shownDay);
+  } };
 };

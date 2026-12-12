@@ -84,8 +84,8 @@
   function exportSheets(file, sheets) {
     window.MarsadXlsx.download(file + '-' + periodLabel(), sheets.map(([sheet, columns, rows]) => ({ name: sheet, columns: columns.map(c => ({ title: c.title, type: c.type })), rows: rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })) })));
   }
-  function exportRows(name, columns, rows) {
-    window.MarsadXlsx.download(name + '-' + periodLabel(), columns.map(c => ({ title: c.title, type: c.type })), rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })));
+  function exportRows(name, columns, rows, label) {
+    window.MarsadXlsx.download(name + '-' + (label || periodLabel()), columns.map(c => ({ title: c.title, type: c.type })), rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })));
   }
   const pill = (text, kind = '') => h('span', { className: 'pill ' + kind, textContent: text });
   const C = window.MarsadCharts;
@@ -1122,7 +1122,7 @@
     if (!kind) return;
     try {
       if (kind === 'priceDiffs') return exportRows('فروق-الأسعار', priceDiffColumns, priceDiffRows);
-      if (kind === 'daily') return DAILY.export();
+      if (kind === 'daily') return DAILY.export(state.to);
       if (kind === 'trend') return TREND.export();
       if (kind === 'autoReasons') return exportRows('اسباب-التحويل-اليدوي', autoReasonColumns, autoReasonRows);
       if (kind === 'closures') return exportRows('إغلاق-الفروع', closureColumns, closureRows);
