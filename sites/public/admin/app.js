@@ -67,7 +67,7 @@
     const pages = pageSize ? Math.max(1, Math.ceil(list.length / pageSize)) : 1;
     box._page = Math.min(box._page || 0, pages - 1);
     const start = pageSize ? box._page * pageSize : 0;
-    const head = h('tr', {}, ...columns.map((c, i) => { const th = h('th', { textContent: c.title, scope: 'col', tabIndex: 0 }); th.setAttribute('aria-sort', state.col === i ? (state.dir > 0 ? 'ascending' : 'descending') : 'none'); th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } }; th.onclick = () => { state.dir = state.col === i ? -state.dir : 1; state.col = i; box._page = 0; redraw(); }; return th; }));
+    const head = h('tr', {}, ...columns.map((c, i) => { const th = h('th', { textContent: c.title, scope: 'col', tabIndex: 0, className: c.type && c.type !== 'text' ? 'num' : '' }); th.setAttribute('aria-sort', state.col === i ? (state.dir > 0 ? 'ascending' : 'descending') : 'none'); th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } }; th.onclick = () => { state.dir = state.col === i ? -state.dir : 1; state.col = i; box._page = 0; redraw(); }; return th; }));
     const body = h('tbody');
     for (const r of list.slice(start, start + (pageSize || limit))) {
       const tr = h('tr', { className: onRow ? 'click' : '' }, ...columns.map(c => { const v = c.show ? c.show(r) : c.get(r); const td = h('td', { className: (c.type && c.type !== 'text' ? 'num ' : '') + (c.cls?.(r) || '') }); if (v instanceof Node) td.append(v); else td.textContent = v ?? '—'; return td; }));
@@ -79,7 +79,7 @@
       h('button', { type: 'button', textContent: 'السابق', disabled: box._page === 0, onclick: () => { box._page--; redraw(); } }),
       h('span', { textContent: (box._page + 1) + ' / ' + pages + ' · ' + list.length + ' أوردر' }),
       h('button', { type: 'button', textContent: 'التالي', disabled: box._page === pages - 1, onclick: () => { box._page++; redraw(); } })) : '';
-    box.replaceChildren(h('div', { className: 'tablewrap', tabIndex: 0 }, h('table', {}, h('thead', {}, head), body)), pager, !pageSize && list.length > limit ? h('p', { className: 'muted', textContent: 'معروض أول ' + limit + ' من ' + list.length + '؛ التصدير فيه الكل.' }) : '');
+    box.replaceChildren(h('div', { className: 'tablewrap', tabIndex: 0 }, h('table', { className: columns.length <= 3 ? 'few' : '' }, h('thead', {}, head), body)), pager, !pageSize && list.length > limit ? h('p', { className: 'muted', textContent: 'معروض أول ' + limit + ' من ' + list.length + '؛ التصدير فيه الكل.' }) : '');
   }
   function exportSheets(file, sheets) {
     window.MarsadXlsx.download(file + '-' + periodLabel(), sheets.map(([sheet, columns, rows]) => ({ name: sheet, columns: columns.map(c => ({ title: c.title, type: c.type })), rows: rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })) })));

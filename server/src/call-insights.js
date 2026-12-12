@@ -1,12 +1,23 @@
 // Karim 12-12: what the stored call traces say — why calls were missed and which calls an online order's delay caused. (Agents needed per
 // half hour is forecast.js's job, and calls to review is qa.js's: not repeated here.) Pure functions.
 import { phoneHash } from './call-traces.js';
-import { isOperating } from './time.js';
+import { isOperating, cairoToUtc, parseDate, addDays } from './time.js';
 
 export const MISS_CAUSES = {
   afterHours: 'برّه ساعات الشغل', quick: 'العميل قفل بسرعة', nobody: 'جوه ساعات الشغل ومفيش موظف مسجّل دخول على الطابور', freeNotRung: 'موظف متاح والمكالمة ماتوزّعتش عليه', refused: 'موظف رفض المكالمة', ringedNoAnswer: 'رنّ على موظف ومردّش',
   busy: 'كل الموظفين على مكالمات', breaks: 'الموظفين على بريك والطابور مستني', other: 'سبب غير واضح',
 };
+// Karim 12-12 «يعني اي مدى صحة الأسباب / مين اللي قفل»: how sure each cause is, and who closed the line, both from the trace itself.
+//   sure = read straight from the call's own path (ring / refusal / hang-up time); team = from the team's state at that moment; guess = inferred, no direct evidence.
+export const CAUSE_SURE = { afterHours: 'sure', quick: 'sure', refused: 'sure', ringedNoAnswer: 'sure', nobody: 'team', freeNotRung: 'team', breaks: 'team', busy: 'team', other: 'guess' };
+export const SURE_LABEL = { both: 'مؤكد من مصدرين (أرابيكس + مرصد)', sure: 'مؤكد من مسار المكالمة', team: 'من حالة الفريق وقتها', guess: 'تقدير', clash: 'أرابيكس ومرصد مش متفقين' };
+export function endedBy(t) {
+  const quit = (t.path || []).some(x => x && x.kind === 'abandon');
+  if (t.by === 'caller' || t.by === 'abandoned' || quit) return { key: 'caller', label: 'العميل هو اللي قفل' };
+  if (t.by === 'agent') return { key: 'agent', label: 'الموظف هو اللي قفل' };
+  if (t.by === 'other') return { key: 'system', label: 'السيستم قفلها (مش العميل ولا موظف)' };
+  return { key: '', label: 'أرابيكس ماقالش مين قفل' };
+}
 export function missCause(t, { quickSec = 10 } = {}) {
   const s = t.team || {}, loggedIn = (s.available || 0) + (s.onCall || 0) + (s.onBreak || 0) + (s.other || 0);
   if (t.at && !isOperating(t.at)) return 'afterHours';   // Karim 12-12: «مفيش موظف داخل» at 4 AM is just closing time
@@ -23,7 +34,7 @@ export function missCause(t, { quickSec = 10 } = {}) {
 export function lostCalls(traces, names = {}, opts = {}) {
   return traces.filter(t => t && !t.ext && t.by !== 'agent').map(t => {
     const c = missCause(t, opts), busy = new Set(t.busy || []);
-    return { u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' ? 'refused' : 'missed', rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
+    return { u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
       rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
       path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? names[String(x.ext)] || '' : undefined })) };
   }).sort((a, b) => b.at - a.at).slice(0, 300);
@@ -34,7 +45,7 @@ export function summarizeMisses(traces, opts = {}) {
     const c = missCause(t, opts); causes[c] = (causes[c] || 0) + 1;
     if (t.at) { const h = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t.at)); (byHour[h] = byHour[h] || {})[c] = (byHour[h][c] || 0) + 1; }
   }
-  const list = Object.entries(causes).map(([k, n]) => ({ key: k, label: MISS_CAUSES[k], n, pct: missed.length ? Math.round(100 * n / missed.length) : 0, real: k !== 'quick' && k !== 'afterHours' })).sort((a, b) => b.n - a.n);
+  const list = Object.entries(causes).map(([k, n]) => ({ key: k, label: MISS_CAUSES[k], n, pct: missed.length ? Math.round(100 * n / missed.length) : 0, real: k !== 'quick' && k !== 'afterHours', sure: CAUSE_SURE[k], sureLabel: SURE_LABEL[CAUSE_SURE[k]] })).sort((a, b) => b.n - a.n);
   const refusals = causes.refused || 0;   // Karim 12-12: every lost call is either missed or refused by an employee, from Arabicss's own trace
   return { missed: missed.length - refusals, refused: refusals, lost: missed.length, causes: list, byHour: Object.entries(byHour).sort().map(([h, c]) => ({ hour: Number(h), ...c })) };
 }
@@ -56,3 +67,33 @@ export function callCauses(traces, orders, { lateMin = 60 } = {}) {
 }
 
 export { phoneHash };
+
+// Karim 12-12 «عندنا بيانات تقوّي بعض»: each lost call is checked against Marsad's own records at that minute — who was on the roster and who had a Marsad work session open —
+// and against Arabicss's team state. Agreement upgrades the cause; disagreement is shown, never hidden.
+function shiftWindow(day, r) {
+  const mins = x => { const m = /^(\d{1,2}):(\d{2})/.exec(String(x || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const a = mins(r.start), b = mins(r.end); if (a == null || b == null) return null;
+  const at = m => { const next = m < 9 * 60, [y, mo, d] = parseDate(next ? addDays(day, 1) : day); return cairoToUtc(y, mo, d, Math.floor(m / 60), m % 60); };
+  const s0 = at(a); let e0 = at(b); if (e0 <= s0) e0 += 24 * 3600000;
+  return [s0, e0];
+}
+export function corroborate(lost, { day, roster = [], sessions = [] } = {}) {
+  const shifts = roster.filter(r => !r.off).map(r => shiftWindow(day, r)).filter(Boolean);
+  return lost.map(c => {
+    const t = c.at; if (!t) return c;
+    const scheduled = shifts.filter(([a, b]) => a <= t && t < b).length;
+    const marsadIn = sessions.filter(x => x.from <= t && t <= x.to).length;
+    const tm = c.team || {}, arabIn = (tm.available || 0) + (tm.onCall || 0) + (tm.onBreak || 0) + (tm.other || 0);
+    const agree = (arabIn > 0) === (marsadIn > 0);
+    let note = '', sure = c.sure;
+    if (c.cause === 'nobody') {
+      if (scheduled > 0 && marsadIn === 0) { note = 'الجدول فيه ' + scheduled + ' موظف في الوقت ده ومحدش منهم دخل على مرصد ولا أرابيكس: غياب أو تأخير فعلي.'; sure = 'both'; }
+      else if (scheduled === 0 && marsadIn === 0) { note = 'مفيش حد في جدول المواعيد في الوقت ده: ثغرة في الجدول مش تقصير موظف.'; sure = 'both'; }
+      else if (marsadIn > 0) { note = 'مرصد شايف ' + marsadIn + ' موظف شغّال وأرابيكس شايف ولا حد على الطابور: راجع تسجيل الدخول على الطابور.'; sure = 'clash'; }
+    } else if (c.cause !== 'afterHours' && c.cause !== 'quick') {
+      if (!agree) { note = arabIn ? 'أرابيكس شايف ' + arabIn + ' موظف ومرصد مش شايف حد شغّال.' : 'مرصد شايف ' + marsadIn + ' موظف شغّال وأرابيكس مش شايف حد على الطابور.'; sure = 'clash'; }
+      else if (sure === 'team' && marsadIn > 0) { note = 'أرابيكس ومرصد متفقين: ' + marsadIn + ' موظف شغّال.'; sure = 'both'; }
+    }
+    return { ...c, sure, sureLabel: SURE_LABEL[sure], cross: { scheduled, marsadIn, arabicssIn: arabIn, note } };
+  });
+}

@@ -533,3 +533,5 @@ a.arc-cap{text-decoration:none;color:inherit}
 .page .muted:empty,.page .note:empty{display:none}
 .step-t{font-variant-numeric:tabular-nums;min-width:62px}
 .lost-team{margin-top:10px}.lost-team .tablewrap{max-height:260px}
+.page table.few{width:auto;min-width:min(100%,460px)}
+.lost-cross{margin:6px 0;padding:6px 10px;border-inline-start:3px solid var(--accent);background:var(--panel2);font-size:13px}

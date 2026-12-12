@@ -96,7 +96,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       const sum = el('summary');
       const who = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       sum.append(el('b', 'lost-time', clockOf(c.at)), pill(c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) ? '' : 'warn'),
-        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'رنّت على: ' + who), el('span', 'lost-why muted', c.label));
+        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'رنّت على: ' + who), el('span', 'lost-why muted', c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
       const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
@@ -115,6 +115,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
         if (c.refused) tl.append(stepLine('refuse', 'رفض المكالمة (' + c.refused + ')'));
         tl.append(stepLine('abandon', 'العميل قفل' + (c.gave != null ? ' بعد ' + c.gave + ' ث' : '')));
       }
+      if (c.cross && c.cross.note) body.append(el('p', 'lost-cross', 'ربط البيانات: ' + c.cross.note + ' (الجدول ' + c.cross.scheduled + ' • مرصد ' + c.cross.marsadIn + ' • أرابيكس ' + c.cross.arabicssIn + ')'));
       const facts = el('div', 'lost-facts muted');
       facts.textContent = 'وقت المكالمة كان على الطابور: ' + (c.team ? TEAM.map(([k, l]) => l + ' ' + (c.team[k] || 0)).join(' · ') : 'غير معروف');
       const teamBox = el('div', 'lost-team');
@@ -141,11 +142,11 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     try { d = await api('/api/insights-day?day=' + day); } catch (e) { $('missNote').textContent = 'تعذر قراءة أسباب الفوات: ' + (e.message || e); return; }
     if (my !== tk.renderMisses) return;
     const m = d.misses;
-    $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها (مين رنّ عليه ومين رفض). مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
+    $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها. «مؤكد من مسار المكالمة» = شفناه في خطوات المكالمة (رنّ/رفض/وقت القفل)، «من حالة الفريق وقتها» = مبني على حالة الموظفين لحظة المكالمة، «تقدير» = استنتاج من غير دليل مباشر. مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
     $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'));
     lostRows = d.lost || []; drawLost();
     table($('missTable'), [{ title: 'السبب', get: c => c.label }, { title: 'العدد', get: c => c.n, type: 'num' }, { title: 'النسبة', get: c => c.pct, show: c => c.pct + '٪', type: 'num' },
-      { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
+      { title: 'مدى التأكد', get: c => c.sureLabel || '', type: 'text' }, { title: 'تقصير؟', get: c => c.real ? 1 : 0, show: c => c.real ? 'يستحق مراجعة' : 'غالبًا لأ', type: 'num' }], m.causes, { empty: 'مفيش مكالمات فاتت متتبّعة' });
   }
 
   // خدمة العملاء: العملاء المتكرّرين + مكالمات سببها الأوردر

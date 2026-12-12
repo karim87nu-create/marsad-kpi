@@ -32,3 +32,22 @@ test('a lost call outside opening hours is after-hours, not an employee absence'
   assert.equal(m.missCause({ ext: '', by: 'abandoned', gave: 60, at: night, team: {} }), 'afterHours');
   assert.equal(m.missCause({ ext: '', by: 'abandoned', gave: 60, at: day, team: {} }), 'nobody');
 });
+test('each lost call says who closed the line and how sure the cause is', async () => {
+  const m = await import('../src/call-insights.js'), at = 1e12 + 43200000;
+  const l = m.lostCalls([{ ext: '', by: 'abandoned', gave: 30, at, rang: ['4344'], refused: 1, team: { available: 1 } }, { ext: '', by: '', gave: 40, at, rang: [], path: [{ kind: 'abandon' }], team: { available: 1 } }, { ext: '', by: 'other', gave: 40, at, rang: [], team: { onBreak: 1 } }]);
+  const by = k => l.find(x => x.cause === k);
+  assert.equal(by('refused').sure, 'sure'); assert.equal(by('refused').endedBy.key, 'caller');
+  assert.equal(by('freeNotRung').sure, 'team'); assert.equal(by('freeNotRung').endedBy.key, 'caller');
+  assert.equal(by('breaks').endedBy.key, 'system');
+  assert.ok(m.summarizeMisses([{ ext: '', by: 'abandoned', gave: 30, at, rang: ['1'], team: { available: 1 } }]).causes[0].sureLabel);
+});
+test('lost calls are cross-checked against the roster and Marsad sessions', async () => {
+  const m = await import('../src/call-insights.js'), { cairoToUtc } = await import('../src/time.js');
+  const at = cairoToUtc(2026, 12, 12, 15, 0, 0), day = '2026-12-12';
+  const lost = [{ at, cause: 'nobody', sure: 'team', team: {} }, { at, cause: 'freeNotRung', sure: 'team', team: { available: 1 } }];
+  const absent = m.corroborate(lost, { day, roster: [{ start: '12:00', end: '20:00', off: 0 }], sessions: [] });
+  assert.equal(absent[0].sure, 'both'); assert.match(absent[0].cross.note, /غياب/); assert.equal(absent[1].sure, 'clash');
+  const none = m.corroborate(lost, { day, roster: [], sessions: [{ from: at - 1000, to: at + 1000 }] });
+  assert.equal(none[0].sure, 'clash'); assert.equal(none[1].sure, 'both');
+  assert.equal(m.corroborate([{ at, cause: 'nobody', sure: 'team', team: {} }], { day, roster: [{ start: '12:00', end: '20:00', off: 1 }], sessions: [] })[0].cross.scheduled, 0);
+});

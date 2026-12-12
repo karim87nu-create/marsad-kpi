@@ -10,7 +10,7 @@ import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { rawTrace, cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
 import { buildUnanswered } from './unanswered.js';
-import { summarizeMisses, lostCalls, callCauses } from './call-insights.js';
+import { summarizeMisses, lostCalls, callCauses, corroborate } from './call-insights.js';
 import { phoneHash } from './call-traces.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
@@ -361,7 +361,10 @@ function setup(app) {
       if (n.source === 'site') { const o = site.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.created_at, deliveredAt: o.delivered_at, branch: o.branch, cancelled: /cancel|failed|refund/i.test(o.status || '') }; }
       const o = tal.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.placed_at, deliveredAt: o.delivered_at, branch: o.store, cancelled: !!o.cancelled_at || /cancel/i.test(o.status || '') };
     }).filter(Boolean);
-    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: lostCalls(traces, names, { quickSec: TUNE.missQuickSec }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
+    const w = dayWindow(day), roster = await db.prepare('SELECT * FROM roster WHERE day = ?').all(day).catch(() => []);
+    const msess = (await db.prepare('SELECT work_started_at AS a, last_seen AS l, revoked_at AS r, expires_at AS x FROM employee_sessions WHERE work_started_at IS NOT NULL AND work_started_at < ? AND COALESCE(revoked_at, expires_at) > ?').all(w.end, w.start).catch(() => []))
+      .map(x => ({ from: x.a, to: Math.min(x.r || x.x, Math.max(x.l || 0, x.a) + 5 * 60000) }));   // a session counts as present until 5 min after Marsad last heard from it
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: corroborate(lostCalls(traces, names, { quickSec: TUNE.missQuickSec }), { day, roster, sessions: msess }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).
