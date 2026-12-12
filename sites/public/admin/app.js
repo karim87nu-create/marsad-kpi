@@ -407,7 +407,6 @@
   // ---------- الحضور والبريك ----------
   const att = {};
   async function renderAttendance() {
-    AGENTS.render();   // Karim 12-12: the same day as Arabicss records it (logins, breaks, occupancy)
     const d = await dayData(), w = d.window;
     const people = [...new Set([...d.employees.map(e => e.employeeId), ...d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId)])];
     const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => Math.min(...a.segments.map(x => x.from)) - Math.min(...b.segments.map(x => x.from)));
@@ -1146,12 +1145,12 @@
   // ---------- navigation ----------
   // Seven sections across the top; each has its own pages as tabs under it. One period (from–to) for every page that has one.
   const VIEWS = { home: ['الرئيسية', null], performance: ['أداء الفروع والكول سنتر', () => PERFORMANCE.render()], daily: ['تقرير اليوم', () => DAILY.render(state.to)], now: ['الكول سنتر الآن', null],
-    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours()])], team: ['أداء الموظفين', renderTeam], profile: ['ملف الموظف', renderProfile],
-    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], calls: ['المكالمات', renderCalls], missed: ['المكالمات الفائتة', renderMissed], reasons: ['أسباب المكالمات', () => REASONS.render()], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()],
+    day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours()])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
+    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], calls: ['المكالمات', renderCalls], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()],
     branchesNow: ['الفروع الآن', null], transferLive: ['التحويلات لايف', () => TL.refresh()], transfer: ['تحويل وضرب الأوردرات: طلبات والموقع', () => Promise.all([SITE.renderTalabat(), SITE.renderTransfer(), OR.renderEntry()])], transferReport: ['مراجعة التحويل الآلي', () => Promise.all([renderAutoReasons(), renderPriceDiffs()])], trend: ['على مدار الوقت', () => TREND.render(state.day, state.to)],
     sales: ['المبيعات', () => INS.renderSales()], branches: ['الفروع', () => Promise.all([KPI.render(), renderClosures(), OR.renderBranches(), INS.renderBranch(), SITE.renderBranches()])],
     cancels: ['الإلغاءات', () => Promise.all([OR.renderCancels(), SITE.renderBranchTalabatCancels(), INS.renderCancelOwners()])],
-    kpi: ['تقييم الموظفين والمشرفين', () => KPI.render()], followup: ['المتابعة والاستثناءات', renderFollowup], bot: ['بوت الفروع', () => BOT.render()], qa: ['الجودة: تقييم المكالمات', () => QA.render()], cs: ['خدمة العملاء: الشكاوى والتقييمات', () => CS.render()], exports: ['التقارير اليومية Excel', async () => EXP.render(setRange, cairoToday())],
+    kpi: ['تقييم الموظفين والمشرفين', () => KPI.render()], followup: ['المتابعة والاستثناءات', renderFollowup], bot: ['بوت الفروع', () => BOT.render()], qa: ['الجودة: تقييم المكالمات', () => QA.render()], cs: ['خدمة العملاء: الشكاوى والتقييمات', () => Promise.all([CS.render(), AGENTS.renderCustomers()])], exports: ['التقارير اليومية Excel', async () => EXP.render(setRange, cairoToday())],
     people: ['الموظفين والمستخدمين', renderManage], messages: ['رسايل للموظفين', renderManage], telegram: ['تنبيهات تليجرام', renderManage],
     auto: ['التشغيل الآلي', renderAuto], system: ['حالة النظام', renderSystem], guide: ['طريقة حساب الأرقام', async () => {}] };
   // Old page names (links, other parts of the page) open the page they are part of now.

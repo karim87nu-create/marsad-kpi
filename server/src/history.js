@@ -9,7 +9,7 @@ import { cleanAgentRows, buildAgentDay } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
-import { summarizeMisses, staffing, callCauses, qaPicks } from './call-insights.js';
+import { summarizeMisses, callCauses } from './call-insights.js';
 import { phoneHash } from './call-traces.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
@@ -282,18 +282,14 @@ function setup(app) {
     const complaints = await db.prepare('SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ?').all(day, '').catch(() => []);
     const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
     const quality = await db.prepare("SELECT phone, pct FROM qa_scores WHERE day = ? AND phone IS NOT NULL AND phone != ''").all(day).catch(() => []);
-    const reasonRows = await db.prepare('SELECT e.name AS employee, cr.reason, COUNT(*) AS n, SUM(cr.status = \'ناجحة\') AS ok FROM call_reasons cr JOIN employees e ON e.id = cr.employee_id WHERE cr.day = ? GROUP BY e.name, cr.reason').all(day).catch(() => []);
-    const byEmp = new Map();
-    for (const r of reasonRows) { const e = byEmp.get(r.employee) || { employee: r.employee, total: 0, ok: 0, reasons: [] }; e.total += r.n; e.ok += r.ok || 0; e.reasons.push({ reason: r.reason, n: r.n }); byEmp.set(r.employee, e); }
-    const reasons = [...byEmp.values()].map(e => ({ ...e, reasons: e.reasons.sort((a, b) => b.n - a.n).slice(0, 4) })).sort((a, b) => b.total - a.total);
     const hot = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day).catch(() => null);
     const hotline = hot ? Number(((JSON.parse(hot.data).totals || {}).kinds || {}).Hotline) : NaN;
     const rep = (await dayHistory(day, ctx.now)).report;
     const conversion = { hotlineOrders: Number.isFinite(hotline) ? hotline : null, answered: rep ? rep.answered : null, calls: rep ? rep.calls : null };
-    return { day, reasons, conversion, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
+    return { day, conversion, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
   });
 
-  // Karim 12-12: the stored call traces, read four ways: why calls were missed, agents needed per half hour, calls caused by order delays, calls worth a review.
+  // Karim 12-12: the stored call traces, read two ways: why calls were missed, and calls caused by order delays.
   app.route('GET', '/api/insights-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
@@ -308,13 +304,7 @@ function setup(app) {
       if (n.source === 'site') { const o = site.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.created_at, deliveredAt: o.delivered_at, branch: o.branch, cancelled: /cancel|failed|refund/i.test(o.status || '') }; }
       const o = tal.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.placed_at, deliveredAt: o.delivered_at, branch: o.store, cancelled: !!o.cancelled_at || /cancel/i.test(o.status || '') };
     }).filter(Boolean);
-    const w = dayWindow(day), h = await dayHistory(day, ctx.now);
-    const complaints = await db.prepare("SELECT phone FROM cs_entries WHERE day = ? AND phone IS NOT NULL AND phone != ''").all(day).catch(() => []);
-    const complaintWho = new Set(complaints.map(c => phoneHash(c.phone)).filter(Boolean));
-    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }),
-      staffing: staffing({ records: h.records, sessions: agentData.sessions || [], breaks: agentData.breaks || [], from: w.start, to: Math.min(w.end, ctx.now) }, { target: TUNE.staffTargetSec, pct: TUNE.staffTargetPct, maxOcc: TUNE.staffMaxOccPct }),
-      causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }),
-      qaPicks: qaPicks(traces, { complaintWho, shortTalk: TUNE.qaShortTalkSec, slowRing: TUNE.qaSlowRingSec, count: TUNE.qaPickCount, names }), traced: traces.length, serverNow: iso(ctx.now) };
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).

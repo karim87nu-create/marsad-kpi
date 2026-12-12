@@ -36,10 +36,6 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
   }
   const alerts = [];
   for (const r of repeat) if (r.calls >= repeatAlert) alerts.push({ kind: 'repeat', text: 'عميل اتصل ' + r.calls + ' مرات' + (r.abandoned ? ' (منهم ' + r.abandoned + ' فاتت)' : '') + (r.complaint ? ' وعنده شكوى' : '') + (r.onlineOrder ? ' وعنده أوردر أونلاين (' + r.onlineOrder + ')' : ''), at: r.lastAt });
-  const freeMiss = traces.filter(t => t && !t.ext && t.by !== 'agent' && t.team && t.team.available > 0).length;
-  if (freeMiss) alerts.push({ kind: 'freeMiss', text: freeMiss + ' مكالمة فاتت وكان فيه موظف متاح في اللحظة دي', at: null });
-  const refusedN = traces.reduce((n, t) => n + ((t && t.refused) || 0) + ((t && t.declined) || 0), 0);
-  if (refusedN) alerts.push({ kind: 'refused', text: refusedN + ' مرة موظف رفض أو ماردّش على مكالمة بترنّ عليه', at: null });
   repeat.sort((a, b) => b.calls - a.calls || (b.complaint ? 1 : 0) - (a.complaint ? 1 : 0));
   return { ...day, alerts, agents: [...agents.values()].map(({ qaSum, ...a }) => ({ ...a, qaPct: a.evaluated ? Math.round(qaSum / a.evaluated * 10) / 10 : null })).sort((a, b) => b.answered - a.answered), repeat: repeat.slice(0, 50), repeatTruncated: repeat.length > 50 };
 }
