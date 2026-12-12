@@ -140,7 +140,7 @@ export function autoReport(rows) {
 
 
 // Karim 12-12 «ابدأ» (33 of 46 website orders stopped here): the website's branch differs from the branch that serves the address.
-// autoSiteBranchFix: 0 = stays with staff (as before), 1 = trial (nothing changes; the report says which orders would have gone by themselves), 2 = the branch is taken from the address.
+// autoSiteBranchFix: 0 = stays with staff (as before), 1 = trial (nothing changes; the report says which orders would have gone by themselves), 2 = it goes by itself to the branch the website sent it to (Karim 12-12: «يتحول على حسب راح لفرع إيه مش العميل مختار إيه»); the area must exist for that branch, else it still stops.
 const BRANCH_MISMATCH = 'الفرع على الموقع مش فرع العنوان — بيتصلّح';
 export function decide(o, x) {
   const base = decideCore(o, x, false), mode = Number(TUNE.autoSiteBranchFix) || 0;
@@ -189,7 +189,7 @@ function decideCore(o, x, fixBranch) {
   // previously cached queue row still carries the old address-based branch rule.
   const gardeniaAssigned = !!branch && forcedCompound?.addAddress === 'جاردينيا سيتي';
   if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) {
-    if (fixBranch) { warnings.push('الفرع اتصلّح من العنوان: الموقع كان على فرع ' + branch + ' والعنوان تابع لفرع ' + o.branchRule); branch = Number(o.branchRule); }
+    if (fixBranch) warnings.push('الأوردر راح لفرع ' + branch + ' على الموقع والعنوان تابع لفرع ' + o.branchRule + ': اتسجل على الفرع اللي راحله (مش اللي العميل اختاره ولا العنوان)');
     else why.push(BRANCH_MISMATCH);
   }
   let loc = null, locHow = null;
