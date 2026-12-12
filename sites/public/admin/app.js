@@ -1161,7 +1161,7 @@
   // Karim 11-16 «شيل التكرارات»: the three live pages are on home (its headings open them full size).
   SECTION_OF.home = SECTION_OF.now = SECTION_OF.transferLive = SECTION_OF.branchesNow = 'home';
   // Karim 11-14: home first, then orders; reports with the KPIs and follow-up; the team's pages together.
-  const lastIn = { home: 'home', orders: 'transfer', calls: 'day', reports: 'performance', team: 'roster', settings: 'auto' };
+  const lastIn = { home: 'home', orders: 'transfer', calls: 'day', reports: 'performance', team: 'team', settings: 'auto' };
   function setSection(sec) {
     state.section = sec;
     for (const b of document.querySelectorAll('#sections [data-section]')) { const on = b.dataset.section === sec; b.classList.toggle('active', on); b.setAttribute('aria-current', on ? 'true' : 'false'); }
