@@ -5,6 +5,7 @@ import { businessDay, addDays, validDate, iso } from './time.js';
 import { parseJson } from './order-match.js';
 import { autoReport } from './autotransfer.js';
 import { TARGETS } from './kpi.js';
+import { memo } from './memo.js';
 
 const KIND_NAMES = { Hotline: 'الكول سنتر', 'طلبات': 'طلبات', 'الموقع': 'الموقع', 'وفرها': 'وفرها', 'المنيوز': 'المنيوز' };
 const r1 = v => v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10;
@@ -106,11 +107,12 @@ export function dailyText(rep) {
 }
 
 function setup(app) {
+  const dailyMemo = memo(app);
   app.route('GET', '/api/daily', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), day = validDate(String(ctx.query.day || '')) ? ctx.query.day : today;
     if (day > today) app.fail(400, 'اختار يوم صحيح');
-    return dailyReport(app, day, ctx.now);
+    return dailyMemo('daily|' + day, day >= today ? 30000 : 180000, ctx.now, () => dailyReport(app, day, ctx.now));
   });
   app.route('GET', '/api/trend', async ctx => {
     await app.requireAdmin(ctx);

@@ -1,9 +1,11 @@
 // Admin read endpoints. All numbers come from engine.js.
 import { businessDay, validDate, iso } from './time.js';
+import { memo } from './memo.js';
 import { unpackWaitState, waitsForDay } from './queue-wait.js';
 
 function setup(app) {
   const { db, fail } = app;
+  const rangeMemo = memo(app);
   const date = ctx => { const today = businessDay(ctx.now), d = ctx.query.date || today; if (!validDate(d) || d > today) fail(400, 'تاريخ غير صحيح'); return d; };
 
   // Now: employees' states and the customers waiting. Cheap; the admin page asks every second.
@@ -27,7 +29,9 @@ function setup(app) {
   // One data day: KPIs, employees, calls, missed calls, states.
   app.route('GET', '/api/day', async ctx => {
     await app.requireAdmin(ctx);
-    return ctx.query.to || ctx.query.from ? app.heavy('range', ctx.query.from || date(ctx), ctx.query.to || date(ctx), ctx.now) : app.heavy('day', date(ctx), ctx.now);
+    if (!(ctx.query.to || ctx.query.from)) return app.heavy('day', date(ctx), ctx.now);
+    const from = ctx.query.from || date(ctx), to = ctx.query.to || date(ctx), today = businessDay(ctx.now);
+    return rangeMemo('range|' + from + '|' + to, to >= today ? 30000 : 180000, ctx.now, () => app.heavy('range', from, to, ctx.now));
   });
 
   // The last hours minute by minute (the "now" screen's pulse bar and time travel).

@@ -3,6 +3,7 @@
 //    trend of the last 7 days against the 7 before;
 //  - how many employees are needed to answer 90% within 10 seconds (Erlang C, with the team's recent call length);
 //  - how many are on the shift table, and (for a day that passed) how many actually worked and how many calls came.
+import { memo } from './memo.js';
 import { addDays, businessDay, validDate, iso, dayWindow, RULES } from './time.js';
 import * as A from './arabicss.js';
 import { TUNE } from './tune.js';
@@ -106,10 +107,11 @@ function setup(app) {
       shortSlots: rows.filter(r => r.gap != null && r.gap < 0).map(r => r.label), errorPct: mape };
   }
 
+  const forecastMemo = memo(app);
   app.route('GET', '/api/forecast', async ctx => {
     await app.requireAdmin(ctx);
     const day = validDate(String(ctx.query.day || '')) ? ctx.query.day : addDays(businessDay(ctx.now), 1);
-    return forecast(day, ctx.now);
+    return forecastMemo('forecast|' + day, 120000, ctx.now, () => forecast(day, ctx.now));
   });
   app.forecast = forecast;
 }
