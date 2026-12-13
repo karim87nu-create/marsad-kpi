@@ -11,7 +11,7 @@ test('admin from/to selection loads the selected period in summary and followup'
   dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin/',runScripts:'outside-only',pretendToBeVisual:true});
   const w=dom.window;w.sessionStorage.setItem('marsadAdminToken',token);w.MARSAD_API=t.base;w.fetch=(url,opts)=>{requests.push(String(url));return fetch(url,opts)};
   w.confirm=()=>false;w.alert=x=>{throw Error(x)};
-  for(const f of ['charts.js','xlsx.js','orders.js','site.js','insights.js','kpi.js','bot.js','roster.js','qa.js','cs.js','reasons.js','ivr.js','agents.js','follow.js','exports.js','xlsx-read.js','forecast.js','arabicss-data.js','transfer-live.js','home.js','daily.js','trend.js','performance.js','app.js'])w.eval(fs.readFileSync(path.join(root,f),'utf8'));
+  for(const f of ['charts.js','xlsx.js','page-head.js','orders.js','site.js','insights.js','kpi.js','bot.js','roster.js','qa.js','cs.js','reasons.js','ivr.js','agents.js','follow.js','exports.js','xlsx-read.js','forecast.js','arabicss-data.js','transfer-live.js','home.js','daily.js','trend.js','performance.js','app.js'])w.eval(fs.readFileSync(path.join(root,f),'utf8'));
   const until=async f=>{for(let i=0;i<200;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI did not finish: '+w.document.getElementById('error').textContent)};
   await until(()=>!w.document.getElementById('app').hidden && requests.some(x=>x.endsWith('/api/live'))); await new Promise(r=>setTimeout(r,150));
   assert.equal(w.document.getElementById('breakRequests').closest('.view'),null,'pending banner is visible across sections');
@@ -33,6 +33,11 @@ test('admin from/to selection loads the selected period in summary and followup'
   await until(()=>requests.some(x=>x.includes('/api/kpi?from=')) && w.document.querySelector('#kpiEmployees table') && w.document.querySelector('#kpiBranches table'));
   assert.equal(w.document.querySelector('#nav .tabset[data-sec="team"]').hidden,false);
   assert.match(w.document.getElementById('kpiTeamCards').textContent,/الرد خلال 10 ثواني/);
+  // تصدير Excel وطباعة في رأس كل صفحة: الجداول الظاهرة بس، من غير شرح.
+  assert.ok(w.document.querySelectorAll('.pghead .pghead-tools button').length>=40,'every page has export + print');
+  let blobs=[];w.URL.createObjectURL=b=>{blobs.push(b);return 'blob:x'};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){};
+  w.document.querySelector('#view-kpi .pghead-tools button').click();
+  assert.equal(blobs.length,1,'kpi page exported one workbook');assert.ok(blobs[0].size>500);
   w.document.querySelector('[data-range="week"]').click();
   await until(()=>/آخر|الفترة/.test(w.document.getElementById('kpiPeriod').textContent) && w.document.getElementById('day').value!==w.document.getElementById('dayTo').value);
   // التشغيل الآلي: the Talabat screens, the Apex writer and the stops moved out of «الإدارة».

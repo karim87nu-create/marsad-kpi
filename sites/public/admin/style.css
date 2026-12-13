@@ -423,7 +423,12 @@ ul.flags{margin:0;padding-inline-start:20px;line-height:1.9}
   .page .kpi b{font-size:25px}
   .page .panel>:not(h2){margin-inline:12px}
 }
-@media print{#bar,#subbar,.kpi-ranges button,[data-export]{display:none!important}main{max-width:none;padding:0}.page .panel{break-inside:avoid}}
+@media print{#bar,#subbar,.kpi-ranges button,[data-export],.pghead-tools,.pghead-q,.pghead-how{display:none!important}main{max-width:none;padding:0}.page .panel{break-inside:avoid}
+body,main,.panel,.page{background:#fff!important;color:#000!important}
+main p,main details,main .muted,main small,main .hint,main .note,main input,main select,main textarea,main button{display:none!important}
+main td p,main th p{display:revert!important}
+table{border-collapse:collapse}th,td{border:1px solid #999!important;color:#000!important;background:#fff!important}}
+.pghead-tools{grid-column:1;display:flex;gap:8px;margin:6px 0 4px}.pghead-tools button{padding:5px 12px}
 .page>.blockh:first-child{border-top:0;margin-top:6px;padding-top:0}
 details.more{margin-top:12px}details.more>summary{color:var(--accent);font-weight:600;padding:6px 0}
 /* الرئيسية (Karim 11-14: «بتصميم حلو زي المكالمات») — the calls room's own classes, plus these. */

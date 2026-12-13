@@ -42,8 +42,74 @@
       const det = document.createElement('details'); det.className = 'pghead-how';
       const sum = document.createElement('summary'); sum.textContent = 'إزاي أقرأ الصفحة دي؟';
       const body = document.createElement('p'); body.textContent = how;
-      det.append(sum, body); head.append(h1, q, det); view.prepend(head);
+      det.append(sum, body);
+      const tools = document.createElement('div'); tools.className = 'pghead-tools';
+      const bx = document.createElement('button'); bx.type = 'button'; bx.textContent = 'تصدير Excel';
+      bx.onclick = () => exportView(view, title);
+      const bp = document.createElement('button'); bp.type = 'button'; bp.textContent = 'طباعة';
+      bp.onclick = () => window.print();
+      tools.append(bx, bp);
+      head.append(h1, q, tools, det); view.prepend(head);
     }
+  }
+  // Excel/print of the page's data only (Karim 12-13): every visible table becomes one RTL sheet; no prose.
+  const AR = '٠١٢٣٤٥٦٧٨٩';
+  const norm = (t) => String(t).replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',').replace(/\s+/g, ' ').trim();
+  function parseCell(raw) {
+    const t = norm(raw);
+    if (t === '' || t === '—' || t === '-') return { v: '', k: 'empty' };
+    let m = /^([+-]?\d[\d,]*(?:\.\d+)?)\s*%$/.exec(t);
+    if (m) return { v: Number(m[1].replace(/,/g, '')) / 100, k: 'percent' };
+    m = /^[+-]?\d[\d,]*(?:\.\d+)?$/.exec(t);
+    if (m && !/^0\d/.test(t)) return { v: Number(t.replace(/,/g, '')), k: 'number' };
+    return { v: String(raw).replace(/\s+/g, ' ').trim(), k: 'text' };
+  }
+  function visible(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n.hidden || getComputedStyle(n).display === 'none') return false;
+    }
+    return true;
+  }
+  function sheetOf(tbl, view, used, i) {
+    let name = '';
+    const heads = view.querySelectorAll('h2,h3,.blockh,caption');
+    for (const h of heads) {
+      if (h.compareDocumentPosition(tbl) & Node.DOCUMENT_POSITION_FOLLOWING) name = h.textContent;
+      else if (h === tbl.querySelector('caption')) name = h.textContent;
+    }
+    name = norm(name).replace(/[\\/?*\[\]:]/g, ' ').slice(0, 28).trim() || ('جدول ' + (i + 1));
+    let n = name, k = 2;
+    while (used.has(n)) n = name.slice(0, 26) + ' ' + k++;
+    used.add(n); return n;
+  }
+  function exportView(view, title) {
+    const used = new Set(); const sheets = [];
+    [...view.querySelectorAll('table')].forEach((tbl, i) => {
+      if (!visible(tbl)) return;
+      const trs = [...tbl.querySelectorAll('tr')].filter((r) => r.querySelector('td,th') && visible(r));
+      if (!trs.length) return;
+      let headRow = trs.find((r) => r.querySelector('th'));
+      const body = trs.filter((r) => r !== headRow && !r.querySelector('th:only-child[colspan]'));
+      const cellsOf = (r) => [...r.children].filter((c) => /^T[DH]$/.test(c.tagName));
+      const width = Math.max(...trs.map((r) => cellsOf(r).length));
+      const titles = headRow ? cellsOf(headRow).map((c) => norm(c.textContent)) : [];
+      while (titles.length < width) titles.push('');
+      const data = body.map((r) => cellsOf(r).map((c) => parseCell(c.dataset.xv != null ? c.dataset.xv : c.textContent)));
+      if (!data.length) return;
+      const columns = titles.map((t, c) => {
+        const kinds = new Set(data.map((r) => (r[c] ? r[c].k : 'empty')).filter((k) => k !== 'empty'));
+        const type = kinds.size === 1 && kinds.has('number') ? 'number' : kinds.size === 1 && kinds.has('percent') ? 'percent' : 'text';
+        return { title: t || ' ', type };
+      });
+      const rows = data.map((r) => columns.map((col, c) => {
+        const x = r[c]; if (!x || x.k === 'empty') return '';
+        return col.type === 'text' ? (typeof x.v === 'number' ? norm(x.v) : x.v) : x.v;
+      }));
+      sheets.push({ name: sheetOf(tbl, view, used, i), columns, rows });
+    });
+    if (!sheets.length) { window.alert('مفيش جداول ظاهرة في الصفحة دي للتصدير.'); return; }
+    const day = new Date().toISOString().slice(0, 10);
+    window.MarsadXlsx.download('مرصد - ' + title + ' - ' + day, sheets);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
 })();
