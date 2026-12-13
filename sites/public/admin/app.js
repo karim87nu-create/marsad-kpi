@@ -343,6 +343,7 @@
     { title: 'متاح', get: r => r.ready, show: r => dur(r.ready), type: 'duration' }, { title: 'في مكالمة', get: r => r.onCall, show: r => dur(r.onCall), type: 'duration' },
     { title: 'برّه التحويلة (للتوضيح — مش محسوب)', get: r => r.unknown, show: r => r.unknown ? h('span', { title: r.outDetail }, dur(r.unknown), h('small', { className: 'muted', textContent: ' ' + r.outDetail })) : '—', type: 'duration' },
     { title: 'البريك', get: r => r.breakSeconds, show: r => (r.overBreakDays ?? (r.breakSeconds > 1800 ? 1 : 0)) > 0 ? pill(dur(r.breakSeconds), 'warn') : dur(r.breakSeconds), type: 'duration' }, { title: 'عدد البريكات', get: r => r.breakCount, type: 'number' },
+    { title: 'إجمالي عدم الإتاحة (بريك + برّه التحويلة)', get: r => (r.breakSeconds || 0) + (r.unknown || 0), show: r => dur((r.breakSeconds || 0) + (r.unknown || 0)), type: 'duration' },
     { title: 'أول دخول', get: r => r.firstLogin, show: r => clock(r.firstLogin), type: 'datetime' }, { title: 'آخر خروج', get: r => r.lastLogout, show: r => clock(r.lastLogout), type: 'datetime' }];
   async function renderTeam() {
     const d = await dayData(), rows = teamRows(d);
