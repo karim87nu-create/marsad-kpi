@@ -173,7 +173,7 @@ function setup(app) {
     const liveCoverage = people.reduce((a, r) => ({ calls: a.calls + r.calls, tagged: a.tagged + r.tagged, missing: a.missing + r.missing }),
       { calls: 0, tagged: 0, missing: 0 });
     const total = byReason.reduce((n, r) => n + r.n, 0);
-    const v = { from, to, total, coverage: { first: range?.first || null, last: range?.last || null, all: range?.n || 0 },
+    const v = { from, to, total, minSeconds: MIN_CALL_SECONDS, coverage: { first: range?.first || null, last: range?.last || null, all: range?.n || 0 },
       reasons: byReason.map(r => ({ reason: r.reason, branch: r.branch, n: r.n, ok: r.ok || 0 })), days: byDay.map(r => ({ day: r.day, n: r.n, orders: r.orders || 0 })),
       required: await required(), liveCoverage, people, zones: zones.map(r => ({ area: r.detail, n: r.n })) };
     cache.set(k, { at: ctx.now, v }); if (cache.size > 20) cache.delete(cache.keys().next().value);

@@ -83,7 +83,8 @@ window.MarsadReasons = function MarsadReasons(ctx) {
       // Karim 12-13 «إجمالي الأسباب مش مطابق لعدد المكالمات»: say where the difference is, number by number, instead of leaving two totals side by side.
       const lc = d.liveCoverage || { calls: 0, tagged: 0, missing: 0 }, orphan = Math.max(0, d.total - lc.tagged);
       $('reasonsReconcile').textContent = 'الحساب: المكالمات اللي خلصت ' + lc.calls + ' = اتسجل سببها ' + lc.tagged + ' + من غير سبب ' + lc.missing + '. وإجمالي الأسباب المتسجلة ' + d.total + ' = ' + lc.tagged + ' ليها مكالمة مطابقة'
-        + (orphan ? ' + ' + orphan + ' مالهمش مكالمة مطابقة (منقولين من الشيت، أو مكالمة أقصر من الحد، أو اتسجلوا على يوم تاني).' : '، ومفيش أسباب من غير مكالمة.');
+        + (orphan ? ' + ' + orphan + ' مالهمش مكالمة مطابقة (منقولين من الشيت، أو اتسجلوا على يوم تاني).' : '، ومفيش أسباب من غير مكالمة.')
+        + ' ملحوظة: «تم الرد» في لوحة اليوم بيعدّ كل رد من أرابيكس، وهنا بنعدّ بس المكالمات اللي ردّ عليها موظف معروف في مرصد ودامت ' + (d.minSeconds || 3) + ' ثواني أو أكتر. فأي فرق بين الرقمين هو مكالمات أقصر من كده أو من غير موظف مربوط.';
       const req = $('reasonsRequired'); req.checked = d.required !== false; req.disabled = !ctx.isAdmin?.();
       req.onchange = async () => { try { await api('/api/call-reasons/setting', { method: 'PUT', body: { required: req.checked } }); } catch (x) { req.checked = !req.checked; showError(x); } };
       table('reasonsPeople', [{ title: 'الموظف', get: x => x.name }, { title: 'مكالمات خلصت', get: x => x.calls, type: 'number' }, { title: 'اتسجل سببها', get: x => x.tagged, type: 'number' },
