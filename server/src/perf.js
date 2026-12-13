@@ -12,6 +12,7 @@ import { TUNE } from './tune.js';
 import { addDays, businessDay, validDate, iso, cairoToUtc, RULES } from './time.js';
 import * as A from './arabicss.js';
 import { sha256 } from './security.js';
+import { memo } from './memo.js';
 
 const CONVERT_MS = 30 * 60000, REPEAT_MS = 24 * 3600000, LATE_GRACE_MIN = 5;
 const r1 = v => v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10;
@@ -214,13 +215,19 @@ function setup(app) {
       avgHotline: hotline.length ? hotline.reduce((n, o) => n + o.amount, 0) / hotline.length : null, linked: book.length > 0 || (book.staff || []).length > 0 } };
   }
 
-  app.perfDay = async (day, now) => { let next = []; try { next = (await app.dayHistory(addDays(day, 1), now)).records || []; } catch {} return dayPerf(day, now, next); };
+  // Karim 12-13 (slow reports): a day's performance numbers are worked out once and shared by the KPI page, the quality page and every period
+  // that includes the day (a finished day for 5 minutes, today for 30 seconds); a week's days are worked out 4 at a time instead of one by one.
+  const dayMemo = memo(app, 90);
+  const perfOfDay = (day, now) => dayMemo('perf|' + day, day < businessDay(now) ? 300000 : 30000, now, async () => {
+    let next = []; try { next = (await app.dayHistory(addDays(day, 1), now)).records || []; } catch {}
+    return dayPerf(day, now, next);
+  });
+  app.perfDay = (day, now) => perfOfDay(day, now);
   app.perfRange = async (from, to, now) => {
     const days = []; for (let d = from; d <= to && days.length < 62; d = addDays(d, 1)) days.push(d);
     const by = new Map(), team = { answered: 0, orderCalls: 0, converted: 0, revenue: 0, repeat: 0, missedCounted: 0, missedOwned: 0, lost: 0, lostValue: 0, linkedDays: 0 };
-    for (const day of days) {
-      let next = []; try { next = (await app.dayHistory(addDays(day, 1), now)).records || []; } catch {}
-      const p = await dayPerf(day, now, next);
+    const parts = []; for (let i = 0; i < days.length; i += 4) parts.push(...await Promise.all(days.slice(i, i + 4).map(d => perfOfDay(d, now))));
+    for (const p of parts) {
       for (const [id, e] of p.employees) {
         const o = by.get(id) || by.set(id, Object.fromEntries(Object.keys(e).map(k => [k, k === 'employeeId' ? id : 0]))).get(id);
         for (const k of Object.keys(e)) if (k !== 'employeeId') o[k] += e[k];

@@ -34,7 +34,9 @@ function setup(app) {
   const label = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
 
   // Incoming calls (answered or not, in working hours) per half hour of a day.
-  async function callsBySlot(day, now) {
+  const slotMemo = memo(app, 60);
+  const callsBySlot = (day, now) => slotMemo('slots|' + day, day < businessDay(now) ? 600000 : 60000, now, () => callsBySlotRaw(day, now));
+  async function callsBySlotRaw(day, now) {
     let recs = []; try { recs = (await app.dayHistory(day, now)).records || []; } catch {}
     const w = dayWindow(day), n = new Array(Math.ceil((w.operatingEnd - w.start) / SLOT_MS)).fill(0);
     let talk = 0, answered = 0;
@@ -87,8 +89,8 @@ function setup(app) {
       return wsum ? out.map(v => v / wsum) : null; };
     // Trend: the last 7 days against the 7 before them (calls), limited to ±20%.
     const ref = businessDay(now) < day ? businessDay(now) : day;
-    const sumDays = async (from, n) => { let s = 0, k = 0; for (let i = 0; i < n; i++) { const c = await callsBySlot(addDays(from, -i), now); if (c.total != null) { s += c.total; k++; } } return k ? s / k : null; };
-    const recent = await sumDays(addDays(ref, -1), 7), before = await sumDays(addDays(ref, -8), 7);
+    const sumDays = async (from, n) => { let s = 0, k = 0; for (const c of await Promise.all(Array.from({ length: n }, (_, i) => callsBySlot(addDays(from, -i), now)))) if (c.total != null) { s += c.total; k++; } return k ? s / k : null; };
+    const [recent, before] = await Promise.all([sumDays(addDays(ref, -1), 7), sumDays(addDays(ref, -8), 7)]);
     const trend = recent && before ? Math.min(1.2, Math.max(0.8, recent / before)) : 1;
     const ahts = calls.map(c => c.aht).filter(Boolean), aht = (ahts.length ? ahts.reduce((a, b) => a + b, 0) / ahts.length : 120) + TUNE.forecastWrapSec;
     const fc = blend(calls), fo = blend(orders);

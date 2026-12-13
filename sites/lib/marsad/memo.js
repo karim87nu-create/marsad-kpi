@@ -3,7 +3,7 @@
 // An admin's or employee's own action (a shift ended, a break decided, a complaint saved…) clears it at once, so the page never shows the state
 // from before the click; the collector's pushes are not in that list and show up within the time.
 const CLEARS = /^\/api\/(session|shifts|break-requests|events|employees|roster|cs|qa|reviews|call-assignments|cancels|call-reasons|exception-reviews)(\/|$)/;
-export function memo(app) {
+export function memo(app, cap = 24) {
   const store = new Map();
   if (app && app.afterRequest) app.afterRequest((now, method, path) => { if (method !== 'GET' && CLEARS.test(String(path || ''))) store.clear(); });
   return (key, ttl, now, build) => {
@@ -12,7 +12,7 @@ export function memo(app) {
     const p = Promise.resolve().then(build);
     store.set(key, { at: now, p });
     p.catch(() => store.delete(key));
-    if (store.size > 24) store.delete(store.keys().next().value);
+    if (store.size > cap) store.delete(store.keys().next().value);
     return p;
   };
 }
