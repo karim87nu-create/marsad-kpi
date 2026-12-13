@@ -469,7 +469,7 @@
       { title: 'الفرق', get: x => x.gap, show: x => x.open || x.gap < 0 ? pill('اتنين على نفس التحويلة في نفس الوقت', 'bad') : dur(x.gap), type: 'duration' }], hand, { empty: 'مفيش تبديل على نفس التحويلة' });
     const clash = hand.filter(x => x.open || x.gap < 0).length;
     $('shiftCards').replaceChildren(kpi('جلسات', shiftRows.length, 'info', shiftRows.filter(s => s.running).length + ' شغالة دلوقتي'), kpi('خلصت بخروج مسجل', ended.filter(s => s.closureKnown).length, 'good'),
-      kpi('مستنية قرار', open.length, open.length ? 'warn' : 'good', 'خلصت من غير خروج مسجل'), kpi('قرارات اتاخدت', ended.filter(s => s.decision).length),
+      kpi('مستنية قرار', open.length, open.length ? 'warn' : 'good', 'خلصت من غير خروج مسجل'), kpi('قرارات المشرف', ended.filter(s => s.decision && !s.decision.auto).length), kpi('اتحددت من الجدول', ended.filter(s => s.decision?.auto).length, 'info'),
       kpi('اتنين على تحويلة واحدة', clash, clash ? 'bad' : 'good'), kpi('تبديل على نفس التحويلة', hand.length));
   }
   async function decide(s, action) {

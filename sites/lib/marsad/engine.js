@@ -16,6 +16,8 @@
 import { RULES, dayWindow, businessDay, iso, addDays } from './time.js';
 import { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, outKind } from './attendance-rules.js';
 import * as A from './arabicss.js';
+import { shiftWindow } from './perf.js';
+import { TUNE } from './tune.js';
 
 const GAP_MS = RULES.presenceStaleMs;
 const WORK = new Set(['ready', 'on_call', 'break']);
@@ -110,12 +112,14 @@ function setup(app) {
   // Everything for one data day.
   async function day(date, now = app.now()) {
     const w = dayWindow(date), from = w.start - 12 * 3600000;
-    const [ev, ses, h, dec, asg] = await Promise.all([db.prepare('SELECT MAX(id) m FROM events').get(), db.prepare('SELECT MAX(COALESCE(revoked_at, 0)) m, COUNT(*) n FROM employee_sessions').get(), app.dayHistory(date, now),
-      db.prepare('SELECT MAX(id) m FROM shift_decisions').get(), db.prepare('SELECT MAX(decided_at) m, COUNT(*) n FROM call_assignments').get()]);
+    const [ev, ses, h, dec, asg, rost] = await Promise.all([db.prepare('SELECT MAX(id) m FROM events').get(), db.prepare('SELECT MAX(COALESCE(revoked_at, 0)) m, COUNT(*) n FROM employee_sessions').get(), app.dayHistory(date, now),
+      db.prepare('SELECT MAX(id) m FROM shift_decisions').get(), db.prepare('SELECT MAX(decided_at) m, COUNT(*) n FROM call_assignments').get(),
+      db.prepare('SELECT employee_id, start, end, off FROM roster WHERE day = ?').all(date)]);
+    const rosterSig = rost.map(r => r.employee_id + ':' + (r.off ? 'off' : r.start + '-' + r.end)).join(',') + '|' + TUNE.shiftEndAuto + '|' + TUNE.shiftEndGraceMin;
     // Karim 12-05: a day that ended more than 12 hours ago is settled — a new call today must not throw away last week's work
     // (a KPI week plus the week before is 14 days and took 40 s+ because every day was worked out again).
     const settled = now >= w.end + 12 * 3600000;
-    const key = (settled ? [date, h.key, dec.m, asg.m, asg.n, 'settled'] : [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, Math.floor(now / 5000)]).join('|');
+    const key = (settled ? [date, h.key, dec.m, asg.m, asg.n, rosterSig, 'settled'] : [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, rosterSig, Math.floor(now / 5000)]).join('|');
     if (cache.has(key)) return cache.get(key);
     const [people, rows, allEvents, decisions, samples] = await Promise.all([names(),
       db.prepare('SELECT * FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ? ORDER BY issued_at').all(w.end, from),
@@ -148,7 +152,20 @@ function setup(app) {
 
     // ---- per employee ----
     const decided = new Map(decisions.map(d => [String(d.session_id), { action: d.action, note: d.note, decidedAt: iso(d.decided_at), decidedBy: d.decided_by }]));
-    const daySessions = at.sessions.filter(s => (s.workStartedAt ?? s.issuedAt) < w.end && Date.parse(s.observedThrough) > w.start).map(s => ({ ...s, decision: decided.get(s.id) || null }));
+    // Karim 12-13 («ليه مش عارفين مين خلص شيفت»): with no supervisor decision, the shift table says it — a session that ended at or after
+    // the employee's shift end (less the grace) is a finished shift; one that ended before it is counted on him. Marked auto, never overrides a decision.
+    const shiftOfEmp = new Map(); for (const r of rost) if (!r.off) { const sw = shiftWindow(date, r.start, r.end); if (sw) shiftOfEmp.set(r.employee_id, sw); }
+    const autoDecision = s => {
+      if (!TUNE.shiftEndAuto || s.running || s.workStartedAt == null) return null;
+      const sw = shiftOfEmp.get(s.employeeId); if (!sw) return null;
+      // He came back later (another session of his after this one ended): that was a pause, not the end of the shift.
+      if (at.sessions.some(x => x.employeeId === s.employeeId && x.id !== s.id && x.workStartedAt != null && x.workStartedAt >= Date.parse(s.observedThrough) && x.workStartedAt < sw.end)) return null;
+      const ended = Date.parse(s.observedThrough), hh = new Date(sw.end).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+      return ended >= sw.end - TUNE.shiftEndGraceMin * 60000
+        ? { action: 'exclude', auto: true, note: 'من الجدول: الشيفت بينتهي ' + hh + ' والجلسة خلصت بعده', decidedAt: null, decidedBy: 'الجدول' }
+        : { action: 'include', auto: true, note: 'من الجدول: الشيفت بينتهي ' + hh + ' والجلسة خلصت قبله', decidedAt: null, decidedBy: 'الجدول' };
+    };
+    const daySessions = at.sessions.filter(s => (s.workStartedAt ?? s.issuedAt) < w.end && Date.parse(s.observedThrough) > w.start).map(s => ({ ...s, decision: decided.get(s.id) || autoDecision(s) || null }));
     const ids = new Set([...daySessions.filter(s => s.workStartedAt != null && s.daySeconds > 0).map(s => s.employeeId), ...allCalls.map(c => c.employeeId).filter(Boolean)]);
     const employees = [...ids].map(id => {
       const mine = allCalls.filter(c => c.employeeId === id && !c.outsideHours), done = mine.filter(c => c.complete);
