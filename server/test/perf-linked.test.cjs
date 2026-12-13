@@ -43,6 +43,7 @@ test('linked KPIs: conversion, FCR, answer wait, missed calls one could have tak
     assert.equal(E(sara.id).converted, 1); assert.equal(E(sara.id).conversionPct, 100); assert.equal(E(sara.id).revenue, 320);
     assert.equal(E(sara.id).entered, 2, 'orders she entered on Apex');
     assert.equal(E(mona.id).orderCalls, 0, 'a follow-up call is not a chance to sell');
+    assert.equal(E(mona.id).convBase, 1, 'the rate is over all answered calls (Karim 12-13)'); assert.equal(E(mona.id).conversionPct, 0);
     assert.equal(E(mona.id).repeat, 1, 'the same customer called again'); assert.equal(E(mona.id).fcrPct, 0);
     assert.equal(E(sara.id).fcrPct, 100);
     assert.equal(E(sara.id).avgAnswerWait, 8); assert.equal(E(mona.id).avgAnswerWait, 4);

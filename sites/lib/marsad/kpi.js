@@ -158,7 +158,7 @@ function setup(app) {
 
   // Karim 11-11 «يظهر للموظفين عادي»: each employee sees their own numbers and where they stand, on the transfer page.
   const good = (k, v) => { const t = TARGETS[k]; if (!t || v == null) return null; return !(t.max != null && v > t.max) && !(t.min != null && v < t.min); };
-  const empScore = e => { const t = [['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', e.orderCalls ? e.conversionPct : null],
+  const empScore = e => { const t = [['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', e.convBase ?? (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
     ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]].map(([k, v]) => good(k, v)).filter(x => x != null);
     return t.length ? Math.round(t.filter(Boolean).length / t.length * 100) : null; };
   app.route('GET', '/api/me/kpi', async ctx => {

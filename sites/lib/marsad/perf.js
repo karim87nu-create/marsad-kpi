@@ -8,6 +8,7 @@
 //    or away from the extension during the shift the supervisors set.
 //  - الالتزام بالمواعيد: late start, early leave, absence, and the share of the shift the employee was working.
 // Phones are compared as a short one-way key (the cashier PC sends the same key for Apex orders, never the number).
+import { TUNE } from './tune.js';
 import { addDays, businessDay, validDate, iso, cairoToUtc, RULES } from './time.js';
 import * as A from './arabicss.js';
 import { sha256 } from './security.js';
@@ -228,12 +229,13 @@ function setup(app) {
       if (p.team.avgHotline) team.lostValue += p.team.lost * p.team.avgHotline;
       if (p.team.linked) team.linkedDays++;
     }
-    const employees = [...by.values()].map(e => ({ employeeId: e.employeeId, converted: e.converted, conversionPct: pct(e.converted, e.orderCalls), orderCalls: e.orderCalls, revenue: Math.round(e.revenue),
+    const base = e => TUNE.conversionAllCalls ? e.answered : e.orderCalls;   // Karim 12-13: the conversion rate is over ALL answered calls (conversionAllCalls = 0 goes back to order-queue calls only)
+    const employees = [...by.values()].map(e => ({ employeeId: e.employeeId, converted: e.converted, conversionPct: pct(e.converted, base(e)), convBase: base(e), answered: e.answered, orderCalls: e.orderCalls, revenue: Math.round(e.revenue),
       entered: e.entered, fcrPct: e.answered ? r1(100 - e.repeat / e.answered * 100) : null, repeat: e.repeat, avgAnswerWait: e.waitN ? r1(e.waitSum / e.waitN) : null,
       missedAvailable: e.missedAvailable, missedOverBreak: e.missedOverBreak, missedAway: e.missedAway, missedMine: e.missedAvailable + e.missedOverBreak + e.missedAway,
       rosterDays: e.rosterDays, absentDays: e.absentDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
       adherencePct: e.shiftSeconds ? r1(Math.min(100, e.workedInShift / e.shiftSeconds * 100)) : null }));
-    return { days: days.length, team: { conversionPct: pct(team.converted, team.orderCalls), orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
+    return { days: days.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
       missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), linkedDays: team.linkedDays }, employees };
   };
 }

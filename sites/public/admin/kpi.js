@@ -38,7 +38,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
   const score = list => { const t = list.map(([k, v]) => tone(k, v)).filter(Boolean); return t.length ? Math.round(t.filter(x => x === 'good').length / t.length * 100) : null; };
   const scorePill = s => s == null ? '—' : pill(s + '%', s >= 80 ? 'ok' : s >= 50 ? 'warn' : 'bad');
 
-  const empScore = e => score([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', e.orderCalls ? e.conversionPct : null],
+  const empScore = e => score([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
     ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]]);
   const brScore = b => score([['avgOut', b.avgOut], ['latePct', b.latePct], ['discountPct', b.discountPct], ['cancelPct', b.cancelPct], ['closedHours', b.closedHours], ['talabatCancelPct', b.talabatCancelPct], ['siteOutMin', b.siteOutMin]]);
   const supScore = x => score([['approvalMin', x.approvalMin], ['reviewMin', x.reviewMin], ['breakReplyMin', x.breakReplyMin], ['qaDone', x.qaPerWeek]]);
@@ -69,7 +69,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       card('avgOut', 'متوسط وقت الخروج', all.outN ? Math.round(all.out / all.outN * 10) / 10 : null, null, 'د', true),
       card('discountPct', 'الخصومات من المبيعات', all.sales ? Math.round(all.disc / all.sales * 1000) / 10 : null, null, '%', true),
       // Linked (Karim 11-11): the call, the order and the customer by phone.
-      card('conversionPct', 'مكالمات الطلب اللي بقت أوردر', T.conversionPct, P.conversionPct, '%'),
+      card('conversionPct', 'المكالمات اللي بقت أوردر', T.conversionPct, P.conversionPct, '%'),
       card('fcrPct', 'الحل من أول مكالمة (FCR)', T.fcrPct, P.fcrPct, '%'),
       kpi('فائتة كان حد متاح يلحقها', num(T.missedOwned), T.missedOwned ? 'warn' : 'info', T.missedCounted != null ? 'من ' + num(T.missedCounted) + ' فائتة' : ''),
       kpi('مبيعات ضايعة (فائتة وماطلبش)', T.lost != null ? num(T.lost) + ' عميل' : '—', T.lost ? 'bad' : 'info', T.lostValue ? 'حوالي ' + money(T.lostValue) : ''));
@@ -91,7 +91,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       { title: 'أيام بريك زيادة', get: e => e.overBreakDays, show: e => e.overBreakDays ? pill(String(e.overBreakDays), 'bad') : '0', type: 'number' },
       // Linked (Karim 11-11).
       { title: 'متوسط انتظار العميل (ث)', get: e => e.avgAnswerWait, show: e => cell('avgAnswerWait', e.avgAnswerWait, pe.get(e.id)?.avgAnswerWait, 'ث', true), type: 'number' },
-      { title: 'بقت أوردر', get: e => e.conversionPct, show: e => h('span', {}, cell('conversionPct', e.conversionPct, pe.get(e.id)?.conversionPct, '%'), h('small', { className: 'muted', textContent: e.orderCalls ? ' (' + (e.converted || 0) + ' من ' + e.orderCalls + ')' : '' })), type: 'percent' },
+      { title: 'بقت أوردر', get: e => e.conversionPct, show: e => h('span', {}, cell('conversionPct', e.conversionPct, pe.get(e.id)?.conversionPct, '%'), h('small', { className: 'muted', textContent: (e.convBase ?? e.orderCalls) ? ' (' + (e.converted || 0) + ' من ' + (e.convBase ?? e.orderCalls) + ')' : '' })), type: 'percent' },
       { title: 'مبيعات مكالماته', get: e => e.revenue, show: e => money(e.revenue), type: 'number' },
       { title: 'أوردرات ضربها', get: e => e.entered, type: 'number' },
       { title: 'FCR', get: e => e.fcrPct, show: e => cell('fcrPct', e.fcrPct, pe.get(e.id)?.fcrPct, '%'), type: 'percent' },
