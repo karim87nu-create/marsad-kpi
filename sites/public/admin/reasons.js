@@ -80,6 +80,10 @@ window.MarsadReasons = function MarsadReasons(ctx) {
         kpi('الشيت اتنقل من/لحد', d.coverage.first ? d.coverage.first + ' → ' + d.coverage.last : 'لسه ما اتنقلش', d.coverage.first ? '' : 'warn', d.coverage.all ? d.coverage.all + ' سطر' : ''));
       table('reasonsTable', [{ title: 'السبب', get: x => x.reason }, { title: 'العدد', get: x => x.n, type: 'number' }, { title: 'النسبة', get: x => x.n / (d.total || 1), show: x => pct(x.n, d.total), type: 'number' }],
         [...by.values()].sort((a, b) => b.n - a.n), { empty: 'مفيش مكالمات متسجلة في الفترة دي' });
+      // Karim 12-13 «إجمالي الأسباب مش مطابق لعدد المكالمات»: say where the difference is, number by number, instead of leaving two totals side by side.
+      const lc = d.liveCoverage || { calls: 0, tagged: 0, missing: 0 }, orphan = Math.max(0, d.total - lc.tagged);
+      $('reasonsReconcile').textContent = 'الحساب: المكالمات اللي خلصت ' + lc.calls + ' = اتسجل سببها ' + lc.tagged + ' + من غير سبب ' + lc.missing + '. وإجمالي الأسباب المتسجلة ' + d.total + ' = ' + lc.tagged + ' ليها مكالمة مطابقة'
+        + (orphan ? ' + ' + orphan + ' مالهمش مكالمة مطابقة (منقولين من الشيت، أو مكالمة أقصر من الحد، أو اتسجلوا على يوم تاني).' : '، ومفيش أسباب من غير مكالمة.');
       const req = $('reasonsRequired'); req.checked = d.required !== false; req.disabled = !ctx.isAdmin?.();
       req.onchange = async () => { try { await api('/api/call-reasons/setting', { method: 'PUT', body: { required: req.checked } }); } catch (x) { req.checked = !req.checked; showError(x); } };
       table('reasonsPeople', [{ title: 'الموظف', get: x => x.name }, { title: 'مكالمات خلصت', get: x => x.calls, type: 'number' }, { title: 'اتسجل سببها', get: x => x.tagged, type: 'number' },
