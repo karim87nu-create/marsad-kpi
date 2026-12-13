@@ -576,9 +576,11 @@ function queueSummary(j) {
 }
 // Karim 12-12 «بترن عند مين»: while a customer is waiting, keep what Arabicss's live page said about the calls and the busy agents (the last 8, one every 8 s),
 // so the way it marks «ringing» can be read from real data instead of guessed. Sent with the pages the collector already posts.
-let liveSamples = [], lastSampleAt = 0, sampleDirty = false;
+let liveSamples = [], lastSampleAt = 0, sampleDirty = false, fastUntil = 0;
 function noteLiveSample(j) {
-  if (!j.calls.some(c => c && c.state !== 'Talking') || Date.now() - lastSampleAt < 8000) return;
+  if (!j.calls.some(c => c && c.state !== 'Talking')) return;
+  fastUntil = Date.now() + 12000;   // a caller is waiting: read faster for a few seconds, because a phone rings for only a second or two
+  if (Date.now() - lastSampleAt < 8000) return;
   lastSampleAt = Date.now();
   const flat = o => { const r = {}; for (const k of Object.keys(o || {}).slice(0, 20)) if (['string', 'number', 'boolean'].includes(typeof o[k])) r[k] = typeof o[k] === 'string' ? o[k].slice(0, 60) : o[k]; return r; };
   liveSamples.push({ at: j.time, calls: j.calls.filter(c => c && c.state !== 'Talking').slice(0, 5).map(flat), agents: j.agents.filter(a => a && a.activity !== 'idle').slice(0, 10).map(flat) });
@@ -740,6 +742,7 @@ setInterval(() => {
   reportStatus();
 }, 60000);
 setInterval(() => { if (operating()) collectLive(); }, 3000);
+setInterval(() => { if (Date.now() < fastUntil && operating()) collectLive(); }, 800);   // only while a caller waits; collectLive never overlaps itself
 collectHistory(); collectLive();
 setTimeout(collectIvr, 25000);   // after the first history read, not with it
 setTimeout(collectAgents, 45000);
