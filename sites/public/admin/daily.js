@@ -28,7 +28,7 @@ window.MarsadDaily = function MarsadDaily(ctx) {
     if (c.team || p.team) {
       const x = c.team || {}, y = p.team || {};
       out.push(M('الفريق', 'موظفين اشتغلوا', x.people, y.people, '', 0), M('الفريق', 'ساعات العمل', x.workSeconds, y.workSeconds, '', 0, dur),
-        M('الفريق', 'إجمالي البريك', x.breakSeconds, y.breakSeconds, '', -1, dur), M('الفريق', 'عدّوا 30 دقيقة بريك', x.overBreak, y.overBreak, '', -1));
+        M('الفريق', 'إجمالي البريك', x.breakSeconds, y.breakSeconds, '', -1, dur), M('الفريق', 'إجمالي عدم الإتاحة (بريك + برّه التحويلة)', x.unavailSeconds, y.unavailSeconds, '', -1, dur), M('الفريق', 'عدّوا 30 دقيقة بريك', x.overBreak, y.overBreak, '', -1));
     }
     if (c.orders || p.orders) {
       const x = c.orders || {}, y = p.orders || {};

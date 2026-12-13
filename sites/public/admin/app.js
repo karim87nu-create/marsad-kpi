@@ -276,6 +276,7 @@
     const overBreak = e.filter(x => (x.overBreakDays ?? (x.breakSeconds > 1800 ? 1 : 0)) > 0).length;
     $('teamCards').replaceChildren(kpi('موظفين اشتغلوا', e.length, 'info'), kpi('إجمالي ساعات العمل', dur(sum('workSeconds'))), kpi('وقت المكالمات', dur(sum('callSeconds')), 'on_call'), kpi('وقت المتاح', dur(sum('readySeconds')), 'ready'),
       kpi('إجمالي البريك', dur(sum('breakSeconds')), 'break', overBreak ? overBreak + ' موظف عدّى 30 دقيقة في يوم واحد على الأقل' : ''), kpi('برّه التحويلة — للتوضيح بس', dur(e.reduce((n, x) => n + outTotal(x), 0)), 'unknown', outDetail({ gapSeconds: sum('gapSeconds'), outArabicssSeconds: sum('outArabicssSeconds'), outExtensionSeconds: sum('outExtensionSeconds'), outBrowserSeconds: sum('outBrowserSeconds') }) || 'مش داخل في أي حساب'),
+      kpi('إجمالي عدم الإتاحة', dur(sum('breakSeconds') + e.reduce((n, x) => n + outTotal(x), 0)), 'break', 'بريك + برّه التحويلة'),
       kpi('مكالمات من غير موظف مسجل', (hd.unattributed || []).length, (hd.unattributed || []).length ? 'bad' : 'good'));
     compareDay(r).catch(() => {});
     if ($('dayChart')) C.slots($('dayChart'), d.slots.filter(x => x.operating));
@@ -378,7 +379,7 @@
     const parts = { cards: h('div', { className: 'cards' }), line: h('div'), sessions: h('div'), breaks: h('div'), states: h('div'), calls: h('div') };
     parts.cards.append(kpi('مكالمات', e.calls, 'info', e.fromHistory ? e.fromHistory + ' منها من سجل أرابيكس' : ''), kpi('متوسط مدة المكالمة', dur(e.averageCallSeconds), '', e.longCalls ? e.longCalls + ' مكالمة أطول من 4 دقايق' : ''), kpi('مدة العمل', dur(e.workSeconds)),
       kpi('متاح', dur(e.readySeconds), 'ready'), kpi('في مكالمة', dur(e.callSeconds), 'on_call'), kpi('نسبة الانشغال', busy == null ? '—' : busy + '%', '', 'وقت المكالمات ÷ (المكالمات + المتاح)'),
-      kpi('البريك', dur(e.breakSeconds), (e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0)) > 0 ? 'bad' : 'break', e.breakCount + ' بريك'), kpi('برّه التحويلة — للتوضيح', dur(outTotal(e)), outTotal(e) > 900 ? 'warn' : '', outDetail(e) || 'مش داخل في أي حساب'), kpi('أول دخول', clock(e.firstLogin)), kpi('آخر خروج', clock(e.lastLogout)));
+      kpi('البريك', dur(e.breakSeconds), (e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0)) > 0 ? 'bad' : 'break', e.breakCount + ' بريك'), kpi('برّه التحويلة — للتوضيح', dur(outTotal(e)), outTotal(e) > 900 ? 'warn' : '', outDetail(e) || 'مش داخل في أي حساب'), kpi('إجمالي عدم الإتاحة', dur((e.breakSeconds || 0) + outTotal(e)), 'break', 'بريك + برّه التحويلة'), kpi('أول دخول', clock(e.firstLogin)), kpi('آخر خروج', clock(e.lastLogout)));
     const w = d.window;
     // Zoomed to this employee's own hours, on the half hour.
     const segs = segmentsOf(d, e.employeeId), H = 1800000;
@@ -415,13 +416,14 @@
     const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => Math.min(...a.segments.map(x => x.from)) - Math.min(...b.segments.map(x => x.from)));
     C.timeline($('dayTimeline'), rows, ms(w.start), Math.max(ms(w.operatingEnd), ...rows.flatMap(r => r.segments.map(x => Math.min(x.to, ms(w.end))))), { onName: r => { state.profile = r.id; show('profile'); } });
     const breaks = d.states.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
-    att.totals = d.employees.filter(e => e.breakSeconds || e.breakCount).map(e => { const mine = breaks.filter(b => b.employeeId === e.employeeId); return { name: e.name, count: e.breakCount, total: e.breakSeconds, over: e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0), allowance: 1800 * (e.daysWorked || 1), longest: Math.max(0, ...mine.map(b => b.durationSeconds)), running: e.ongoingBreakSeconds }; }).sort((a, b) => b.total - a.total);
+    att.totals = d.employees.filter(e => e.breakSeconds || e.breakCount || outTotal(e)).map(e => { const mine = breaks.filter(b => b.employeeId === e.employeeId); return { name: e.name, count: e.breakCount, total: e.breakSeconds, over: e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0), allowance: 1800 * (e.daysWorked || 1), longest: Math.max(0, ...mine.map(b => b.durationSeconds)), running: e.ongoingBreakSeconds, out: outTotal(e) }; }).sort((a, b) => b.total - a.total);
     const brk = breaks.filter(b => !b.outsideHours), longest = brk.reduce((m, b) => b.durationSeconds > (m?.durationSeconds || 0) ? b : m, null);
     const unknownLogout = d.sessions.filter(s => s.workStartedAt != null && !s.running && !s.closureKnown).length;
-    $('attendanceCards').replaceChildren(kpi('موظفين حضروا', rows.length, 'info'), kpi('عدد البريكات', brk.length, 'break'), kpi('إجمالي البريك', dur(brk.reduce((n, b) => n + b.durationSeconds, 0)), 'break'),
+    $('attendanceCards').replaceChildren(kpi('موظفين حضروا', rows.length, 'info'), kpi('عدد البريكات', brk.length, 'break'), kpi('إجمالي البريك', dur(brk.reduce((n, b) => n + b.durationSeconds, 0)), 'break'), kpi('إجمالي عدم الإتاحة', dur(brk.reduce((n, b) => n + b.durationSeconds, 0) + d.employees.reduce((n, e) => n + outTotal(e), 0)), 'break', 'بريك + برّه التحويلة'),
       kpi('عدّوا الـ 30 دقيقة', att.totals.filter(x => x.over > 0).length, att.totals.some(x => x.over > 0) ? 'bad' : 'good'), kpi('أطول بريك', longest ? dur(longest.durationSeconds) : '—', longest && longest.durationSeconds > 1200 ? 'warn' : '', longest ? name(longest.employeeId) : ''),
       kpi('جلسات خلصت من غير خروج مسجل', unknownLogout, unknownLogout ? 'warn' : 'good'));
     table('breakTotals', att.totalColumns = [{ title: 'الموظف', get: x => x.name }, { title: 'عدد البريكات', get: x => x.count, type: 'number' }, { title: 'الإجمالي', get: x => x.total, show: x => x.over > 0 ? pill(dur(x.total), 'bad') : dur(x.total), type: 'duration' },
+      { title: 'برّه التحويلة', get: x => x.out, show: x => dur(x.out), type: 'duration' }, { title: 'إجمالي عدم الإتاحة', get: x => x.total + x.out, show: x => dur(x.total + x.out), type: 'duration' },
       { title: 'أطول بريك', get: x => x.longest, show: x => x.longest > 1200 ? pill(dur(x.longest), 'warn') : dur(x.longest), type: 'duration' }, { title: 'من المسموح في الفترة', get: x => Math.round(x.total / x.allowance * 100) , show: x => C.meter(x.total, x.allowance, x.over > 0 ? 'var(--bad)' : 'var(--break)') }], att.totals, { empty: 'مفيش بريك' });
     // Moments with two or more on break at once, and how many were available then.
     const marks = breaks.filter(b => !b.outsideHours).flatMap(b => [[ms(b.startedAt), 1, b.employeeId], [ms(b.endedAt), -1, b.employeeId]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);

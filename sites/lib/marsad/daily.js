@@ -28,7 +28,7 @@ async function one(app, day, now) {
     apex: tr,
     adherencePct: adh.length ? r1(adh.reduce((a, b) => a + b, 0) / adh.length) : null,
     calls: r ? { calls: r.calls, answered: r.answered, abandoned: r.abandoned, sla: r1(r.sla), asa: r1(r.asa), abandonmentRate: r1(r.abandonmentRate), meanCallSeconds: r1(r.meanCallSeconds), afterHours: r.afterHours } : null,
-    team: e.length ? { people: e.length, workSeconds: sum('workSeconds'), callSeconds: sum('callSeconds'), breakSeconds: sum('breakSeconds'), overBreak: e.filter(x => (x.breakSeconds || 0) > 1800).length } : null,
+    team: e.length ? { people: e.length, workSeconds: sum('workSeconds'), callSeconds: sum('callSeconds'), breakSeconds: sum('breakSeconds'), unavailSeconds: sum('breakSeconds') + sum('gapSeconds') + sum('outArabicssSeconds') + sum('outExtensionSeconds') + sum('outBrowserSeconds'), overBreak: e.filter(x => (x.breakSeconds || 0) > 1800).length } : null,
     orders: full ? { orders: t.orders ?? null, sales: r1(t.sales), open: t.open ?? null, avgOut: r1(t.avgOut), outCount: t.outCount ?? null, outLate: t.outLate ?? null,
       lateRate: t.delayRateCount ? r1(t.delayRateLate / t.delayRateCount * 100) : null, cancels: t.cancels ?? null, cancelSales: r1(t.cancelSales), discounts: r1(t.discounts), issues: t.issues ?? null } : null,
     kinds: full ? Object.entries(t.kinds || {}).map(([k, n]) => ({ kind: k, name: KIND_NAMES[k] || k, orders: n })) : [],
