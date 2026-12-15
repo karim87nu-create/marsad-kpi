@@ -59,3 +59,9 @@ test('a call that rang a free employee and was answered by someone else is liste
   assert.equal(l.length, 1); assert.equal(l[0].kind, 'refused'); assert.equal(l[0].cause, 'passedOn'); assert.equal(l[0].answeredBy.name, 'منى');
   assert.equal(m.summarizeMisses([free, busy, mine]).passedOn, 1); assert.equal(m.summarizeMisses([free, busy, mine]).refused, 0);
 });
+test('names on a call follow who held the shared extension at that moment', async () => {
+  const m = await import('../src/call-insights.js');
+  const t = { u: 'a', at: 1000, ext: '', by: 'abandoned', rang: ['4338'], busy: [], team: { available: 1 }, gave: 30, refused: 1, declined: 0, path: [{ kind: 'ring', ext: '4338' }] };
+  const l = m.lostCalls([t], { 4338: 'ياسين' }, { nameAt: (e, at) => (at < 2000 ? 'زينب' : 'ياسين') });
+  assert.equal(l[0].rang[0].name, 'زينب'); assert.equal(l[0].path[0].name, 'زينب');
+});

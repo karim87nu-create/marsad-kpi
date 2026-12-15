@@ -364,9 +364,11 @@ function setup(app) {
       const o = tal.get(String(n.ref)); return o && { who: n.phone_hash, createdAt: o.placed_at, deliveredAt: o.delivered_at, branch: o.store, cancelled: !!o.cancelled_at || /cancel/i.test(o.status || '') };
     }).filter(Boolean);
     const w = dayWindow(day), roster = await db.prepare('SELECT * FROM roster WHERE day = ?').all(day).catch(() => []);
+    const ownRows = (await db.prepare("SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.extension != '' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?").all(w.end, w.start).catch(() => [])).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
+    const ownerAt = ownerFinder(ownRows), empName = new Map(ownRows.map(r => [r.eid, r.name])), nameAt = (ext, ms) => empName.get(ownerAt(ext, ms)) || '';
     const msess = (await db.prepare('SELECT work_started_at AS a, last_seen AS l, revoked_at AS r, expires_at AS x FROM employee_sessions WHERE work_started_at IS NOT NULL AND work_started_at < ? AND COALESCE(revoked_at, expires_at) > ?').all(w.end, w.start).catch(() => []))
       .map(x => ({ from: x.a, to: Math.min(x.r || x.x, Math.max(x.l || 0, x.a) + 5 * 60000) }));   // a session counts as present until 5 min after Marsad last heard from it
-    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: corroborate(lostCalls(traces, names, { quickSec: TUNE.missQuickSec }), { day, roster, sessions: msess }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: corroborate(lostCalls(traces, names, { quickSec: TUNE.missQuickSec, nameAt }), { day, roster, sessions: msess }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).

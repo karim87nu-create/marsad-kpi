@@ -36,10 +36,11 @@ export function missCause(t, { quickSec = 10 } = {}) {
 export const passedOn = t => !!t && !!t.ext && (t.rang || []).some(e => e !== t.ext && !(t.busy || []).includes(e));
 export function lostCalls(traces, names = {}, opts = {}) {
   return traces.filter(t => t && ((!t.ext && t.by !== 'agent') || passedOn(t))).map(t => {
+    const nm = e => (opts.nameAt && opts.nameAt(String(e), t.at)) || names[e] || '';   // who held that extension at that moment (extensions are shared between people)
     const passed = !!t.ext, c = passed ? 'passedOn' : missCause(t, opts), busy = new Set(t.busy || []);
-    return { answeredBy: passed ? { ext: t.ext, name: names[t.ext] || '' } : null, u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' || passed ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
-      rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
-      path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? names[String(x.ext)] || '' : undefined })) };
+    return { answeredBy: passed ? { ext: t.ext, name: nm(t.ext) } : null, u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' || passed ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
+      rang: (t.rang || []).map(e => ({ ext: e, name: nm(e), busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
+      path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? nm(x.ext) : undefined })) };
   }).sort((a, b) => b.at - a.at).slice(0, 400);
 }
 export function summarizeMisses(traces, opts = {}) {
