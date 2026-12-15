@@ -6,6 +6,7 @@
 import { businessDay, iso } from './time.js';
 import { parseJson } from './order-match.js';
 import { sha256 } from './security.js';
+import { TUNE } from './tune.js';
 import { TALABAT_PRODUCTS } from './menu-seed.js';
 import { knownNos } from './items.js';
 import { canonicalStore } from './store-names.js';
@@ -91,7 +92,9 @@ function setup(app) {
       // Only orders on a Talabat live screen now (11-11: orders that left the screen kept their old status, the oldest 20
       // filled the list, the screen skipped them all, and nothing was pressed since 03-11). The newest out first.
       const liveNow = parseJson(await setting('talabat_live_now'), {});
+      const miss = parseJson(await setting('talabat_onway_miss'), {});
       for (const o of tm.rows) {
+        if (miss[o.id] && miss[o.id].n >= TUNE.talabatMissTries && ctx.now - miss[o.id].at < TUNE.talabatMissPauseMin * 60000) continue;   // keeps «not on the screen» orders from being retried every few seconds
         if (!wantOut.includes(actionStore(o.store)) || OUT.has(actionStatus(o.status)) || o.picked_up_at || o.delivered_at) continue;
         if (!(ctx.now - (liveNow[o.id] || 0) < 3 * 60000)) continue;
         const a = tm.matches.get(o.id);
@@ -209,8 +212,17 @@ function setup(app) {
     const b = ctx.body || {};
     const row = { at: ctx.now, id: String(b.id || '').replace(/\D/g, '').slice(0, 20), action: ['accept', 'onTheWay'].includes(b.action) ? b.action : 'other',
       ok: b.ok === true, note: String(b.note || '').slice(0, 200) };
-    const log = parseJson(await setting('talabat_actions_log'), []);
-    await put('talabat_actions_log', JSON.stringify([row, ...log].slice(0, 100)));
+    // Karim 12-16: the same orders were retried every ~15 s with «the button is not on the live screen» and filled the log.
+    // A «not on the screen» miss is counted per order; after a few misses the order is not offered again for a while, and only the first miss is logged.
+    let skipLog = false;
+    if (row.action === 'onTheWay' && row.id) {
+      const miss = parseJson(await setting('talabat_onway_miss'), {});
+      for (const k of Object.keys(miss)) if (ctx.now - miss[k].at > 6 * 3600000) delete miss[k];
+      if (row.ok || !/مش ظاهر/.test(row.note)) delete miss[row.id];
+      else { const m = miss[row.id] || { n: 0, first: ctx.now }; skipLog = m.n > 0 && ctx.now - m.first < TUNE.talabatMissPauseMin * 60000; miss[row.id] = { n: m.n + 1, at: ctx.now, first: skipLog ? m.first : ctx.now }; }
+      await put('talabat_onway_miss', JSON.stringify(miss));
+    }
+    if (!skipLog) { const log = parseJson(await setting('talabat_actions_log'), []); await put('talabat_actions_log', JSON.stringify([row, ...log].slice(0, 100))); }
     return { ok: true };
   });
   // A sample of the screen's controls (button words, test ids, roles): no customer details.
