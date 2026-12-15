@@ -79,19 +79,13 @@
     const toList = ms => setTimeout(() => { location.href = '/reviews'; }, ms);
     if (!at) {
       if (!/^\/reviews\/?$/.test(location.pathname)) { toList(2000); return; }
-      say('بيقرا تقييمات العملاء على طلبات');
-      // A card: the smallest box holding one «Store rating» and the store's name above it.
-      const cards = () => { const root = document.querySelector('[data-testid="review-plugin-view"]') || document.body;
-        const labels = [...root.querySelectorAll('p,span,div')].filter(e => !e.children.length && /^(?:Store rating|تقييم المتجر)$/.test((e.textContent || '').trim()));
-        return [...new Set(labels.map(l => { let c = l; while (c.parentElement && c.parentElement !== root && (c.parentElement.innerText.match(/Store rating|تقييم المتجر/g) || []).length === 1) c = c.parentElement; return c; }))]; };
-      for (let i = 0; i < 40 && !cards().length; i++) await sleep(1500);
-      const list = cards();
-      if (!list.length) { toList(30 * 60000); return; }
-      sessionStorage.setItem('marsadReviewsCount', String(list.length));
-      if (idx >= list.length) { sessionStorage.setItem('marsadReviewsIdx', '0'); say('هيقرا التقييمات تاني بعد نص ساعة'); toList(30 * 60000); return; }
-      (list[idx].querySelector('[role="button"],button,a') || list[idx]).click();
-      await sleep(8000);
-      if (!/^\/reviews\/[^/?#]+/.test(location.pathname)) { sessionStorage.setItem('marsadReviewsIdx', String(idx + 1)); toList(3000); }
+      // 12-16: the portal's store list no longer opens a store when its card is clicked (reviews stopped on 12-03), so each of our
+      // three stores is opened by its own address, one after the other, then again half an hour later.
+      const STORES = ['608556', '760858', '802223'];
+      if (idx >= STORES.length) { sessionStorage.setItem('marsadReviewsIdx', '0'); say('هيقرا التقييمات تاني بعد نص ساعة'); toList(30 * 60000); return; }
+      say('بيفتح تقييمات الفرع ' + (idx + 1) + ' من ' + STORES.length);
+      await sleep(1500);
+      location.href = '/reviews/' + encodeURIComponent('HF_EG;' + STORES[idx]);
       return;
     }
     const vendor = decodeURIComponent(at[1]);
