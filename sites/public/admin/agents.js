@@ -46,7 +46,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
         const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && !r.busy) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)));
         table(body, [{ title: 'الساعة', get: c => c.at, show: c => clockOf(c.at), type: 'num' }, { title: 'الطابور', get: c => c.queue || '—' },
           { title: 'اللي حصل', get: c => c.answeredBy ? 'اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) : 'العميل قفل ومحدش رد', type: 'text' },
-          { title: 'رنّت على', get: c => c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (مشغول)' : '')).join('، '), type: 'text' }], rows, { empty: 'مفيش تفاصيل محفوظة للمكالمات دي' });
+          { title: 'استنى (ثانية)', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : number.format(c.gave), type: 'num' },
+          { title: 'رنّت على (من خطوات أرابيكس)', get: c => c.rang.length, show: c => c.rang.map(r => { const st = (c.path || []).filter(x => x.kind === 'ring' && String(x.ext) === String(r.ext)); const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' }; return (r.name || r.ext) + (r.busy ? ' (مشغول)' : '') + st.map(x => ' — ' + [x.st && ST[x.st] ? 'حالته وقتها: ' + ST[x.st] : '', x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', x.t ? 'الساعة ' + (/\d{2}:\d{2}:\d{2}/.exec(String(x.t)) || [''])[0] : ''].filter(Boolean).join('، ')).join(' | '); }).join('\n'), type: 'text' }], rows, { empty: 'مفيش تفاصيل محفوظة للمكالمات دي' });
       } catch (e) { body.textContent = 'تعذّر قراءة التفاصيل: ' + (e.message || e); }
     });
     return box;

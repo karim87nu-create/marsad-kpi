@@ -165,7 +165,7 @@ function setup(app) {
         ? { action: 'exclude', auto: true, note: 'من الجدول: الشيفت بينتهي ' + hh + ' والجلسة خلصت بعده', decidedAt: null, decidedBy: 'الجدول' }
         : { action: 'include', auto: true, note: 'من الجدول: الشيفت بينتهي ' + hh + ' والجلسة خلصت قبله', decidedAt: null, decidedBy: 'الجدول' };
     };
-    const daySessions = at.sessions.filter(s => (s.workStartedAt ?? s.issuedAt) < w.end && Date.parse(s.observedThrough) > w.start).map(s => ({ ...s, decision: decided.get(s.id) || autoDecision(s) || null }));
+    const daySessions = at.sessions.filter(s => (s.workStartedAt ?? s.issuedAt) < w.end && Date.parse(s.observedThrough) > w.start).map(s => ({ ...s, shiftEnd: shiftOfEmp.get(s.employeeId)?.end ?? null, decision: decided.get(s.id) || autoDecision(s) || null }));
     const ids = new Set([...daySessions.filter(s => s.workStartedAt != null && s.daySeconds > 0).map(s => s.employeeId), ...allCalls.map(c => c.employeeId).filter(Boolean)]);
     const employees = [...ids].map(id => {
       const mine = allCalls.filter(c => c.employeeId === id && !c.outsideHours), done = mine.filter(c => c.complete);
@@ -299,7 +299,9 @@ function setup(app) {
     if (inShift) return { state: 'unknown', since: null, extension: inShift.extension };
     const left = sessions.filter(x => x.employeeId === employeeId && x.workStartedAt != null && Date.parse(x.observedThrough) < t).sort((a, b) => Date.parse(b.observedThrough) - Date.parse(a.observedThrough))[0];
     // A supervisor's decision on the end of that shift: still responsible (left early), or the shift really ended.
-    if (left) { const kind = outKind(left.reason); return { state: left.decision?.action === 'include' ? 'left_responsible' : left.decision?.action === 'exclude' ? 'shift_ended' : kind === 'gap' ? 'disconnected' : 'out_' + kind, since: left.observedThrough, extension: left.extension }; }
+    // Karim 12-15: a disconnect before the shift end only keeps him responsible until the shift end; after it the shift is over unless a supervisor decided «include» himself (an approved extension).
+    const over = left && left.decision?.action === 'include' && left.decision.auto && left.shiftEnd != null && t >= left.shiftEnd;
+    if (left) { const kind = outKind(left.reason); return { state: over ? 'shift_ended' : left.decision?.action === 'include' ? 'left_responsible' : left.decision?.action === 'exclude' ? 'shift_ended' : kind === 'gap' ? 'disconnected' : 'out_' + kind, since: left.observedThrough, extension: left.extension }; }
     return { state: 'not_started', since: null, extension: '' };
   }
 
