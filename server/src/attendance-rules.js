@@ -74,6 +74,7 @@ function attendance(sessions, spans, { start, operatingEnd, end, now }) {
   for (let i = 0; i < ordered.length; i++) {
     const s = ordered[i], e = effective.get(s.id);
     if (e.workStart === null || s.revokedAt === null && e.close === now) continue;
+    if (e.close < start) continue;   // Karim 12-15: that session ended before this working day began: the night in between is not out-time of today
     const next = ordered.slice(i + 1).find(x => x.employeeId === s.employeeId && effective.get(x.id).workStart !== null);
     const nextStart = next ? effective.get(next.id).workStart : null;
     // Only the time until the employee came back: after the last session of the day the shift is simply over.

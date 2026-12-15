@@ -62,3 +62,11 @@ test('recorded breaks and break heartbeats are merged, not added twice; night wo
   assert.ok(states.some(x => x.outsideHours && x.state === 'ready'));
   assert.equal(r.sessions[0].daySeconds, 4 * 3600);                    // 22:00 → 02:00 only
 });
+
+test('a session that ended the night before is not out-time of today (Karim 12-15)', () => {
+  const yesterday = cairoToUtc(2026, 10, 21, 22, 0, 0);
+  const a = session('1', yesterday - 3600000, { lastSeen: yesterday, revokedAt: yesterday, reason: 'arabicss_logout' });
+  const b = session('2', at(16), { lastSeen: at(17) });
+  const r = attendance([a, b], [span('2', 'ready', at(16), at(17))], opts);
+  assert.equal(r.states.filter(s => s.state === 'offline').length, 0);
+});
