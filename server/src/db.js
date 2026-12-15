@@ -247,6 +247,8 @@ CREATE TABLE IF NOT EXISTS talabat_ratings (day TEXT NOT NULL, branch TEXT NOT N
 CREATE TABLE IF NOT EXISTS talabat_reviews (order_id TEXT PRIMARY KEY, vendor TEXT, branch TEXT, day TEXT NOT NULL, at INTEGER NOT NULL, rating INTEGER, text TEXT, seen_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS talabat_reviews_day ON talabat_reviews(day);
 CREATE TABLE IF NOT EXISTS roster (employee_id INTEGER NOT NULL, day TEXT NOT NULL, start TEXT, end TEXT, off INTEGER NOT NULL DEFAULT 0, set_by TEXT, set_at INTEGER, PRIMARY KEY(employee_id, day));
+-- تقرير البصمة (Karim 12-15): أول دخول وآخر خروج لكل موظف في يوم العمل، من ملف Excel؛ بيتحسب بس لما مفيش تسجيل في المرصد.
+CREATE TABLE IF NOT EXISTS punch_days (employee_id INTEGER NOT NULL, day TEXT NOT NULL, first_in INTEGER, last_out INTEGER, punches INTEGER NOT NULL DEFAULT 0, set_by TEXT, set_at INTEGER, PRIMARY KEY(employee_id, day));
 CREATE INDEX IF NOT EXISTS roster_day ON roster(day);
 CREATE TABLE IF NOT EXISTS bot_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, branch TEXT, chat_id TEXT, kind TEXT NOT NULL, needs TEXT NOT NULL, state TEXT NOT NULL, source TEXT, ref TEXT, code TEXT, text TEXT, from_name TEXT, msg_id INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, claimed_by TEXT, claimed_at INTEGER, outcome TEXT, outcome_note TEXT, done_by TEXT, done_at INTEGER, escalated_at INTEGER, parent_id INTEGER);
 CREATE INDEX IF NOT EXISTS bot_cases_open ON bot_cases(state, needs);

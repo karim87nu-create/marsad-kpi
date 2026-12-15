@@ -1,4 +1,5 @@
 import { sha256, randomToken, hashPassword, verifyPassword } from './security.js';
+import { CATALOG, PRESETS, validPerms, presetPerms, allowed, effectiveRole, labelOf, permFor } from './permissions.js';
 
 // 'cs' (Karim 11-16 «صفحة خدمة العملاء بس»): a customer-service user sees and writes only the customer-service page,
 // each under their own name.
@@ -23,16 +24,33 @@ function setup(app) {
     await db.prepare("INSERT INTO settings (key, value) VALUES ('admin_cs_ids', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify([...s])); };
   const roleOf = (a, cs) => cs.has(Number(a.id)) ? 'cs' : a.role;
 
+  // Per-person permissions (Karim 12-15): settings key user_perms = {accountId: [keys]}; an account without an entry keeps its old role.
+  // person_links = {accountId: employeeId} ties an admin-page login to the same person's employee record. Read at most every 5 seconds.
+  let permsCache = null;
+  async function permsState(now = Date.now()) {
+    if (permsCache && permsCache.until > now) return permsCache;
+    const read = async key => { try { return JSON.parse((await db.prepare('SELECT value FROM settings WHERE key = ?').get(key))?.value || '{}') || {}; } catch { return {}; } };
+    permsCache = { perms: await read('user_perms'), links: await read('person_links'), until: now + 5000 };
+    return permsCache;
+  }
+  const saveSetting = async (key, obj) => { await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(obj)); permsCache = null; };
+  const identityOf = async (a, cs) => {
+    const id = { id: a.id, name: a.name, role: roleOf(a, cs) };
+    const mine = (await permsState()).perms[String(a.id)];
+    if (Array.isArray(mine)) { id.perms = mine; id.role = effectiveRole(mine); }
+    return id;
+  };
+
   async function identityForPassword(password) {
     if (!password) return null;
     const master = await masterHash();
     if (master && await verifyPassword(password, master)) return MASTER;
     const cs = await csIds();
     for (const a of await db.prepare('SELECT * FROM admin_accounts WHERE deleted_at IS NULL AND active = 1').all()) {
-      if (await verifyPassword(password, a.password_hash)) return { id: a.id, name: a.name, role: roleOf(a, cs) };
+      if (await verifyPassword(password, a.password_hash)) return identityOf(a, cs);
       if (await app.legacy.verifyAdmin(password, a.password_hash)) {
         await db.prepare('UPDATE admin_accounts SET password_hash = ? WHERE id = ?').run(await hashPassword(password), a.id);
-        return { id: a.id, name: a.name, role: roleOf(a, cs) };
+        return identityOf(a, cs);
       }
     }
     // The Cloudflare copy (Karim 11-18): a password this server doesn't know yet is checked once on the old server.
@@ -42,7 +60,7 @@ function setup(app) {
   async function accountIdentity(id) {
     if (id === 0) return MASTER;
     const a = await db.prepare('SELECT * FROM admin_accounts WHERE id = ? AND deleted_at IS NULL AND active = 1').get(id);
-    return a ? { id: a.id, name: a.name, role: roleOf(a, await csIds()) } : null;
+    return a ? identityOf(a, await csIds()) : null;
   }
 
   // x-admin-password carries a session token from /api/admin-access login; a raw
@@ -69,6 +87,11 @@ function setup(app) {
   app.requireAdmin = async (ctx, level = 'read') => {
     const who = await resolve(ctx);
     if (!who) fail(401, 'كلمة المرور غير صحيحة أو انتهى الدخول');
+    if (who.perms) {
+      const path = ctx.url?.pathname || '';
+      if (!allowed(who.perms, ctx.request?.method || 'GET', path, level)) fail(403, 'مش عندك صلاحية: ' + labelOf(permFor(path) || (level === 'admin' ? 'settings' : 'reports')));
+      return who;
+    }
     if (who.role === 'cs' && !['cs', 'csRead', 'self'].includes(level)) fail(403, 'الحساب ده لصفحة خدمة العملاء بس');
     if (level === 'cs' && !['admin', 'supervisor', 'cs'].includes(who.role)) fail(403, 'هذا الحساب للعرض فقط');
     if (level === 'admin' && who.role !== 'admin') fail(403, 'هذا الإجراء لحساب المدير فقط');
@@ -91,13 +114,16 @@ function setup(app) {
     if (await passwordTaken(password, exceptId)) fail(409, 'الباسورد مستخدم لحساب آخر؛ اختار باسورد مختلف');
   }
 
-  const accounts = async () => { const cs = await csIds(); return (await db.prepare('SELECT id, name, role, active FROM admin_accounts WHERE deleted_at IS NULL ORDER BY id')
-    .all()).map(a => ({ ...a, role: roleOf(a, cs), active: !!a.active })); };
+  const accounts = async () => { const cs = await csIds(), st = await permsState(); return (await db.prepare('SELECT id, name, role, active FROM admin_accounts WHERE deleted_at IS NULL ORDER BY id')
+    .all()).map(a => { const perms = Array.isArray(st.perms[String(a.id)]) ? st.perms[String(a.id)] : null;
+      return { ...a, role: perms ? effectiveRole(perms) : roleOf(a, cs), active: !!a.active, perms: perms || presetPerms(roleOf(a, cs) === 'viewer' ? 'viewer' : roleOf(a, cs)) || [], custom: !!perms, employeeId: st.links[String(a.id)] ?? null }; }); };
+  const canManageUsers = who => who.perms ? who.perms.includes('users') : who.role === 'admin';
 
   app.route('GET', '/api/admin-access', async ctx => {
     const who = await app.requireAdmin(ctx, 'self');
-    return { identity: who, ...(who.role === 'admin' ? { accounts: await accounts() } : {}) };
+    return { identity: who, ...(canManageUsers(who) ? { accounts: await accounts() } : {}) };
   });
+  app.route('GET', '/api/permissions', async ctx => { await app.requireAdmin(ctx, 'self'); return { catalog: CATALOG, presets: PRESETS }; });
 
   // First use of a new server: nobody can sign in until the main password is chosen here (once).
   app.route('GET', '/api/admin-access/setup', async () => ({ needed: !await masterHash() }));
@@ -141,10 +167,16 @@ function setup(app) {
     const who = await app.requireAdmin(ctx, 'admin');
     const name = String(b.name || '').trim();
     if (!name || name.length > 100) fail(400, 'اكتب اسم المستخدم');
-    if (!ROLES.includes(b.role)) fail(400, 'اختار دورًا صحيحًا');
+    // New shape: a permission list (or a ready preset). The old `role` field still works.
+    const perms = Array.isArray(b.perms) ? validPerms(b.perms) : b.preset ? presetPerms(String(b.preset)) : null;
+    if (b.preset && !perms) fail(400, 'اختار دورًا صحيحًا');
+    if (!perms && !ROLES.includes(b.role)) fail(400, 'اختار دورًا صحيحًا');
+    const role = perms ? effectiveRole(perms) : b.role;
     await checkNewPassword(b.password, b.confirmation);
-    const r = await db.prepare('INSERT INTO admin_accounts (name, role, password_hash, created_at) VALUES (?,?,?,?)').run(name, b.role === 'cs' ? 'viewer' : b.role, await hashPassword(b.password), ctx.now);
-    if (b.role === 'cs') await setCs(r.lastInsertRowid, true);
+    const r = await db.prepare('INSERT INTO admin_accounts (name, role, password_hash, created_at) VALUES (?,?,?,?)').run(name, role === 'cs' ? 'viewer' : role === 'admin' || role === 'supervisor' ? role : 'viewer', await hashPassword(b.password), ctx.now);
+    if (!perms && b.role === 'cs') await setCs(r.lastInsertRowid, true);
+    if (perms) { const st = await permsState(); await saveSetting('user_perms', { ...st.perms, [String(r.lastInsertRowid)]: perms }); }
+    if (Number.isInteger(Number(b.employeeId)) && Number(b.employeeId) > 0) { const st = await permsState(); await saveSetting('person_links', { ...st.links, [String(r.lastInsertRowid)]: Number(b.employeeId) }); }
     await app.audit('admin_account_created', null, { actor: who.name, accountId: r.lastInsertRowid, name, role: b.role });
     return { ok: true, id: r.lastInsertRowid };
   });
@@ -154,17 +186,26 @@ function setup(app) {
     const b = ctx.body, a = await db.prepare('SELECT * FROM admin_accounts WHERE id = ? AND deleted_at IS NULL').get(Number(b.id));
     if (!a) fail(404, 'المستخدم غير موجود');
     const changes = {};
-    if (b.role !== undefined) { if (!ROLES.includes(b.role)) fail(400, 'اختار دورًا صحيحًا'); changes.role = b.role === 'cs' ? 'viewer' : b.role; }
+    const newPerms = Array.isArray(b.perms) ? validPerms(b.perms) : b.preset !== undefined ? presetPerms(String(b.preset)) : undefined;
+    if (b.preset !== undefined && !newPerms) fail(400, 'اختار دورًا صحيحًا');
+    if (newPerms) {
+      if (a.id === who.id && !newPerms.includes('users')) fail(400, 'مينفعش تشيل صلاحية المستخدمين من حسابك انت');
+      const r = effectiveRole(newPerms); changes.role = r === 'admin' || r === 'supervisor' ? r : 'viewer';
+    }
+    if (b.role !== undefined && !newPerms) { if (!ROLES.includes(b.role)) fail(400, 'اختار دورًا صحيحًا'); changes.role = b.role === 'cs' ? 'viewer' : b.role; }
+    const linkChange = b.employeeId !== undefined;
     if (b.active !== undefined) { if (!b.active && a.id === who.id) fail(400, 'مينفعش توقف حسابك انت'); changes.active = b.active ? 1 : 0; }
     if (b.password) { await checkNewPassword(b.password, b.confirmation, a.id); changes.password_hash = await hashPassword(b.password); }
-    if (!Object.keys(changes).length) fail(400, 'لا يوجد تغيير');
+    if (!Object.keys(changes).length && !linkChange && !newPerms) fail(400, 'لا يوجد تغيير');
     const keys = Object.keys(changes);
-    await db.batch([
+    if (keys.length) await db.batch([
       db.prepare('UPDATE admin_accounts SET ' + keys.map(k => k + ' = ?').join(', ') + ' WHERE id = ?').bind(...keys.map(k => changes[k]), a.id),
       db.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').bind(ctx.now, a.id),
     ]);
-    if (b.role !== undefined) await setCs(a.id, b.role === 'cs');
-    await app.audit('admin_account_changed', null, { actor: who.name, accountId: a.id, role: b.role, active: b.active, passwordChanged: !!b.password });
+    if (newPerms) { const st = await permsState(); await saveSetting('user_perms', { ...st.perms, [String(a.id)]: newPerms }); if (a.id !== who.id) await db.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').run(ctx.now, a.id); }
+    if (linkChange) { const st = await permsState(), links = { ...st.links }; const e = Number(b.employeeId); if (Number.isInteger(e) && e > 0) links[String(a.id)] = e; else delete links[String(a.id)]; await saveSetting('person_links', links); }
+    if (b.role !== undefined && !newPerms) { await setCs(a.id, b.role === 'cs'); const st = await permsState(); if (st.perms[String(a.id)]) { const m = { ...st.perms }; delete m[String(a.id)]; await saveSetting('user_perms', m); } }
+    await app.audit('admin_account_changed', null, { actor: who.name, accountId: a.id, role: b.role, preset: b.preset, perms: newPerms ? newPerms.length : undefined, active: b.active, passwordChanged: !!b.password });
     return { ok: true };
   });
 

@@ -2,7 +2,7 @@
 // Finished days change rarely (a longer time); a period that includes today is kept for a short time only.
 // An admin's or employee's own action (a shift ended, a break decided, a complaint saved…) clears it at once, so the page never shows the state
 // from before the click; the collector's pushes are not in that list and show up within the time.
-const CLEARS = /^\/api\/(session|shifts|break-requests|events|employees|roster|cs|qa|reviews|call-assignments|cancels|call-reasons|exception-reviews)(\/|$)/;
+const CLEARS = /^\/api\/(session|shifts|break-requests|events|employees|roster|cs|qa|reviews|call-assignments|cancels|call-reasons|exception-reviews|punches)(\/|$)/;
 export function memo(app, cap = 24) {
   const store = new Map();
   if (app && app.afterRequest) app.afterRequest((now, method, path) => { if (method !== 'GET' && CLEARS.test(String(path || ''))) store.clear(); });

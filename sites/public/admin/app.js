@@ -52,7 +52,7 @@
     if (d.serverNow) offset = Date.parse(d.serverNow) - Date.now();
     return d;
   }
-  const canWrite = () => ['admin', 'supervisor'].includes(who?.role), isAdmin = () => who?.role === 'admin';
+  const canWrite = () => ['admin', 'supervisor'].includes(who?.role), isAdmin = () => who?.perms ? who.perms.includes('settings') : who?.role === 'admin', canUsers = () => who?.perms ? who.perms.includes('users') : who?.role === 'admin';
   // Karim 11-16 «صفحة خدمة العملاء بس»: a customer-service account opens on that page alone and writes there under its own name.
   const csOnly = () => who?.role === 'cs', canCs = () => canWrite() || csOnly();
 
@@ -149,6 +149,9 @@
   const DAILY = window.MarsadDaily({ api, h, $, table, kpi, dur, exportRows: (...a) => exportRows(...a) });
   const BOT = window.MarsadBot({ api, h, $, table, pill, state, canWrite: () => canWrite(), showError: x => showError(x) });
   const ROSTER = window.MarsadRoster({ api, h, $, canWrite: () => canWrite(), showError: x => showError(x), cairoToday: () => cairoToday() });
+  let importsMounted = false;
+  const IMPORTS = window.MarsadImports({ api, h, $, state, loadEmployees: () => loadEmployees(), cairoToday: () => cairoToday(), showError: x => showError(x) });
+  const USERS = window.MarsadUsers({ api, h, $, table, pill, kpi, btn: (...a) => btn(...a), askPasswords: (...a) => askPasswords(...a), loadEmployees: () => loadEmployees(), state, say: (...a) => say(...a), who: () => who });
   const QA = window.MarsadQa({ api, h, $, table, pill, kpi, state, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
   const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
@@ -248,7 +251,7 @@
   }
   let requestsBusy = false;
   async function refreshRequests() {
-    if (requestsBusy || csOnly()) return;
+    if (requestsBusy || csOnly() || !canView('breaks')) return;
     requestsBusy = true;
     try {
     try { state.requests = await api('/api/break-requests'); } catch (e) { if (state.view === 'breaks') showError(e); return; }
@@ -674,27 +677,11 @@
     await loadEmployees();
     const act_ = state.employees.filter(e => e.active).length;
     $('manageCards').replaceChildren(kpi('موظفين نشطين', act_, 'good'), kpi('موقوفين', state.employees.length - act_, state.employees.length - act_ ? 'warn' : ''), kpi('دورك', ROLE[who?.role] || '—', 'info', who?.name || ''));
-    table('employeesTable', [{ title: 'الاسم', get: e => e.name }, { title: 'الكود', get: e => e.employeeCode }, { title: 'الحالة', get: e => e.active ? 'نشط' : 'موقوف', show: e => pill(e.active ? 'نشط' : 'موقوف', e.active ? 'ok' : 'warn') },
-      // Karim 11-16: a management user takes calls; no break requests, never picked for QA.
-      { title: 'إداري', get: e => e.manager ? 'إداري' : '', show: e => !isAdmin() ? (e.manager ? pill('إداري', 'info') : '') : (() => { const c = h('input', { type: 'checkbox', checked: !!e.manager, title: 'بياخد مكالمات من غير طلبات بريك ولا تقييم جودة' });
-        c.onchange = () => act('employeeMessage', () => api('/api/employees', { method: 'PATCH', body: { id: e.id, manager: c.checked } }), c.checked ? 'بقى إداري: بياخد مكالمات من غير طلبات بريك ولا جودة' : 'رجع موظف عادي'); return h('label', { className: 'inline' }, c, ' إداري'); })() },
-      { title: '', get: () => '', show: e => !isAdmin() ? '' : h('span', { className: 'inline' },
-        btn('الباسورد', async () => { const pin = await askPasswords('باسورد جديد لـ ' + e.name); if (pin == null) return; await act('employeeMessage', () => api('/api/employees', { method: 'PATCH', body: { id: e.id, pin, pinConfirmation: pin } }), 'اتغير الباسورد وانتهت جلسته الحالية'); }),
-        btn(e.active ? 'إيقاف' : 'تفعيل', () => act('employeeMessage', () => api('/api/employees', { method: 'PATCH', body: { id: e.id, active: !e.active } }), 'اتحفظ'))) }],
-    state.employees);
     const m = await api('/api/messages?date=' + cairoToday()), groups = new Map();
     for (const r of m.messages) { const g = groups.get(r.id) || { ...r, total: 0, delivered: 0, read: 0 }; g.total++; if (r.delivered_at) g.delivered++; if (r.acknowledged_at) g.read++; groups.set(r.id, g); }
     table('messagesTable', [{ title: 'الوقت', get: g => g.created_at, show: g => clock(g.created_at), type: 'datetime' }, { title: 'العنوان', get: g => g.title }, { title: 'المستلمين', get: g => g.total, type: 'number' }, { title: 'ظهرت عندهم', get: g => g.delivered, type: 'number' }, { title: 'ضغطوا تم الاطلاع', get: g => g.read, type: 'number' }], [...groups.values()], { empty: 'مفيش رسائل النهارده' });
-    $('adminUsersPanel').hidden = !isAdmin();
-    if (isAdmin()) {
-      const a = await api('/api/admin-access');
-      table('adminsTable', [{ title: 'الاسم', get: x => x.name }, { title: 'الدور', get: x => ROLE[x.role], show: x => x.id === who?.id ? ROLE[x.role] : (() => {
-        const sel = h('select', {}, ...Object.entries(ROLE).map(([k, t]) => h('option', { value: k, textContent: t, selected: k === x.role })));
-        sel.onchange = () => act('adminMessage', () => api('/api/admin-access', { method: 'PATCH', body: { id: x.id, role: sel.value } }), 'اتغير الدور'); return sel; })() }, { title: 'الحالة', get: x => x.active ? 'مفعّل' : 'موقوف' },
-        { title: '', get: () => '', show: x => h('span', { className: 'inline' },
-          btn('الباسورد', async () => { const p = await askPasswords('باسورد جديد لـ ' + x.name, { minLength: 6, digits: false }); if (p == null) return; await act('adminMessage', () => api('/api/admin-access', { method: 'PATCH', body: { id: x.id, password: p, confirmation: p } }), 'اتغير'); }),
-          x.id === who?.id ? null : btn(x.active ? 'إيقاف' : 'تفعيل', () => act('adminMessage', () => api('/api/admin-access', { method: 'PATCH', body: { id: x.id, active: !x.active } }), 'اتحفظ'))) }], a.accounts || []);
-    }
+    $('usersPanel').hidden = !canUsers();
+    if (canUsers()) USERS.render().catch(e => say('usersNote', e.message));
     $('telegramPanel').hidden = !isAdmin();
     if (isAdmin()) api('/api/import-old').then(r => { $('importPanel').hidden = !r.available && !r.backfill; $('importLast').textContent = r.lastImportAt ? 'آخر نقل: ' + new Date(r.lastImportAt).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' }) : ''; }).catch(() => {});
     if (isAdmin()) renderTelegram().catch(e => say('tgNote', e.message));
@@ -703,7 +690,7 @@
     $('dqPanel').hidden = !isAdmin();
     if (isAdmin()) renderDataQuality().catch(e => say('dqNote', e.message));
     renderLearned().catch(() => {});
-    for (const f of ['addEmployee', 'addAdmin', 'messageForm']) $(f).hidden = f === 'messageForm' ? !canWrite() : !isAdmin();
+    $('messageForm').hidden = !canWrite();
   }
   // ---------- إغلاق الفروع على طلبات (Karim 01-11) ----------
   let closureRows = [];
@@ -938,13 +925,7 @@
   }
   const btn = (text, fn, cls = 'ghost small') => { const b = h('button', { type: 'button', className: cls === 'danger' ? 'danger small' : cls, textContent: text }); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
   async function act(note, fn, done) { try { await fn(); say(note, done); renderManage(); } catch (e) { say(note, ERR[e.message] || e.message); } }
-  $('addEmployee').onsubmit = async e => {
-    e.preventDefault(); const f = e.target;
-    if (!/^\d+$/.test(f.elements.pin.value)) return say('employeeMessage', 'الباسورد أرقام بس');
-    await act('employeeMessage', () => api('/api/employees', { method: 'POST', body: { name: f.elements.name.value.trim(), employeeCode: f.elements.code.value.trim(), pin: f.elements.pin.value, pinConfirmation: f.elements.pin2.value } }), 'اتضاف الموظف');
-    f.reset();
-  };
-  $('addAdmin').onsubmit = async e => { e.preventDefault(); const f = e.target; await act('adminMessage', () => api('/api/admin-access', { method: 'POST', body: { name: f.elements.name.value.trim(), role: f.elements.role.value, password: f.elements.password.value, confirmation: f.elements.password2.value } }), 'اتضاف المستخدم'); f.reset(); };
+  USERS.bind();
   $('messageForm').onsubmit = async e => {
     e.preventDefault(); const f = e.target;
     try { const r = await api('/api/messages', { method: 'POST', body: { id: crypto.randomUUID(), title: f.elements.title.value.trim(), message: f.elements.message.value.trim(), priority: f.elements.priority.value, hours: Number(f.elements.hours.value), recipients: f.elements.to.value === 'all' ? 'all' : [Number(f.elements.to.value)] } }); say('messageNote', 'اتبعتت لـ ' + r.recipients + ' موظف'); f.reset(); renderManage(); } catch (x) { say('messageNote', x.message); }
@@ -1151,7 +1132,7 @@
   // Seven sections across the top; each has its own pages as tabs under it. One period (from–to) for every page that has one.
   const VIEWS = { home: ['الرئيسية', null], performance: ['أداء الفروع والكول سنتر', () => PERFORMANCE.render()], now: ['الكول سنتر الآن', null],
     day: ['الكول سنتر: اليوم', () => Promise.all([renderDay(), renderHours(), renderCalls(), DAILY.render(state.to), AGENTS.renderRecon()])], team: ['أداء الموظفين', () => Promise.all([renderTeam(), AGENTS.renderStaff()])], profile: ['ملف الموظف', renderProfile],
-    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses(), AGENTS.renderUnanswered()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => ROSTER.render()], forecast: ['التوقع والاحتياج', () => FC.render()], arabicssData: ['بيانات أرابيكس', () => ARB.render()],
+    breaks: ['البريك والحضور ونهاية الشيفت', () => Promise.all([refreshRequests(), renderAttendance(), renderShifts()])], missed: ['المكالمات الفائتة', () => Promise.all([renderMissed(), AGENTS.renderMisses(), AGENTS.renderUnanswered()])], reasons: ['أسباب المكالمات', () => Promise.all([REASONS.render(), AGENTS.renderConversion()])], roster: ['جدول مواعيد الموظفين', () => { if (!importsMounted && canWrite()) { importsMounted = true; IMPORTS.mount($('rosterImports'), { onSaved: () => ROSTER.render() }); } return ROSTER.render(); }], forecast: ['التوقع والاحتياج', () => FC.render()], arabicssData: ['بيانات أرابيكس', () => ARB.render()],
     branchesNow: ['الفروع الآن', null], transferLive: ['التحويلات لايف', () => TL.refresh()], transfer: ['تحويل وضرب الأوردرات: طلبات والموقع', () => Promise.all([SITE.renderTalabat(), SITE.renderTransfer(), OR.renderEntry()])], transferReport: ['مراجعة التحويل الآلي', () => Promise.all([renderAutoReasons(), renderPriceDiffs()])], trend: ['على مدار الوقت', () => TREND.render(state.day, state.to)],
     sales: ['المبيعات', () => INS.renderSales()], branches: ['الفروع', () => Promise.all([KPI.render(), renderClosures(), OR.renderBranches(), INS.renderBranch(), SITE.renderBranches()])],
     cancels: ['الإلغاءات', () => Promise.all([OR.renderCancels(), SITE.renderBranchTalabatCancels(), INS.renderCancelOwners()])],
@@ -1175,9 +1156,23 @@
   }
   $('sections').onclick = e => { const sec = e.target.closest('[data-section]')?.dataset.section; if (sec) show(lastIn[sec]); };
   const periodText = () => state.day === state.to ? 'يوم ' + state.day : 'من ' + state.day + ' إلى ' + state.to;
+  // Karim 12-15 (permissions): a person with a permission list sees only the pages those permissions open (the server enforces the same by route).
+  const VIEW_PERM = { home: 'live', now: 'live', transferLive: 'ops', branchesNow: 'ops', day: 'reports', trend: 'reports', forecast: 'reports', missed: 'reports', reasons: 'reports', kpi: 'reports', performance: 'reports', exports: 'reports', sales: 'reports', arabicssData: 'reports', team: 'reports', profile: 'reports',
+    followup: 'qa', qa: 'qa', roster: 'roster', breaks: 'breaks', messages: 'messages', cs: 'cs', people: ['users', 'messages'], system: 'settings', telegram: 'settings', cancels: 'ops', auto: 'ops', bot: 'ops', branches: 'ops', transfer: 'ops', transferReport: 'ops' };
+  const canView = v => { const need = VIEW_PERM[v]; if (!who?.perms || !need) return true; return [].concat(need).some(k => who.perms.includes(k) || who.perms.includes(k + '.edit')); };
+  const firstView = () => ['home', ...Object.keys(VIEWS)].find(v => VIEWS[v] && canView(v)) || 'guide';
+  function applyNav() {
+    for (const b of document.querySelectorAll('#nav [data-view]')) b.hidden = !canView(b.dataset.view);
+    for (const b of document.querySelectorAll('#sections [data-section]')) {
+      const sec = b.dataset.section, ok = Object.keys(SECTION_OF).filter(v => SECTION_OF[v] === sec && v !== 'guide' && canView(v));
+      b.hidden = !ok.length;
+      if (ok.length && !canView(lastIn[sec])) lastIn[sec] = ok[0];
+    }
+  }
   async function show(view, force = false) {
     view = ALIAS[view] || view;
     if (!VIEWS[view]) view = 'home';
+    if (!canView(view)) view = firstView();
     if (csOnly()) view = 'cs';
     state.view = view;
     const sec = SECTION_OF[view] || 'calls'; lastIn[sec] = view; if (sec !== state.section) setSection(sec);
@@ -1235,7 +1230,7 @@
   // الفروع الآن: timers every second, the summary every 5 seconds; elsewhere only the late badge, every 30 seconds.
   let boardBusy = false, boardAt = 0;
   setInterval(() => {
-    if (!token || document.hidden || csOnly()) return;
+    if (!token || document.hidden || csOnly() || !canView('branchesNow')) return;
     if (liveOn('branchesNow')) OR.tickBoard();
     const every = liveOn('branchesNow') ? 10000 : 60000;
     if (boardBusy || Date.now() - boardAt < every) return;
@@ -1275,6 +1270,7 @@
     document.body.classList.toggle('cs-only', csOnly());
     $('dayTo').value = state.to; $('dayTo').max = cairoToday(); $('day').value = state.day; $('day').max = cairoToday(); $('dayNext').disabled = true;
     if (csOnly()) return show('cs');
+    applyNav();
     await loadEmployees();
     refreshRequests();
     show(decodeURIComponent(location.hash.slice(1)) || 'home');

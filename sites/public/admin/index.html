@@ -335,6 +335,7 @@
         <p class="muted">المشرفين يكتبوا شيفت كل موظف للأسبوع: زي 16-24 أو 9:30-17 (لو الشيفت بيعدّي نص الليل اكتب النهاية عادي زي 18-2)، أو «إجازة». منه بيتحسب التأخير والخروج بدري والغياب والالتزام بالشيفت والفائتة وقت غياب الموظف.</p>
         <div class="inline"><button type="button" class="ghost" id="rosterPrev">‹ الأسبوع اللي فات</button><button type="button" class="ghost" id="rosterNext">الأسبوع اللي جاي ›</button><button type="button" class="ghost" id="rosterCopy">انسخ الأسبوع اللي فات</button><button type="button" id="rosterSave">حفظ</button><span class="muted" id="rosterMsg"></span></div>
         <div id="rosterTable" style="overflow:auto;margin-top:10px"></div></article>
+      <div id="rosterImports"></div>
     </section>
     <section id="view-qa" class="view page" hidden>
       <div id="qaCards" class="cards"></div>
@@ -405,6 +406,18 @@
 
     <section id="view-people" class="view page" hidden>
       <div id="manageCards" class="cards"></div>
+      <article class="panel" id="usersPanel" hidden><h2>المستخدمين</h2>
+        <div id="usersCards" class="cards"></div>
+        <form id="addUser" class="inline">
+          <input aria-label="الاسم" name="name" placeholder="الاسم" required><input aria-label="الكود" name="code" placeholder="الكود (للمكالمات)">
+          <input aria-label="باسورد المكالمات (أرقام)" name="pin" type="password" inputmode="numeric" placeholder="باسورد المكالمات (أرقام)"><input aria-label="باسورد دخول الإدارة" name="password" type="password" placeholder="باسورد دخول الإدارة (6 أو أكتر)">
+          <select name="preset" id="usersPreset" aria-label="الصلاحيات"></select>
+          <button type="submit">إضافة</button>
+        </form>
+        <p id="usersNote" class="muted" role="status"></p>
+        <div id="usersTable"></div>
+      </article>
+      <div id="legacyUsers" hidden>
       <article class="panel"><h2>الموظفون</h2>
         <form id="addEmployee" class="inline">
           <input aria-label="الاسم" name="name" placeholder="الاسم" required><input aria-label="الكود" name="code" placeholder="الكود" required>
@@ -424,6 +437,7 @@
         <p id="adminMessage" class="muted" role="status"></p>
         <div id="adminsTable"></div>
       </article>
+      </div>
       <article class="panel" id="desksPanel"><h2>توحيد الأسماء مع Apex</h2>
         <p class="muted">قدام كل موظف اختار اسمه في Apex، عشان الأوردرات اللي ضربها تتنسب له في كل التقارير (ضرب الأوردرات، والإلغاءات، وأوردرات الموقع).</p>
         <div id="desksTable"></div>
@@ -656,6 +670,8 @@
 <script src="kpi.js?v=5"></script>
 <script src="bot.js?v=1"></script>
 <script src="roster.js?v=1"></script>
+<script src="users.js?v=1"></script>
+<script src="imports.js?v=1"></script>
 <script src="qa.js?v=3"></script>
 <script src="cs.js?v=5"></script>
 <script src="reasons.js?v=7"></script>
@@ -671,7 +687,7 @@
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=4"></script>
 <script src="page-head.js?v=4"></script>
-<script src="app.js?v=96"></script>
+<script src="app.js?v=97"></script>
 </body>
 </html>
 

@@ -125,8 +125,10 @@ function setup(app) {
     const book = await ordersBook(day), names = new Map((await db.prepare('SELECT apex_name, employee_id FROM apex_names').all()).map(r => [r.apex_name, r.employee_id]));
     const plat = await platformPhones(day);
     const roster = new Map((await db.prepare('SELECT * FROM roster WHERE day = ?').all(day)).map(r => [r.employee_id, r]));
+    // The fingerprint report fills in only the employees with no Marsad session that day (Karim 12-15).
+    const punch = new Map((await db.prepare('SELECT * FROM punch_days WHERE day = ?').all(day).catch(() => [])).map(r => [r.employee_id, r]));
     const per = new Map(), E = id => per.get(id) || per.set(id, { employeeId: id, answered: 0, orderCalls: 0, converted: 0, revenue: 0, entered: 0, repeat: 0, waitSum: 0, waitN: 0,
-      missedAvailable: 0, missedOverBreak: 0, missedAway: 0, rosterDays: 0, absentDays: 0, lateDays: 0, lateMinutes: 0, earlyMinutes: 0, shiftSeconds: 0, workedInShift: 0 }).get(id);
+      missedAvailable: 0, missedOverBreak: 0, missedAway: 0, rosterDays: 0, absentDays: 0, punchDays: 0, lateDays: 0, lateMinutes: 0, earlyMinutes: 0, shiftSeconds: 0, workedInShift: 0 }).get(id);
     const digits = v => String(v || '').replace(/\D/g, '');
 
     // Calls answered by each employee, with the customer's key and wait.
@@ -194,8 +196,18 @@ function setup(app) {
     for (const [id, r] of roster) {
       if (r.off) continue;
       const w = shiftOf.get(id); if (!w) continue;
-      const e = E(id); e.rosterDays++; e.shiftSeconds += (w.end - w.start) / 1000;
+      const e = E(id); e.rosterDays++;
       const mine = sessions.filter(s => s.employeeId === id && s.workStartedAt != null);
+      const pn = punch.get(id);
+      if (!mine.length && pn?.first_in != null) {
+        // No Marsad record: the fingerprint says he came. Late start and early leave from it; his working share of the shift is unknown, so the day stays out of the shift-share figure.
+        e.punchDays++;
+        const late = (pn.first_in - w.start) / 60000;
+        if (late > LATE_GRACE_MIN) { e.lateDays++; e.lateMinutes += Math.round(late); }
+        if (pn.last_out != null && pn.last_out < w.end - LATE_GRACE_MIN * 60000 && pn.last_out < now) e.earlyMinutes += Math.round((w.end - pn.last_out) / 60000);
+        continue;
+      }
+      e.shiftSeconds += (w.end - w.start) / 1000;
       if (!mine.length) { e.absentDays++; continue; }
       const first = Math.min(...mine.map(s => s.workStartedAt));
       const late = (first - w.start) / 60000;
@@ -240,7 +252,7 @@ function setup(app) {
     const employees = [...by.values()].map(e => ({ employeeId: e.employeeId, converted: e.converted, conversionPct: pct(e.converted, base(e)), convBase: base(e), answered: e.answered, orderCalls: e.orderCalls, revenue: Math.round(e.revenue),
       entered: e.entered, fcrPct: e.answered ? r1(100 - e.repeat / e.answered * 100) : null, repeat: e.repeat, avgAnswerWait: e.waitN ? r1(e.waitSum / e.waitN) : null,
       missedAvailable: e.missedAvailable, missedOverBreak: e.missedOverBreak, missedAway: e.missedAway, missedMine: e.missedAvailable + e.missedOverBreak + e.missedAway,
-      rosterDays: e.rosterDays, absentDays: e.absentDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
+      rosterDays: e.rosterDays, absentDays: e.absentDays, punchDays: e.punchDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
       adherencePct: e.shiftSeconds ? r1(Math.min(100, e.workedInShift / e.shiftSeconds * 100)) : null }));
     return { days: days.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
       missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), linkedDays: team.linkedDays }, employees };
