@@ -31,9 +31,9 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   ];
 
   const staffRows = (d, tr, lk) => {
-    const T = new Map(((tr && tr.agents) || []).map(a => [a.key || a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
+    const T = new Map(((tr && tr.agents) || []).map(a => [a.key || a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.key || a.ext, a]));
     return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.key || a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.key || a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.key || a.ext)?.endedByAgent ?? 0,
-      rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
+      rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, qaPct: L.get(a.key || a.ext)?.qaPct ?? null, evaluated: L.get(a.key || a.ext)?.evaluated ?? 0, withOrder: L.get(a.key || a.ext)?.withOrder ?? 0, withComplaint: L.get(a.key || a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.key || a.ext)?.repeatCalls ?? 0 }));
   };
   // Karim 12-15: تفاصيل المكالمات اللي رنّت على الموظف وهو فاضي ومردّش (من تتبع أرابيكس نفسه)
   function rangDetails(ext, day, from, to) {

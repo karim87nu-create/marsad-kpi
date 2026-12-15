@@ -344,7 +344,10 @@ function setup(app) {
     const conversion = { hotlineOrders: Number.isFinite(hotline) ? hotline : null, answered: rep ? rep.answered : null, calls: rep ? rep.calls : null };
     const csr = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null);
     let recordingsRoot = null; try { recordingsRoot = JSON.parse(csr?.value || '{}').recordingsRoot || null; } catch {}
-    return { day, conversion, recordingsRoot, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls }), serverNow: iso(ctx.now) };
+    const lw = dayWindow(day);
+    const lown = (await db.prepare("SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.extension != '' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?").all(lw.end, lw.start).catch(() => [])).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
+    const lOwner = ownerFinder(lown), lNames = new Map(lown.map(r => [r.eid, r.name]));
+    return { day, conversion, recordingsRoot, ...linkDay({ traces, orders, complaints, missed: fol ? JSON.parse(fol.data) : [], quality, names }, { repeatAlert: TUNE.linkRepeatCalls, ownerAt: lOwner, nameAt: (e, at) => lNames.get(lOwner(e, at)) || '' }), serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: the stored call traces, read two ways: why calls were missed, and calls caused by order delays.

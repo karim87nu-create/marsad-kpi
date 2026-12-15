@@ -5,7 +5,7 @@ import { phoneHash } from './call-traces.js';
 
 // traces: call_traces records; orders: [{ who, source, ref, status }] online orders of the day (hash of the customer's phone);
 // complaints: [{ phone, platform, complaintType, orderNo }]; missed: follow items [{ caller, status }]; names: { ext: name }
-export function linkDay({ traces = [], orders = [], complaints = [], missed = [], quality = [], names = {} }, { repeatAlert = 3 } = {}) {
+export function linkDay({ traces = [], orders = [], complaints = [], missed = [], quality = [], names = {} }, { repeatAlert = 3, ownerAt = () => null, nameAt = () => '' } = {}) {
   const orderBy = new Map(), cmpBy = new Map(), missedBy = new Map();
   for (const o of orders) if (o.who) (orderBy.get(o.who) || orderBy.set(o.who, []).get(o.who)).push(o);
   for (const c of complaints) { const h = phoneHash(c.phone); if (h) (cmpBy.get(h) || cmpBy.set(h, []).get(h)).push(c); }
@@ -14,7 +14,7 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
   for (const q of quality) { const h = phoneHash(q.phone); if (h && Number.isFinite(q.pct)) (qaBy.get(h) || qaBy.set(h, []).get(h)).push(q.pct); }
   const byCust = new Map();
   for (const t of traces) if (t && t.who) (byCust.get(t.who) || byCust.set(t.who, []).get(t.who)).push(t);
-  const agents = new Map(), ag = ext => { if (!agents.has(ext)) agents.set(ext, { ext, name: names[ext] || '', answered: 0, withOrder: 0, withComplaint: 0, repeatCalls: 0, evaluated: 0, qaSum: 0 }); return agents.get(ext); };
+  const agents = new Map(), ag = (ext, at) => { const eid = ownerAt(ext, at), key = ext + '#' + (eid ?? ''); if (!agents.has(key)) agents.set(key, { key, ext, employeeId: eid ?? null, name: nameAt(ext, at) || names[ext] || '', answered: 0, withOrder: 0, withComplaint: 0, repeatCalls: 0, evaluated: 0, qaSum: 0 }); return agents.get(key); };
   const day = { calls: traces.length, customers: byCust.size, repeatCustomers: 0, callsFromOnlineOrderCustomers: 0, onlineOrderCustomers: 0, complaintCustomers: 0, evaluatedCustomers: qaBy.size, missedAndCalled: 0, handedAround: 0 };
   const repeat = [];
   for (const [who, list] of byCust) {
@@ -25,11 +25,11 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
     if (missedBy.has(who)) day.missedAndCalled++;
     const exts = [...new Set(list.map(t => t.ext).filter(Boolean))];
     if (exts.length > 1) day.handedAround++;
-    for (const t of list) if (t.ext) { const a = ag(t.ext); a.answered++; if (ord.length) a.withOrder++; if (cmp.length) a.withComplaint++; if (list.length > 1) a.repeatCalls++;
+    for (const t of list) if (t.ext) { const a = ag(t.ext, t.at); a.answered++; if (ord.length) a.withOrder++; if (cmp.length) a.withComplaint++; if (list.length > 1) a.repeatCalls++;
       const q = qaBy.get(who); if (q && t.by !== 'abandoned') { a.evaluated++; a.qaSum += q.reduce((x, y) => x + y, 0) / q.length; } }
     if (list.length > 1) {
       day.repeatCustomers++;
-      repeat.push({ who: who.slice(0, 8), phone: (list.find(t => t.ph) || {}).ph || '', calls: list.length, answered: list.filter(t => t.ext).length, abandoned: list.filter(t => !t.ext).length, agents: exts.map(e => names[e] || e),
+      repeat.push({ who: who.slice(0, 8), phone: (list.find(t => t.ph) || {}).ph || '', calls: list.length, answered: list.filter(t => t.ext).length, abandoned: list.filter(t => !t.ext).length, agents: exts.map(e => nameAt(e, (list.find(t => t.ext === e) || {}).at) || names[e] || e),
         onlineOrder: ord.length ? ord.map(o => o.status).filter(Boolean).slice(0, 2).join('، ') || 'عنده أوردر أونلاين' : null, complaint: cmp.length > 0, firstAt: list[0].at, lastAt: list[list.length - 1].at,
         endedByAgent: list.filter(t => t.by === 'agent').length });
     }
