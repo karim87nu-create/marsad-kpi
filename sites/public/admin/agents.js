@@ -44,10 +44,16 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       try {
         const d = await api('/api/insights-day?day=' + day);
         const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && !r.busy) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)));
-        table(body, [{ title: 'الساعة', get: c => c.at, show: c => clockOf(c.at), type: 'num' }, { title: 'الطابور', get: c => c.queue || '—' },
+        table(body, [{ title: 'الساعة (توقيت القاهرة)', get: c => c.at, show: c => new Date(c.at).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false }), type: 'num' }, { title: 'الطابور', get: c => c.queue || '—' },
           { title: 'اللي حصل', get: c => c.answeredBy ? 'اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) : 'العميل قفل ومحدش رد', type: 'text' },
           { title: 'استنى (ثانية)', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : number.format(c.gave), type: 'num' },
-          { title: 'رنّت على (من خطوات أرابيكس)', get: c => c.rang.length, show: c => c.rang.map(r => { const st = (c.path || []).filter(x => x.kind === 'ring' && String(x.ext) === String(r.ext)); const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' }; return (r.name || r.ext) + (r.busy ? ' (مشغول)' : '') + st.map(x => ' — ' + [x.st && ST[x.st] ? 'حالته وقتها: ' + ST[x.st] : '', x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', x.t ? 'الساعة ' + (/\d{2}:\d{2}:\d{2}/.exec(String(x.t)) || [''])[0] : ''].filter(Boolean).join('، ')).join(' | '); }).join('\n'), type: 'text' }], rows, { empty: 'مفيش تفاصيل محفوظة للمكالمات دي' });
+          { title: 'مسار الرنين بالترتيب (من أرابيكس)', get: c => c.rang.length, type: 'text', show: c => {
+            const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' }, clk = t => (/\d{2}:\d{2}:\d{2}/.exec(String(t || '')) || [''])[0];
+            const steps = (c.path || []).filter(x => x.kind === 'ring' || x.kind === 'connect');
+            const box = document.createElement('div');
+            if (!steps.length) { box.textContent = c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (مشغول)' : '')).join('، ') + ' — تفاصيل الخطوات مش محفوظة'; return box; }
+            for (const x of steps) { const nm = x.name || x.who || x.ext, d = document.createElement('div'); d.textContent = (x.kind === 'connect' ? 'اتردّ عليها: ' : 'رنّت على ') + nm + ' — ' + [clk(x.t) && 'الساعة ' + clk(x.t), x.kind === 'ring' && x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', x.kind === 'connect' && x.ringMs ? 'رنّت ' + sec(x.ringMs) : '', x.st && ST[x.st] ? 'حالته وقتها: ' + ST[x.st] : ''].filter(Boolean).join('، '); box.append(d); }
+            return box; } }], rows, { empty: 'مفيش تفاصيل محفوظة للمكالمات دي' });
       } catch (e) { body.textContent = 'تعذّر قراءة التفاصيل: ' + (e.message || e); }
     });
     return box;
