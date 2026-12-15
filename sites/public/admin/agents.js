@@ -118,9 +118,15 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     box.replaceChildren(...list.map(c => {
       const row = el('details', 'lost-row ' + (c.kind === 'refused' ? 'is-refused' : isAfter(c) ? 'is-after' : 'is-missed'));
       const sum = el('summary');
-      const who = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
+      const STS = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'بريك', loggedout: 'خارج' }, secOf = d => d ? String(d).replace('s', ' ث') : '';
+      const seq = (c.path || []).filter(x => x.kind === 'ring' || x.kind === 'connect').map(x => {
+        const nm = x.name || x.who || x.ext;
+        if (x.kind === 'connect') return 'رد: ' + nm + (x.ringMs ? ' بعد ' + sec(x.ringMs) : '');
+        return nm + ' (' + (STS[x.st] || 'حالته مش مسجلة') + (x.action === 'cutoff' ? ') رنّت لحد ما العميل قفل' : (x.dur ? ') رنّت ' + secOf(x.dur) : ')'));
+      });
+      const who = seq.length ? seq.join(' ← ') : c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       sum.append(el('b', 'lost-time', clockOf(c.at)), pill(c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) ? '' : 'warn'),
-        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'رنّت على: ' + who), el('span', 'lost-why muted', c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
+        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', 'الترتيب: ' + who), el('span', 'lost-why muted', c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
       const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
