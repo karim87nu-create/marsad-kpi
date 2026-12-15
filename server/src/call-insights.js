@@ -5,11 +5,12 @@ import { isOperating, cairoToUtc, parseDate, addDays } from './time.js';
 
 export const MISS_CAUSES = {
   afterHours: 'برّه ساعات الشغل', quick: 'العميل قفل بسرعة', nobody: 'جوه ساعات الشغل ومفيش موظف مسجّل دخول على الطابور', freeNotRung: 'موظف متاح والمكالمة ماتوزّعتش عليه', refused: 'موظف رفض المكالمة', ringedNoAnswer: 'رنّ على موظف ومردّش',
+  passedOn: 'رنّت على موظف فاضي ومردّش، وفلان تاني رد عليها',
   busy: 'كل الموظفين على مكالمات', breaks: 'الموظفين على بريك والطابور مستني', other: 'سبب غير واضح',
 };
 // Karim 12-12 «يعني اي مدى صحة الأسباب / مين اللي قفل»: how sure each cause is, and who closed the line, both from the trace itself.
 //   sure = read straight from the call's own path (ring / refusal / hang-up time); team = from the team's state at that moment; guess = inferred, no direct evidence.
-export const CAUSE_SURE = { afterHours: 'sure', quick: 'sure', refused: 'sure', ringedNoAnswer: 'sure', nobody: 'team', freeNotRung: 'team', breaks: 'team', busy: 'team', other: 'guess' };
+export const CAUSE_SURE = { passedOn: 'sure', afterHours: 'sure', quick: 'sure', refused: 'sure', ringedNoAnswer: 'sure', nobody: 'team', freeNotRung: 'team', breaks: 'team', busy: 'team', other: 'guess' };
 export const SURE_LABEL = { both: 'مؤكد من مصدرين (أرابيكس + مرصد)', sure: 'مؤكد من مسار المكالمة', team: 'من حالة الفريق وقتها', guess: 'تقدير', clash: 'أرابيكس ومرصد مش متفقين' };
 export function endedBy(t) {
   const quit = (t.path || []).some(x => x && x.kind === 'abandon');
@@ -31,13 +32,15 @@ export function missCause(t, { quickSec = 10 } = {}) {
   return 'other';
 }
 // Each lost call with its ring path: who it rang at (and who of them was already on a call), for the missed-calls page.
+// Karim 12-15: a call that rang a FREE (not busy) employee who did not answer, then went on and someone else answered, is listed with the refusals too.
+export const passedOn = t => !!t && !!t.ext && (t.rang || []).some(e => e !== t.ext && !(t.busy || []).includes(e));
 export function lostCalls(traces, names = {}, opts = {}) {
-  return traces.filter(t => t && !t.ext && t.by !== 'agent').map(t => {
-    const c = missCause(t, opts), busy = new Set(t.busy || []);
-    return { u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
+  return traces.filter(t => t && ((!t.ext && t.by !== 'agent') || passedOn(t))).map(t => {
+    const passed = !!t.ext, c = passed ? 'passedOn' : missCause(t, opts), busy = new Set(t.busy || []);
+    return { answeredBy: passed ? { ext: t.ext, name: names[t.ext] || '' } : null, u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' || passed ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
       rang: (t.rang || []).map(e => ({ ext: e, name: names[e] || '', busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
       path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? names[String(x.ext)] || '' : undefined })) };
-  }).sort((a, b) => b.at - a.at).slice(0, 300);
+  }).sort((a, b) => b.at - a.at).slice(0, 400);
 }
 export function summarizeMisses(traces, opts = {}) {
   const missed = traces.filter(t => t && !t.ext && t.by !== 'agent'), causes = {}, byHour = {};
@@ -47,7 +50,8 @@ export function summarizeMisses(traces, opts = {}) {
   }
   const list = Object.entries(causes).map(([k, n]) => ({ key: k, label: MISS_CAUSES[k], n, pct: missed.length ? Math.round(100 * n / missed.length) : 0, real: k !== 'quick' && k !== 'afterHours', sure: CAUSE_SURE[k], sureLabel: SURE_LABEL[CAUSE_SURE[k]] })).sort((a, b) => b.n - a.n);
   const refusals = causes.refused || 0;   // Karim 12-12: every lost call is either missed or refused by an employee, from Arabicss's own trace
-  return { missed: missed.length - refusals, refused: refusals, lost: missed.length, causes: list, byHour: Object.entries(byHour).sort().map(([h, c]) => ({ hour: Number(h), ...c })) };
+  const passed = traces.filter(passedOn).length;
+  return { missed: missed.length - refusals, refused: refusals, passedOn: passed, lost: missed.length, causes: list, byHour: Object.entries(byHour).sort().map(([h, c]) => ({ hour: Number(h), ...c })) };
 }
 
 // orders: [{ who, source, ref, branch, createdAt, deliveredAt, cancelled }] — which stage was each customer's order in when he called?
@@ -90,7 +94,7 @@ export function corroborate(lost, { day, roster = [], sessions = [] } = {}) {
       if (scheduled > 0 && marsadIn === 0) { note = 'الجدول فيه ' + scheduled + ' موظف في الوقت ده ومحدش منهم دخل على مرصد ولا أرابيكس: غياب أو تأخير فعلي.'; sure = 'both'; }
       else if (scheduled === 0 && marsadIn === 0) { note = 'مفيش حد في جدول المواعيد في الوقت ده: ثغرة في الجدول مش تقصير موظف.'; sure = 'both'; }
       else if (marsadIn > 0) { note = 'مرصد شايف ' + marsadIn + ' موظف شغّال وأرابيكس شايف ولا حد على الطابور: راجع تسجيل الدخول على الطابور.'; sure = 'clash'; }
-    } else if (c.cause !== 'afterHours' && c.cause !== 'quick') {
+    } else if (c.cause !== 'afterHours' && c.cause !== 'quick' && c.cause !== 'passedOn') {
       if (!agree) { note = arabIn ? 'أرابيكس شايف ' + arabIn + ' موظف ومرصد مش شايف حد شغّال.' : 'مرصد شايف ' + marsadIn + ' موظف شغّال وأرابيكس مش شايف حد على الطابور.'; sure = 'clash'; }
       else if (sure === 'team' && marsadIn > 0) { note = 'أرابيكس ومرصد متفقين: ' + marsadIn + ' موظف شغّال.'; sure = 'both'; }
     }

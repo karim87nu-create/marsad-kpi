@@ -51,3 +51,11 @@ test('lost calls are cross-checked against the roster and Marsad sessions', asyn
   assert.equal(none[0].sure, 'clash'); assert.equal(none[1].sure, 'both');
   assert.equal(m.corroborate([{ at, cause: 'nobody', sure: 'team', team: {} }], { day, roster: [{ start: '12:00', end: '20:00', off: 1 }], sessions: [] })[0].cross.scheduled, 0);
 });
+test('a call that rang a free employee and was answered by someone else is listed as refused; busy ones are not', async () => {
+  const m = await import('../src/call-insights.js');
+  const base = { u: 'a', at: 1e12 + 43200000, by: 'caller', team: { available: 2, onCall: 0, onBreak: 0, out: 0, other: 0 }, refused: 0, declined: 0, path: [] };
+  const free = { ...base, ext: '2', rang: ['1', '2'], busy: [] }, busy = { ...base, u: 'b', ext: '2', rang: ['1', '2'], busy: ['1'] }, mine = { ...base, u: 'c', ext: '1', rang: ['1'], busy: [] };
+  const l = m.lostCalls([free, busy, mine], { 2: 'منى' });
+  assert.equal(l.length, 1); assert.equal(l[0].kind, 'refused'); assert.equal(l[0].cause, 'passedOn'); assert.equal(l[0].answeredBy.name, 'منى');
+  assert.equal(m.summarizeMisses([free, busy, mine]).passedOn, 1); assert.equal(m.summarizeMisses([free, busy, mine]).refused, 0);
+});
