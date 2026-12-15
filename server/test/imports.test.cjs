@@ -43,3 +43,31 @@ test('fingerprint: a row per day, a row per punch (after-midnight belongs to the
   const matrix = T.parsePunches([['الاسم', 46371, 46372], ['منى', '12:30 - 19:00', '12:40\n18:30']]);
   assert.deepEqual(matrix.rows.map(r => [r.day, r.in, r.out]), [['2026-12-15', '2026-12-15 12:30', '2026-12-15 19:00'], ['2026-12-16', '2026-12-16 12:40', '2026-12-16 18:30']]);
 });
+
+test('real schedule file: dates row wins over weekday names, names column found, start-only shifts', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/real-schedule.json'), 'utf8'));
+  const r = T.parseRoster(rows, '2026-11-14');
+  assert.equal(r.layout, 'جدول بالتواريخ'); assert.equal(r.cells.length, 56); assert.equal(r.bad.length, 0);
+  assert.equal(new Set(r.cells.map(c => c.name)).size, 8);
+  assert.deepEqual(r.cells[0], { name: 'Menna yousef', day: '2026-11-14', start: '12:00', startOnly: true });
+  assert.equal(r.cells.filter(c => c.off).length, 7);
+  assert.deepEqual(T.shiftOf('09.00AM'), { start: '09:00', startOnly: true });
+});
+
+test('real fingerprint file: device status decides in/out, night shifts stay on their day, out-only days are reported', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/real-fingerprint.json'), 'utf8'));
+  const r = T.parsePunches(rows);
+  const a = r.rows.find(x => x.name === 'Abdomahmoud' && x.day === '2026-11-26');
+  assert.equal(a.in, '2026-11-26 16:52'); assert.equal(a.out, '2026-11-27 02:41');
+  const k = r.rows.find(x => x.name === 'karimM' && x.day === '2026-11-29'); assert.equal(k.in, '2026-11-29 14:15'); assert.equal(k.out, null);
+  assert.ok(r.bad.some(b => /karimM 2026-11-28/.test(b)));
+});
+
+test('.xls written by the fingerprint device (plain BIFF2 records) is read', async () => {
+  const rec = (t, body) => Buffer.concat([Buffer.from([t & 255, t >> 8, body.length & 255, body.length >> 8]), body]);
+  const lab = (r, c, s) => rec(4, Buffer.concat([Buffer.from([r & 255, 0, c & 255, 0, 0x41, 0, 0, s.length]), Buffer.from(s, 'latin1')]));
+  const buf = Buffer.concat([rec(0x809, Buffer.from([0, 0, 0x10, 0, 0, 0])), lab(0, 0, 'Name'), lab(0, 1, 'Date/Time'), lab(1, 0, 'karimM'), lab(1, 1, '26/11/2026 03:29:42 PM'), rec(0x0A, Buffer.alloc(0))]);
+  const w = {}; new Function('window', fs.readFileSync(path.join(__dirname, '../../sites/public/admin/xls-read.js'), 'utf8'))(w);
+  const rows = await w.MarsadXlsRead.rows({ arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
+  assert.deepEqual(rows, [['Name', 'Date/Time'], ['karimM', '26/11/2026 03:29:42 PM']]);
+});
