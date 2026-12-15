@@ -66,39 +66,51 @@ const clip = (from, to, w, now) => {
 
 // One business day. data = cleanAgentRows output; talk = {ext: seconds on answered calls}; calls = {ext: answered calls};
 // marsad = [{ext, name, from, to}] work sessions in Marsad (ms); opts = {now, breakFlagMin, openBreakMin}
-function buildAgentDay(day, data, { talk = {}, calls = {}, marsad = [] } = {}, { now = Date.now(), breakFlagMin = 90, openBreakMin = 180 } = {}) {
+// Karim 12-15: several people log in on the same Arabicss extension at different times (4338 was Zeinab in the morning and Yassin later), so Arabicss's
+// numbers are split by WHO held the extension at that moment, read from Marsad's own sessions on it. No match → the numbers stay on the bare extension.
+function ownerFinder(own = []) {
+  const by = new Map(); for (const r of own) { const k = String(r.ext); (by.get(k) || by.set(k, []).get(k)).push(r); }
+  return (ext, ms) => {
+    const list = by.get(String(ext)); if (!list || ms == null) return null;
+    if (new Set(list.map(r => r.eid)).size === 1) return list[0].eid;
+    const SLACK = 5 * 60000, inside = list.filter(r => r.from - SLACK <= ms && ms <= (r.to ?? Infinity) + SLACK).sort((a, b) => b.from - a.from)[0];
+    if (inside) return inside.eid;
+    return list.map(r => ({ r, d: ms < r.from ? r.from - ms : ms - (r.to ?? r.from) })).sort((a, b) => a.d - b.d)[0].r.eid;
+  };
+}
+function buildAgentDay(day, data, { talk = {}, calls = {}, marsad = [] } = {}, { now = Date.now(), breakFlagMin = 90, openBreakMin = 180, ownerAt = () => null } = {}) {
   const w = dayWindow(day), by = new Map();
-  const row = ext => { if (!by.has(ext)) by.set(ext, { ext, name: '', workSec: 0, breakSec: 0, longestBreakSec: 0, breaks: 0, openBreak: false, logins: 0, stillIn: false, marsadSec: 0, first: null, last: null }); return by.get(ext); };
+  const row = (ext, eid) => { const key = ext + '#' + (eid ?? ''); if (!by.has(key)) by.set(key, { key, ext, eid: eid ?? null, name: '', workSec: 0, breakSec: 0, longestBreakSec: 0, breaks: 0, openBreak: false, logins: 0, stillIn: false, marsadSec: 0, first: null, last: null }); return by.get(key); };
   for (const s of data.sessions) {
     const sec = clip(s.from, s.to, w, now); if (!sec) continue;
-    const r = row(s.ext); r.name = r.name || s.name; r.workSec += sec; r.logins++;
+    const r = row(s.ext, ownerAt(s.ext, s.from)); r.name = r.name || s.name; r.workSec += sec; r.logins++;
     r.first = r.first == null ? Math.max(s.from, w.start) : Math.min(r.first, Math.max(s.from, w.start));
     const end = Math.min(s.to == null ? now : s.to, w.end, now); r.last = r.last == null ? end : Math.max(r.last, end);
     if (s.to == null) r.stillIn = true;
   }
   for (const b of data.breaks) {
     const sec = clip(b.from, b.to, w, now); if (!sec) continue;
-    const r = row(b.ext); r.name = r.name || b.name; r.breakSec += sec; r.breaks++; r.longestBreakSec = Math.max(r.longestBreakSec, sec);
+    const r = row(b.ext, ownerAt(b.ext, b.from)); r.name = r.name || b.name; r.breakSec += sec; r.breaks++; r.longestBreakSec = Math.max(r.longestBreakSec, sec);
     if (b.to == null && sec >= openBreakMin * 60) r.openBreak = true;
   }
   for (const s of marsad) {
     const sec = clip(s.from, s.to, w, now); if (!sec) continue;
-    const r = row(String(s.ext)); r.name = r.name || s.name; r.marsadSec += sec; r.marsadSeen = true;
+    const r = row(String(s.ext), s.eid ?? null); r.name = r.name || s.name; r.marsadSec += sec; r.marsadSeen = true;
   }
   const agents = [...by.values()].map(r => {
-    const net = Math.max(0, r.workSec - r.breakSec), talkSec = talk[r.ext] || 0;
+    const net = Math.max(0, r.workSec - r.breakSec), talkSec = talk[r.key] ?? talk[r.ext] ?? 0;
     const flags = [];
     if (r.openBreak) flags.push('openBreak');
     else if (r.longestBreakSec >= breakFlagMin * 60) flags.push('longBreak');
     if (r.workSec && !r.marsadSeen) flags.push('arabicssOnly');
     if (!r.workSec && r.marsadSeen) flags.push('marsadOnly');
     if (r.workSec && r.marsadSeen && Math.abs(r.workSec - r.marsadSec) > 30 * 60) flags.push('hoursDiffer');
-    return { ext: r.ext, name: r.name, logins: r.logins, stillIn: r.stillIn, workSec: r.workSec, breakSec: r.breakSec, breaks: r.breaks, longestBreakSec: r.longestBreakSec,
-      netSec: net, talkSec, calls: calls[r.ext] || 0, occupancy: net ? Math.min(1, talkSec / net) : null, marsadSec: r.marsadSec, first: r.first, last: r.last, flags };
-  }).sort((a, b) => a.ext.localeCompare(b.ext));
+    return { key: r.key, ext: r.ext, employeeId: r.eid, name: r.name, logins: r.logins, stillIn: r.stillIn, workSec: r.workSec, breakSec: r.breakSec, breaks: r.breaks, longestBreakSec: r.longestBreakSec,
+      netSec: net, talkSec, calls: calls[r.key] ?? calls[r.ext] ?? 0, occupancy: net ? Math.min(1, talkSec / net) : null, marsadSec: r.marsadSec, first: r.first, last: r.last, flags };
+  }).sort((a, b) => a.ext.localeCompare(b.ext) || (a.first ?? 0) - (b.first ?? 0));
   const sum = f => agents.reduce((n, a) => n + a[f], 0), net = sum('netSec');
   return { day, agents, totals: { workSec: sum('workSec'), breakSec: sum('breakSec'), netSec: net, talkSec: sum('talkSec'), occupancy: net ? Math.min(1, sum('talkSec') / net) : null, flagged: agents.filter(a => a.flags.length).length } };
 }
 
 const validAgentDate = d => !!parseDate(d);
-export { cleanAgentRows, buildAgentDay, stamp, durationSeconds, validAgentDate, MAX_ROWS };
+export { ownerFinder, cleanAgentRows, buildAgentDay, stamp, durationSeconds, validAgentDate, MAX_ROWS };

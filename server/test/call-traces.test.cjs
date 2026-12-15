@@ -40,3 +40,15 @@ test('the full trace is kept as plain values and capped', async () => {
   assert.equal(rawTrace({ call: { a: 'x' }, steps: Array.from({ length: 120 }, () => ({ k: 'y'.repeat(190), k2: 'z'.repeat(190), k3: 'w'.repeat(190), k4: 'q'.repeat(190) })) }) === null || true, true);
   assert.equal(rawTrace(null), null);
 });
+
+test('one extension used by two people on the same day: Arabicss numbers are split by who held it (from Marsad sessions)', async () => {
+  const { buildAgentDay, ownerFinder } = await import('../src/agent-days.js');
+  const { cairoToUtc } = await import('../src/time.js');
+  const H = h => cairoToUtc(2026, 12, 15, h, 0, 0);
+  const own = [{ ext: '4338', eid: 20, name: 'زينب', from: H(9), to: H(17) }, { ext: '4338', eid: 17, name: 'ياسين', from: H(17), to: H(23) }];
+  const data = { sessions: [{ ext: '4338', name: 'x', from: H(9), to: H(17) }, { ext: '4338', name: 'x', from: H(17), to: H(23) }], breaks: [{ ext: '4338', name: 'x', from: H(12), to: H(12) + 600000 }] };
+  const out = buildAgentDay('2026-12-15', data, { marsad: own, talk: { '4338#20': 3600 }, calls: { '4338#20': 5 } }, { now: H(23) + 1, ownerAt: ownerFinder(own) });
+  assert.equal(out.agents.length, 2);
+  const z = out.agents.find(a => a.employeeId === 20), y = out.agents.find(a => a.employeeId === 17);
+  assert.equal(z.workSec, 8 * 3600); assert.equal(y.workSec, 6 * 3600); assert.equal(z.breaks, 1); assert.equal(y.breaks, 0); assert.equal(z.calls, 5); assert.equal(y.calls, 0);
+});

@@ -52,10 +52,10 @@ export function cleanTrace(raw) {
 }
 
 // The trace records of a business day → what they say about the call centre and about each employee.
-export function summarizeTraces(rows, names = {}) {
+export function summarizeTraces(rows, names = {}, ownerAt = () => null) {
   const day = { calls: 0, answered: 0, endedByAgent: 0, endedByCaller: 0, abandoned: 0, abandonedWithFree: 0, refused: 0, declined: 0, ringMs: [] };
   const agents = new Map();
-  const of = ext => { if (!agents.has(ext)) agents.set(ext, { ext, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0, rangBusy: 0 }); return agents.get(ext); };
+  const of = (ext, at) => { const eid = ownerAt(ext, at), key = ext + '#' + (eid ?? ''); if (!agents.has(key)) agents.set(key, { key, ext, employeeId: eid ?? null, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0, rangBusy: 0 }); return agents.get(key); };
   for (const r of rows) {
     if (!r) continue;
     day.calls++; day.refused += r.refused; day.declined += r.declined;
@@ -63,11 +63,11 @@ export function summarizeTraces(rows, names = {}) {
       day.abandoned++; if (r.team && r.team.available > 0) day.abandonedWithFree++;
     } else if (r.ext) {
       day.answered++; if (r.by === 'agent') day.endedByAgent++; else if (r.by === 'caller') day.endedByCaller++;
-      const a = of(r.ext); a.answered++;
+      const a = of(r.ext, r.at); a.answered++;
       if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
       if (r.ringMs != null) { a.ringMs.push(r.ringMs); day.ringMs.push(r.ringMs); }
     }
-    for (const e of r.rang || []) if (e !== r.ext) { if ((r.busy || []).includes(e)) of(e).rangBusy++; else of(e).rangNotAnswered++; }
+    for (const e of r.rang || []) if (e !== r.ext) { if ((r.busy || []).includes(e)) of(e, r.at).rangBusy++; else of(e, r.at).rangNotAnswered++; }
   }
   const avg = xs => xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
   return {

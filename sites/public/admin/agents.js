@@ -31,19 +31,19 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   ];
 
   const staffRows = (d, tr, lk) => {
-    const T = new Map(((tr && tr.agents) || []).map(a => [a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
-    return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.ext)?.endedByAgent ?? 0,
-      rangNotAnswered: T.get(a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.ext)?.rangBusy ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
+    const T = new Map(((tr && tr.agents) || []).map(a => [a.key || a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.ext, a]));
+    return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.key || a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.key || a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.key || a.ext)?.endedByAgent ?? 0,
+      rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, qaPct: L.get(a.ext)?.qaPct ?? null, evaluated: L.get(a.ext)?.evaluated ?? 0, withOrder: L.get(a.ext)?.withOrder ?? 0, withComplaint: L.get(a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.ext)?.repeatCalls ?? 0 }));
   };
   // Karim 12-15: تفاصيل المكالمات اللي رنّت على الموظف وهو فاضي ومردّش (من تتبع أرابيكس نفسه)
-  function rangDetails(ext, day) {
+  function rangDetails(ext, day, from, to) {
     const box = el('details', 'rang-details'), sum = el('summary', '', 'شوف المكالمات اللي رنّت عليه ومردّش'), body = el('div');
     box.append(sum, body);
     box.addEventListener('toggle', async () => {
       if (!box.open || body.dataset.done) return; body.dataset.done = '1'; body.textContent = 'بنقرا…';
       try {
         const d = await api('/api/insights-day?day=' + day);
-        const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && !r.busy) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)));
+        const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && !r.busy) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)) && (from == null || to == null || (c.at >= from - 300000 && c.at <= to + 300000)));
         table(body, [{ title: 'الساعة (توقيت القاهرة)', get: c => c.at, show: c => new Date(c.at).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false }), type: 'num' }, { title: 'الطابور', get: c => c.queue || '—' },
           { title: 'اللي حصل', get: c => c.answeredBy ? 'اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) : 'العميل قفل ومحدش رد', type: 'text' },
           { title: 'استنى (ثانية)', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : number.format(c.gave), type: 'num' },
@@ -75,7 +75,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'),
       kpi('جودة مكالماته', a.qaPct == null ? '—' : a.qaPct + '٪', '', number.format(a.evaluated) + ' مقيَّمة'), kpi('عملاء عندهم أوردر / شكوى', number.format(a.withOrder) + ' / ' + number.format(a.withComplaint), '', number.format(a.repeatCalls) + ' مكالمة لعملاء كرّروا الاتصال'));
     const kids = [cards];
-    if (a.rangNotAnswered) kids.push(rangDetails(a.ext, day));
+    if (a.rangNotAnswered) kids.push(rangDetails(a.ext, day, a.first, a.last));
     if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
     box.replaceChildren(...kids);
   }

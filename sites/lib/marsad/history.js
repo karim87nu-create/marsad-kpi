@@ -5,7 +5,7 @@ import { advanceWaitState, unpackWaitState, waitsForDay } from './queue-wait.js'
 import { readSheet } from './xlsx-read.js';
 import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
-import { cleanAgentRows, buildAgentDay } from './agent-days.js';
+import { cleanAgentRows, buildAgentDay, ownerFinder } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { rawTrace, cleanTrace, summarizeTraces } from './call-traces.js';
 import { linkDay } from './link.js';
@@ -299,7 +299,9 @@ function setup(app) {
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
     await marsadNames(ctx.now, names);
-    return { day, ...summarizeTraces(rows, names), serverNow: iso(ctx.now) };
+    const w = dayWindow(day);
+    const own = (await db.prepare('SELECT s.extension AS ext, s.employee_id AS eid, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s WHERE s.extension != \'\' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start)).map(r => ({ ext: r.ext, eid: r.eid, from: r.f, to: r.t }));
+    return { day, ...summarizeTraces(rows, names, ownerFinder(own)), serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: one line per customer we lost (voice menu, rang out, follow-up board) and whether he got through afterwards.
@@ -461,17 +463,17 @@ function setup(app) {
     const got = await db.prepare('SELECT data, at FROM agent_days WHERE date = ?').get(day);
     const data = got ? JSON.parse(got.data) : { sessions: [], breaks: [] };
     const h = await dayHistory(day, ctx.now), talk = {}, calls = {};
-    for (const r of h.records) if (A.classify(r).answered && r.extension) { talk[r.extension] = (talk[r.extension] || 0) + (r.durationSeconds || 0); calls[r.extension] = (calls[r.extension] || 0) + 1; }
     const own = (await db.prepare('SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start))
       
       .filter(r => r.ext).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
-    const eidOf = new Map(own.map(r => [String(r.ext), r.eid]));
-    const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin });
+    const ownerAt = ownerFinder(own), empName = new Map(own.map(r => [r.eid, r.name]));
+    for (const r of h.records) if (A.classify(r).answered && r.extension) { const k = r.extension + '#' + (ownerAt(r.extension, r.startMs) ?? ''); talk[k] = (talk[k] || 0) + (r.durationSeconds || 0); calls[k] = (calls[k] || 0) + 1; }
+    const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin, ownerAt });
     // Why the numbers may be empty: the collector's own last error for this page's source (Karim 12-12: a silent screen of zeros hid it).
     let sourceError = null;
     if (!got || !out.agents.length) { const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null); try { sourceError = (cs && JSON.parse(cs.value).agentsError) || null; } catch { sourceError = null; } }
     const arNames = await marsadNames(ctx.now);
-    return { ...out, sourceError, agents: out.agents.map(a => ({ ...a, name: arNames[String(a.ext)] || a.name, employeeId: eidOf.get(String(a.ext)) ?? null })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
+    return { ...out, sourceError, agents: out.agents.map(a => ({ ...a, name: (a.employeeId != null && empName.get(a.employeeId)) || arNames[String(a.ext)] || a.name })), receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now), breakFlagMin: TUNE.agentBreakFlagMin };
   });
 
   app.route('GET', '/api/history', async ctx => {
