@@ -59,9 +59,9 @@
     const t = norm(raw);
     if (t === '' || t === '—' || t === '-') return { v: '', k: 'empty' };
     let m = /^([+-]?\d[\d,]*(?:\.\d+)?)\s*%$/.exec(t);
-    if (m) return { v: Number(m[1].replace(/,/g, '')) / 100, k: 'percent' };
+    if (m) return { v: Number(m[1].replace(/,/g, '')), k: 'percent', t };
     m = /^[+-]?\d[\d,]*(?:\.\d+)?$/.exec(t);
-    if (m && !/^0\d/.test(t)) return { v: Number(t.replace(/,/g, '')), k: 'number' };
+    if (m && !/^0\d/.test(t)) return { v: Number(t.replace(/,/g, '')), k: 'number', t };
     return { v: String(raw).replace(/\s+/g, ' ').trim(), k: 'text' };
   }
   function visible(el) {
@@ -103,12 +103,14 @@
       });
       const rows = data.map((r) => columns.map((col, c) => {
         const x = r[c]; if (!x || x.k === 'empty') return '';
-        return col.type === 'text' ? (typeof x.v === 'number' ? norm(x.v) : x.v) : x.v;
+        return col.type === 'text' ? (typeof x.v === 'number' ? x.t : x.v) : x.v;
       }));
       sheets.push({ name: sheetOf(tbl, view, used, i), columns, rows });
     });
     if (!sheets.length) { window.alert('مفيش جداول ظاهرة في الصفحة دي للتصدير.'); return; }
-    const day = new Date().toISOString().slice(0, 10);
+    const val = (id) => (document.getElementById(id) || {}).value || '';
+    const from = val('day'), to = val('dayTo') || from;
+    const day = from ? (to && to !== from ? from + ' إلى ' + to : from) : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
     window.MarsadXlsx.download('مرصد - ' + title + ' - ' + day, sheets);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();

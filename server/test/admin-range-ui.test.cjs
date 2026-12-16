@@ -38,6 +38,13 @@ test('admin from/to selection loads the selected period in summary and followup'
   let blobs=[];w.URL.createObjectURL=b=>{blobs.push(b);return 'blob:x'};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){};
   w.document.querySelector('#view-kpi .pghead-tools button').click();
   assert.equal(blobs.length,1,'kpi page exported one workbook');assert.ok(blobs[0].size>500);
+  // Percent cells stay in percent (35% is 35, not 0.35), mixed columns keep their text, and the file name carries the chosen period.
+  { const v=w.document.getElementById('view-kpi'),tb=w.document.createElement('table');tb.innerHTML='<tr><th>أ</th><th>ب</th></tr><tr><td>35%</td><td>٧٥٪</td></tr><tr><td>40%</td><td>—</td></tr>';
+    v.append(tb);const got=[];const old=w.MarsadXlsx.download;w.MarsadXlsx.download=(n,sh)=>got.push([n,sh]);
+    w.document.getElementById('day').value='2026-10-20';w.document.getElementById('dayTo').value='2026-10-21';
+    w.document.querySelector('#view-kpi .pghead-tools button').click();w.MarsadXlsx.download=old;tb.remove();
+    const sh=got[0][1].find(x=>x.rows.length===2&&x.columns[0].type==='percent');
+    assert.ok(sh,'percent column typed');assert.equal(JSON.stringify(sh.rows.map(r=>r[0])),"[35,40]");assert.match(got[0][0],/2026-10-20 إلى 2026-10-21/); }
   w.document.querySelector('[data-range="week"]').click();
   await until(()=>/آخر|الفترة/.test(w.document.getElementById('kpiPeriod').textContent) && w.document.getElementById('day').value!==w.document.getElementById('dayTo').value);
   // التشغيل الآلي: the Talabat screens, the Apex writer and the stops moved out of «الإدارة».
