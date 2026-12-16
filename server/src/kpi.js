@@ -215,8 +215,8 @@ function setup(app) {
     const mids = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
     const apart = list => ({ staff: list.filter(e => !mids.has(e.id)), managers: list.filter(e => mids.has(e.id)) });
     const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
-    return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}) }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
-      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}) } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
+    return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}), answered: cc.team.answered ?? pf?.team?.answered ?? null }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
+      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}), answered: pcc.team.answered ?? ppf?.team?.answered ?? null } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
   }
 }
 
