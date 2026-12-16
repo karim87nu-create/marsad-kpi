@@ -321,6 +321,25 @@ async function talabatMessage(m, sender) {
     const r = await api('/api/talabat/stock', { headers: { ...auth(t) }, timeout: 20000 });
     return r.ok ? { ok: true, ...r.json() } : { ok: false };
   }
+  // 12-16: our and the rival's public rating pages, read here because Talabat refuses the server. The server hands out the list
+  // (at most every 3 hours) and takes the numbers back; nothing is sent from the page but the rating and its count.
+  if (m.type === 'TALABAT_RATINGS') {
+    if (!t || t.device || t.extra) return { ok: false };
+    const jobs = await api('/api/talabat/rating-jobs', { headers: { ...auth(t) }, timeout: 20000 });
+    const list = jobs.ok && Array.isArray(jobs.json().jobs) ? jobs.json().jobs.slice(0, 12) : [];
+    const reads = [];
+    for (const j of list) {
+      if (!/^https:\/\/www\.talabat\.com\/ar\/egypt\/restaurant\/\d+\/x\?aid=\d+$/.test(String(j.url))) continue;
+      try {
+        const html = await (await fetch(j.url, { credentials: 'omit', headers: { accept: 'text/html' } })).text();
+        const data = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] || '', at = data.indexOf('"restaurant":{'), part = at >= 0 ? data.slice(at, at + 20000) : '';
+        const rate = Number(/"rate":([\d.]+)/.exec(part)?.[1]), ratings = Number(/"totalRatings":(\d+)/.exec(part)?.[1]);
+        if (rate > 0 && rate <= 5) reads.push({ branch: j.branch, side: j.side, rate, ratings: Number.isFinite(ratings) ? ratings : null });
+      } catch {}
+    }
+    if (reads.length) await sendReading('/api/talabat/rating-read', { reads });
+    return { ok: true, read: reads.length };
+  }
   if (m.type === 'TALABAT_REVIEWS') {
     if (!t || t.device || t.extra) return { ok: false };
     const r = await sendReading('/api/talabat/reviews', m.body || {});

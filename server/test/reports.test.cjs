@@ -190,7 +190,8 @@ test('Talabat ratings (Karim 11-16): ours and the competitor\'s from Talabat\'s 
     const r = Object.fromEntries(cs.ratings.map(x => [x.branch, x]));
     assert.equal(r['مدينة نصر'].rating, 4.4); assert.equal(r['التجمع'].competitor, 4.6);
     assert.equal(seen.length, 6, 'our three branches and the competitor\'s');
-    assert.ok(seen.some(u => /egypt\/al-dahan-od$/.test(u)), 'the competitor\'s brand page where its branch is not known');
+    assert.ok(seen.every(u => /\?aid=\d+$/.test(u)), 'each page is opened with its delivery area, or Talabat sends it home');
+    assert.ok(['510942', '503267', '503270'].every(id => seen.some(u => u.includes('/' + id + '/'))), 'the rival\'s own branch for each of ours, not one brand page');
     await admin('POST', '/api/cs/rating', { day: '2026-11-16', branch: 'مدينة نصر', rating: 5 });
     cs = (await admin('GET', '/api/cs?from=2026-11-16&to=2026-11-16')).body;
     assert.equal(cs.ratings.find(x => x.branch === 'مدينة نصر').rating, 5, 'typed by hand wins');
@@ -199,6 +200,25 @@ test('Talabat ratings (Karim 11-16): ours and the competitor\'s from Talabat\'s 
     assert.equal((await admin('POST', '/api/talabat/rating-pages', { pages: { 'مدينتي': { ours: 'https://www.talabat.com/ar/egypt/restaurant/700001/x', rival: '700002' } } })).status, 200);
     const p = (await admin('GET', '/api/talabat/rating-pages')).body;
     assert.deepEqual(p.pages['مدينتي'], { ours: '700001', rival: '700002' });
+  } finally { await t.close(); }
+});
+
+test('Talabat public ratings read by the screen\'s extension (Karim 12-16): jobs handed out every 3 hours, numbers posted back, the server\'s refused reads leave them alone', async () => {
+  const t = await start({ at: cairoToUtc(2026, 11, 16, 12, 0), config: { talabatFetch: async () => new Response('x', { status: 403 }) } });
+  try {
+    const admin = await t.admin();
+    const tok = (await admin('POST', '/api/talabat/token')).body.token, h = { 'x-talabat-token': tok };
+    assert.equal((await t.call('GET', '/api/talabat/rating-jobs')).status, 401);
+    const jobs = (await t.call('GET', '/api/talabat/rating-jobs', { headers: h })).body.jobs;
+    assert.equal(jobs.length, 6); assert.ok(jobs.every(j => /restaurant\/\d+\/x\?aid=\d+$/.test(j.url)));
+    const nasr = jobs.filter(j => j.branch === 'مدينة نصر').map(j => j.side + j.id).sort().join();
+    assert.equal(nasr, 'ours608556,rival510942');
+    const post = await t.call('POST', '/api/talabat/rating-read', { headers: h, body: { reads: [{ branch: 'مدينة نصر', side: 'rival', rate: 4.4, ratings: 1000 }, { branch: 'مدينة نصر', side: 'ours', rate: 4.2, ratings: 1000 }, { branch: 'x', side: 'ours', rate: 4 }, { branch: 'التجمع', side: 'rival', rate: 9 }] } });
+    assert.equal(post.body.saved, 2);
+    assert.equal((await t.call('GET', '/api/talabat/rating-jobs', { headers: h })).body.jobs.length, 0, 'not again within 3 hours');
+    await admin('GET', '/api/health'); await new Promise(r => setTimeout(r, 50));
+    const cs = (await admin('GET', '/api/cs?from=2026-11-16&to=2026-11-16')).body;
+    const n = cs.ratings.find(x => x.branch === 'مدينة نصر'); assert.equal(n.rating, 4.2); assert.equal(n.competitor, 4.4);
   } finally { await t.close(); }
 });
 

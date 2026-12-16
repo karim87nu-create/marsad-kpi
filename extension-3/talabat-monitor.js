@@ -74,6 +74,7 @@
   // Reads only: the review cards on the page (newest first), page by page back about two days; never replies, disputes or
   // opens an order. One store after the other, then again half an hour later.
   if (state.role === 'reviews') {
+    bg({ type: 'TALABAT_RATINGS' }).catch(() => {});   // the public rating pages (ours + the rival's), at most every 3 hours
     // The list page shows a card per store this account sees; each card opens its store's reviews.
     const at = /^\/reviews\/([^/?#]+)/.exec(location.pathname), idx = Number(sessionStorage.getItem('marsadReviewsIdx') || 0);
     const toList = ms => setTimeout(() => { location.href = '/reviews'; }, ms);
