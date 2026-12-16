@@ -127,10 +127,11 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       // Karim 12-16: from outside only who didn't answer and who did — the ones who were on another call are left out (the full path stays inside).
       const rings = (c.path || []).filter(x => x.kind === 'ring'), nameOf = x => x.name || x.who || x.ext, done = (c.path || []).find(x => x.kind === 'connect');
       const skipped = [...new Set(rings.filter(x => !/^oncall/.test(x.st || '') && (!done || nameOf(x) !== nameOf(done))).map(x => nameOf(x)))];
-      const brief = rings.length ? (skipped.length ? 'ماردّش: ' + skipped.join('، ') : 'ماحدش كان فاضي') : '';
+      const took = done ? (done.ringMs ? ' بعد ' + sec(done.ringMs) : '') : '', answeredPart = done ? 'رد: ' + nameOf(done) + took : c.answeredBy ? 'رد: ' + (c.answeredBy.name || c.answeredBy.ext) : 'ماحدش رد';
+      const brief = rings.length ? [skipped.length ? 'ماردّش: ' + skipped.join('، ') : 'ماحدش كان فاضي', answeredPart].join(' · ') : '';
       const who = brief ? brief : seq.length ? seq.join(' ← ') : c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان مشغول)' : '')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       sum.append(el('b', 'lost-time', clockOf(c.at)), pill(c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) ? '' : 'warn'),
-        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', brief ? who : 'الترتيب: ' + who), el('span', 'lost-why muted', c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
+        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), el('span', 'lost-who', brief ? who : 'الترتيب: ' + who), el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
       const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
