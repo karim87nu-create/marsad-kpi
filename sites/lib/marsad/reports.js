@@ -86,7 +86,7 @@ function setup(app) {
         WHERE day BETWEEN ? AND ? GROUP BY day, vendor_id, store`).all(from, to),
       db.prepare(`SELECT day, branch, c.via, COUNT(*) AS n FROM site_orders
         LEFT JOIN site_channels c USING (id) WHERE day BETWEEN ? AND ?
-        AND status NOT IN ('failed','wallet-failed','checkout-draft','trash') GROUP BY day, branch, c.via`).all(from, to),
+        AND status NOT IN ('failed','wallet-failed','checkout-draft','trash') AND branch IS NOT NULL GROUP BY day, branch, c.via`).all(from, to),
     ]);
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
       db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
@@ -95,7 +95,7 @@ function setup(app) {
       db.prepare(`SELECT s.day, s.id, s.branch, s.gone_at, s.modified_at, s.status, s.total, c.via, n.reason, n.at AS cancel_at, o.owner AS reviewed_owner
         FROM site_orders s LEFT JOIN site_channels c USING (id) LEFT JOIN cancel_owners o ON o.key = 'site:' || s.id
         LEFT JOIN site_cancel_notes n ON n.site_id = s.id
-        WHERE s.day BETWEEN ? AND ? AND s.status IN ('cancelled','refunded')`).all(from, to),
+        WHERE s.day BETWEEN ? AND ? AND s.status IN ('cancelled','refunded') AND s.branch IS NOT NULL`).all(from, to),
       db.prepare(`SELECT day, branch, side, rate FROM talabat_ratings
         WHERE day BETWEEN ? AND ? AND rate > 0 AND rate <= 5 ORDER BY day DESC, at DESC`).all(addDays(from, -30), to),
       db.prepare(`SELECT day, json_extract(data, '$.branches') AS branches, json_extract(data, '$.cancels') AS cancels FROM orders_days WHERE day BETWEEN ? AND ?`).all(from, to),
