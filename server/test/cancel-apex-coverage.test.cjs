@@ -37,8 +37,8 @@ test('one missing day, one missing branch, or duplicate data do not produce part
     assert.equal(sheets[1].rows.length,4); assert.match(note,/Apex ناقصة/);
   }
 });
-test('zero Apex orders never represents a cancellation rate', async () => {
+test('Apex says zero orders: the rate is 0 (Karim 12-16), only a missing reading stays empty', async () => {
   const {ratio,summary}=await workbook({zero:true});
-  assert.equal(ratio[2][4],0); assert.equal(ratio[2][5].v,null); assert.equal(summary[5][7].v,null);
-  assert.match(ratio[2][5].f,/IFERROR\([^,]+,""\)/);
+  assert.equal(ratio[2][4],0); assert.equal(ratio[2][5].v,0); assert.equal(summary[5][7].v,0);
+  assert.match(ratio[2][5].f,/IFERROR\([^,]+,0\)/);
 });

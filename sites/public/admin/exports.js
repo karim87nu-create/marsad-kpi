@@ -189,8 +189,8 @@ window.MarsadExports = function MarsadExports(ctx) {
     // A missing Apex branch/day is not a zero. Keep the denominator cell empty until the whole period is covered.
     const expected = new Set();
     for (let d = Date.parse(state.day + 'T00:00:00Z'); d <= Date.parse(state.to + 'T00:00:00Z'); d += 864e5) expected.add(new Date(d).toISOString().slice(0, 10));
-    const pct = (n, o) => o > 0 ? n / o : null;
-    const RATE = (n, o, refs) => 'IF(COUNT(' + refs.join(',') + ')<' + refs.length + ',"",IFERROR(' + n + '/' + o + ',""))';
+    const pct = (n, o) => o == null ? null : o > 0 ? n / o : 0;   // no Apex reading → empty; Apex says no orders → 0 (Karim 12-16, like his file)
+    const RATE = (n, o, refs) => 'IF(COUNT(' + refs.join(',') + ')<' + refs.length + ',"",IFERROR(' + n + '/' + o + ',0))';
     const ORDER = ['Talabat', 'WEB', 'APP', 'Hotline', 'Whatsapp', 'Page'], sheets = [];
     const month = state.to.slice(0, 7), tot = {};
     const sheetTitle = t => t + '\n' + dmy(state.to);
