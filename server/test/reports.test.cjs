@@ -146,13 +146,13 @@ test('admin «التقارير Excel»: the seven files of a period, right to le
     const rating = cancellationBook[3].rows;
     assert.equal(rating[0].length, 5);
     const historical = rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'التجمع');
-    assert.equal(historical[2], '4.3 (آخر قراءة 13-11-2026)', 'dated fallback within the original rating column');
+    assert.equal(historical[2], null, 'no reading that day: the cell stays empty, no note added');
     const platform = (await admin('GET', '/api/reports/platform-cancels?from=2026-11-14&to=2026-11-15')).body;
     assert.ok(!platform.list.some(r => r.orderNo === '11116'), 'Apex cancellations before driver loading are ignored');
     assert.equal(rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'مدينه نصر')[4].v, '22:30');
     const summary = cancellationBook[5].rows;
     assert.equal(summary[3][13].v, (22 * 60 + 30) / 1440, 'latest closure stays visible when the final day has none');
-    assert.equal(summary[4][9].v, '4.3 (آخر قراءة 13-11-2026)');
+    assert.equal(summary[4][9].v, '', 'no reading in the period: empty');
     const comments = cancellationBook[4].rows;
     assert.ok(comments.some(r => r[0] === 'تقييم من طلبات' && r[3] === 'تمت المتابعة' && r[5] === 'طلبات'));
     assert.ok(comments.some(r => r[0] === 'تقييم من الموقع' && r[5] === 'الموقع'), 'separate platforms retain the same order ID');

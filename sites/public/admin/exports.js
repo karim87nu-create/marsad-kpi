@@ -207,7 +207,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     const withoutOwner = platforms.list.filter(x => !x.owner).length;
     const coverage = 'إلغاءات المنصات: ' + platforms.list.length + ' · على المطعم: ' + det.filter(x => x.charged).length + ' · مسؤوليتها غير محددة: ' + withoutOwner;
     const sheets = [];
-    const unavailable = 'غير متاح';
+    const unavailable = '';
     const percent = (n, o) => o > 0 ? n / o : unavailable;
     const rateFormula = (numerator, denominator) => 'IFERROR(' + numerator + '/' + denominator + ',"' + unavailable + '")';
     sheets.push({ name: 'تفاصيل الإلغاءات', widths: [12, 10, 12, 12, 18, 16, 14, 28, 12], freeze: 2, merges: ['A1:I1'], heights: [36], rows: [[{ v: 'الالغاءات ' + label(), s: 'title', b: true, big: true }],
@@ -242,7 +242,8 @@ window.MarsadExports = function MarsadExports(ctx) {
       snapshots.get(k).push(r);
     }
     const latestAt = (b, side, day) => snapshots.get(b.short + '|' + side)?.find(r => r.day <= day);
-    const ratingValue = (actual, snapshot, day) => actual ?? (snapshot?.day === day ? snapshot.rate : snapshot ? snapshot.rate + ' (آخر قراءة ' + dmy(snapshot.day) + ')' : 'غير متاح');
+    // 12-16 (Karim: «زي ما بعتهالك… من غير اي زيادة»): only the day's own reading, a plain number; no «last reading» note, no «not available» text.
+    const ratingValue = (actual, snapshot, day) => actual ?? (snapshot?.day === day ? snapshot.rate : null);
     const closeTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     for (const d of list) for (const b of BRANCHES) {
       const rt = sameDayRatings.get(d.day + '|' + b.short);
@@ -280,7 +281,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     put(3, 8, H(null)); put(3, 9, H('التقييم')); put(3, 10, H('تقييم المنافس')); put(3, 12, H(null)); put(3, 13, H('آخر وقت غلق بالفترة')); put(3, 14, H('الفرع')); put(3, 15, H('عدد الشكاوى'));
     const ratingCell = (b, row, column, side) => {
       const values = close.slice(1).filter(r => r[1] === b.short && typeof r[column] === 'number').map(r => r[column]);
-      const fallback = ratingValue(null, latestAt(b, side, state.to), state.to);
+      const fallback = ratingValue(null, latestAt(b, side, state.to), state.to) ?? '';
       const col = C(column);
       return F('IFERROR(AVERAGEIFS(' + CL + '!$' + col + ':$' + col + ',' + CL + '!$B:$B,I' + row + '),"' + fallback + '")',
         values.length ? sum(values, x => x) / values.length : fallback, { t: 'dec' });
@@ -302,7 +303,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     put(13, 14, F('SUM(I13:N13)', allO, { s: 'sub', b: true }));
     sheets.push({ name: 'اجمالي', widths: [16, 12, 12, 12, 12, 9, 9, 16, 12, 24, 24, 9, 12, 21, 11, 14], rows: T, merges: ['A1:H1', 'H8:O8'] });
     X().grid('الالغاءات ' + fileLabel(), sheets);
-    const hasRating = close.slice(1).some(row => row[2] !== 'غير متاح' || row[3] !== 'غير متاح');
+    const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
     return [coverage, hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
   }
 
