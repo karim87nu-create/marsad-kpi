@@ -24,6 +24,13 @@ export function cleanPath(steps) {
     return o;
   }).filter(o => o.kind);
 }
+// Karim 12-16: who of the rung employees was really on another call. Each ring step says what that employee was doing when it rang;
+// only when a ring has no state do we fall back to the team snapshot. Someone who was free at any of his rings is not «busy».
+export function busyOf(t) {
+  const by = new Map();
+  for (const x of t.path || []) if (x && x.kind === 'ring' && x.ext != null && x.st) { const k = String(x.ext); by.set(k, (by.get(k) ?? true) && /^oncall/.test(x.st)); }
+  return (t.rang || []).filter(e => by.has(String(e)) ? by.get(String(e)) : (t.busy || []).includes(e));
+}
 // One Arabicss trace answer → the short record kept for the call (null when it is not a usable trace).
 export function cleanTrace(raw) {
   const c = raw && raw.found !== false && raw.call;
@@ -42,12 +49,13 @@ export function cleanTrace(raw) {
     if (code === 'available') state.available++; else if (code.startsWith('oncall')) state.onCall++;
     else if (code === 'break') state.onBreak++; else if (code === 'loggedout') state.out++; else state.other++;
   }
+  const path = cleanPath(steps);
   return {
     u: text(c.uniqueid, 40), who: phoneHash(c.caller), ph: deliveryPhone(c.caller) || '',   // Karim 12-12: the number is shown again on the customers screen (he chose it over the hash alone)
     q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,
-    ringMs: connect ? num(connect.ringMs) : null, rang, busy, team: state, path: cleanPath(steps),
+    ringMs: connect ? num(connect.ringMs) : null, rang, busy: busyOf({ rang, busy, path }), team: state, path,
   };
 }
 
@@ -67,7 +75,7 @@ export function summarizeTraces(rows, names = {}, ownerAt = () => null) {
       if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
       if (r.ringMs != null) { a.ringMs.push(r.ringMs); day.ringMs.push(r.ringMs); }
     }
-    for (const e of r.rang || []) if (e !== r.ext) { if ((r.busy || []).includes(e)) of(e, r.at).rangBusy++; else of(e, r.at).rangNotAnswered++; }
+    for (const e of r.rang || []) if (e !== r.ext) { if (busyOf(r).includes(e)) of(e, r.at).rangBusy++; else of(e, r.at).rangNotAnswered++; }
   }
   const avg = xs => xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
   return {

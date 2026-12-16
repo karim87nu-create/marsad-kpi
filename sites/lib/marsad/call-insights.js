@@ -1,6 +1,6 @@
 // Karim 12-12: what the stored call traces say — why calls were missed and which calls an online order's delay caused. (Agents needed per
 // half hour is forecast.js's job, and calls to review is qa.js's: not repeated here.) Pure functions.
-import { phoneHash } from './call-traces.js';
+import { phoneHash, busyOf } from './call-traces.js';
 import { isOperating, cairoToUtc, parseDate, addDays } from './time.js';
 
 export const MISS_CAUSES = {
@@ -33,11 +33,11 @@ export function missCause(t, { quickSec = 10 } = {}) {
 }
 // Each lost call with its ring path: who it rang at (and who of them was already on a call), for the missed-calls page.
 // Karim 12-15: a call that rang a FREE (not busy) employee who did not answer, then went on and someone else answered, is listed with the refusals too.
-export const passedOn = t => !!t && !!t.ext && (t.rang || []).some(e => e !== t.ext && !(t.busy || []).includes(e));
+export const passedOn = t => !!t && !!t.ext && (t.rang || []).some(e => e !== t.ext && !busyOf(t).includes(e));
 export function lostCalls(traces, names = {}, opts = {}) {
   return traces.filter(t => t && ((!t.ext && t.by !== 'agent') || passedOn(t))).map(t => {
     const nm = e => (opts.nameAt && opts.nameAt(String(e), t.at)) || names[e] || '';   // who held that extension at that moment (extensions are shared between people)
-    const passed = !!t.ext, c = passed ? 'passedOn' : missCause(t, opts), busy = new Set(t.busy || []);
+    const passed = !!t.ext, c = passed ? 'passedOn' : missCause(t, opts), busy = new Set(busyOf(t));
     return { answeredBy: passed ? { ext: t.ext, name: nm(t.ext) } : null, u: t.u || '', at: t.at || 0, queue: t.q || '', gave: t.gave, cause: c, label: MISS_CAUSES[c], kind: c === 'refused' || passed ? 'refused' : 'missed', sure: CAUSE_SURE[c], sureLabel: SURE_LABEL[CAUSE_SURE[c]], endedBy: endedBy(t), rings: t.rings || 0, refused: (t.refused || 0) + (t.declined || 0),
       rang: (t.rang || []).map(e => ({ ext: e, name: nm(e), busy: busy.has(e) })), free: (t.team || {}).available || 0, team: t.team || null,
       path: (t.path || []).map(x => ({ ...x, name: x.ext != null ? nm(x.ext) : undefined })) };

@@ -65,3 +65,10 @@ test('names on a call follow who held the shared extension at that moment', asyn
   const l = m.lostCalls([t], { 4338: 'ياسين' }, { nameAt: (e, at) => (at < 2000 ? 'زينب' : 'ياسين') });
   assert.equal(l[0].rang[0].name, 'زينب'); assert.equal(l[0].path[0].name, 'زينب');
 });
+
+test('a call whose rung employees were all on calls at each ring is not a refusal, even if the team snapshot says otherwise (Karim 12-16)', async () => {
+  const { passedOn } = await import('../src/call-insights.js');
+  const path = [{ kind: 'ring', ext: '11', st: 'oncall_in' }, { kind: 'ring', ext: '12', st: 'oncall_out' }, { kind: 'connect', ext: '13' }];
+  assert.equal(passedOn({ ext: '13', rang: ['11', '12', '13'], busy: [], path }), false);
+  assert.equal(passedOn({ ext: '13', rang: ['11', '12', '13'], busy: ['11', '12'], path: [{ kind: 'ring', ext: '11', st: 'available' }, ...path.slice(1)] }), true, 'free at his ring');
+});
