@@ -186,8 +186,11 @@ window.MarsadExports = function MarsadExports(ctx) {
     // 12-16 (Karim sent his own file and asked for it «بدون اي زياده ولا اختلاف حرف»): the six sheets of his 14-12 file, in his order
     // («تحليل الأسباب» first and hidden), his titles, columns, colours and widths; the numbers are written as values and the totals as formulas.
     const T1 = (v, more) => ({ v, s: 'navy', b: true, big: true, ...more }), HB = v => ({ v, s: 'azure', b: true }), HR = v => ({ v, s: 'rust', b: true }), HM = v => ({ v, s: 'mint', b: true });
-    const pct = (n, o) => o > 0 ? n / o : 0;
-    const RATE = (numerator, denominator) => 'IFERROR(' + numerator + '/' + denominator + ',0)';
+    // A missing Apex branch/day is not a zero. Keep the denominator cell empty until the whole period is covered.
+    const expected = new Set();
+    for (let d = Date.parse(state.day + 'T00:00:00Z'); d <= Date.parse(state.to + 'T00:00:00Z'); d += 864e5) expected.add(new Date(d).toISOString().slice(0, 10));
+    const pct = (n, o) => o > 0 ? n / o : null;
+    const RATE = (n, o, refs) => 'IF(COUNT(' + refs.join(',') + ')<' + refs.length + ',"",IFERROR(' + n + '/' + o + ',""))';
     const ORDER = ['Talabat', 'WEB', 'APP', 'Hotline', 'Whatsapp', 'Page'], sheets = [];
     const month = state.to.slice(0, 7), tot = {};
     const sheetTitle = t => t + '\n' + dmy(state.to);
@@ -205,12 +208,20 @@ window.MarsadExports = function MarsadExports(ctx) {
     // «نسبه الالغاءات»: the month, the branch, the platform, the cancellations (counted from the details), Apex's orders and the ratio.
     const ratio = [[T1(sheetTitle('اجمالي الالغاءات'))], [null, 'الفرع', 'منصة الطلب', 'إجمالي الإلغاءات', 'اجمالي الاوردرات', 'نسبة الالغاءات', 'اجمالي نسبه الغاءات اليوم'].map((v, i) => v == null ? v : i === 6 ? { v, s: 'alarm', b: true } : HB(v))];
     for (const p of ORDER) for (const b of BRANCHES) {
-      const r = ratio.length + 1, n = det.filter(x => x.branch === b.short && x.platform === p).length, totals = platforms.platformTotals.filter(x => branchOf(x.branch) === b && x.platform === p), o = sum(totals, x => x.orders);
-      tot[b.short + '|' + p] = { n, o };
-      ratio.push([month, b.short, p, F('COUNTIFS(' + DT + '!$C:$C,B' + r + ',' + DT + '!$D:$D,C' + r + ')', n), o, F(RATE('D' + r, 'E' + r), pct(n, o))]);
+      const r = ratio.length + 1, n = det.filter(x => x.branch === b.short && x.platform === p).length;
+      const totals = platforms.platformTotals.filter(x => branchOf(x.branch) === b && x.platform === p && expected.has(x.day));
+      const covered = expected.size > 0 && totals.length === expected.size && new Set(totals.map(x => x.day)).size === expected.size
+        && totals.every(x => Number.isFinite(x.orders) && x.orders >= 0);
+      const o = covered ? sum(totals, x => x.orders) : null;
+      tot[b.short + '|' + p] = { n, o, r };
+      ratio.push([month, b.short, p, F('COUNTIFS(' + DT + '!$C:$C,B' + r + ',' + DT + '!$D:$D,C' + r + ')', n), o, F(RATE('D' + r, 'E' + r, ['E' + r]), pct(n, o), { t: 'pct' })]);
     }
-    const rl = ratio.length, allN = sum(Object.values(tot), x => x.n), allO = sum(Object.values(tot), x => x.o);
-    ratio[2][6] = { f: RATE('SUM(D3:D' + rl + ')', 'SUM(E3:E' + rl + ')'), v: pct(allN, allO), t: 'pct', s: 'alarm', b: true };
+    const rl = ratio.length, all = Object.values(tot), incomplete = all.some(x => x.o == null);
+    const branchTotals = b => ORDER.map(p => tot[b.short + '|' + p]);
+    const platformRows = p => BRANCHES.map(b => tot[b.short + '|' + p]);
+    const groupPct = rows => rows.some(x => x.o == null) ? null : pct(sum(rows, x => x.n), sum(rows, x => x.o));
+    const allRefs = Array.from({ length: rl - 2 }, (_, i) => 'E' + (i + 3));
+    ratio[2][6] = { f: RATE('SUM(D3:D' + rl + ')', 'SUM(E3:E' + rl + ')', allRefs), v: groupPct(all), t: 'pct', s: 'alarm', b: true };
     sheets.push({ name: 'نسبه الالغاءات', widths: [14, 18, 18, 22.1, 18, 22.1, 18], zoom: 82, merges: ['A1:G1', 'G3:G5'], heights: [48], rows: ratio });
     // «وقت غلق طلبات والتقييم»: Talabat's rating, the competitor's and the closing time of each branch each day.
     const close = [['التاريخ', 'الفرع', 'التقييم', 'تقييم المنافس', 'وقت الغلق'].map(v => ({ v, b: true }))], lastRow = {};
@@ -255,12 +266,15 @@ window.MarsadExports = function MarsadExports(ctx) {
     const rangeOf = col => RT + '!$' + col + ':$' + col;
     const sif = (col, b, p) => 'SUMIFS(' + rangeOf(col) + ',' + rangeOf('B') + ',TRIM(' + b + ')' + (p ? ',' + rangeOf('C') + ',' + p : '') + ')';
     put(1, 0, ' نسبة الالغاءات'); PL.forEach((p, j) => put(2, 1 + j, p)); put(2, 7, 'Grand Total');
+    const linkedRefs = rows => rows.map(x => RT + '!$E$' + x.r);
     ALPHA.forEach((b, i) => { const r = 3 + i; put(r, 0, b.short === 'التجمع' ? 'التجمع ' : b.short);
-      PL.forEach((p, j) => { const x = tot[b.short + '|' + p]; put(r, 1 + j, F(RATE(sif('D', 'A' + r, C(1 + j) + '$2'), sif('E', 'A' + r, C(1 + j) + '$2')), pct(x.n, x.o), { t: 'pct' })); });
-      put(r, 7, F(RATE(sif('D', 'A' + r), sif('E', 'A' + r)), pct(sum(PL, p => tot[b.short + '|' + p].n), sum(PL, p => tot[b.short + '|' + p].o)), { t: 'pct' })); });
+      PL.forEach((p, j) => { const x = tot[b.short + '|' + p]; put(r, 1 + j, F(RATE(sif('D', 'A' + r, C(1 + j) + '$2'), sif('E', 'A' + r, C(1 + j) + '$2'), linkedRefs([x])), pct(x.n, x.o), { t: 'pct' })); });
+      const rows = branchTotals(b);
+      put(r, 7, F(RATE(sif('D', 'A' + r), sif('E', 'A' + r), linkedRefs(rows)), groupPct(rows), { t: 'pct' })); });
     put(6, 0, 'Grand Total');
-    PL.forEach((p, j) => put(6, 1 + j, F(RATE('SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('D') + ')', 'SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('E') + ')'), pct(sum(BRANCHES, b => tot[b.short + '|' + p].n), sum(BRANCHES, b => tot[b.short + '|' + p].o)), { t: 'pct' })));
-    put(6, 7, F(RATE('SUM(' + rangeOf('D') + ')', 'SUM(' + rangeOf('E') + ')'), pct(allN, allO), { t: 'pct' }));
+    PL.forEach((p, j) => { const rows = platformRows(p);
+      put(6, 1 + j, F(RATE('SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('D') + ')', 'SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('E') + ')', linkedRefs(rows)), groupPct(rows), { t: 'pct' })); });
+    put(6, 7, F(RATE('SUM(' + rangeOf('D') + ')', 'SUM(' + rangeOf('E') + ')', linkedRefs(all)), groupPct(all), { t: 'pct' }));
     put(3, 9, 'التقييم '); put(3, 10, ' تقييم المنافس'); put(3, 13, { v: 'وقت الغلق ', t: 'time' }); put(2, 15, 'Count of الشكوي');
     const avg = (b, column) => { const v = close.slice(1).filter(r => r[1] === b.short && typeof r[column] === 'number').map(r => r[column]); return v.length ? sum(v, x => x) / v.length : ''; };
     ALPHA.forEach((b, i) => { const r = 4 + i, L = lastRow[b.short], label = b.short === 'التجمع' ? 'التجمع ' : b.short;
@@ -273,16 +287,18 @@ window.MarsadExports = function MarsadExports(ctx) {
       put(r, 15, F('COUNTIFS(' + CM + '!$G:$G,TRIM(O' + r + '),' + CM + '!$E:$E,"<>")', cnt(b))); });
     put(6, 14, 'Grand Total'); put(6, 15, F('SUM(P3:P5)', sum(BRANCHES, cnt)));
     put(10, 7, ' اجمالي الاوردرات'); PL.forEach((p, j) => put(11, 8 + j, p)); put(11, 14, 'Grand Total');
+    const orderCount = (f, rows) => F('IF(COUNT(' + linkedRefs(rows).join(',') + ')<' + rows.length + ',"",' + f + ')',
+      rows.some(x => x.o == null) ? null : sum(rows, x => x.o));
     ALPHA.forEach((b, i) => { const r = 12 + i; put(r, 7, b.short);
-      PL.forEach((p, j) => put(r, 8 + j, F(sif('E', 'H' + r, C(8 + j) + '$11'), tot[b.short + '|' + p].o)));
-      put(r, 14, F('SUM(I' + r + ':N' + r + ')', sum(PL, p => tot[b.short + '|' + p].o))); });
+      PL.forEach((p, j) => put(r, 8 + j, orderCount(sif('E', 'H' + r, C(8 + j) + '$11'), [tot[b.short + '|' + p]])));
+      put(r, 14, orderCount('SUM(I' + r + ':N' + r + ')', branchTotals(b))); });
     put(15, 7, 'Grand Total');
-    PL.forEach((p, j) => put(15, 8 + j, F('SUM(' + C(8 + j) + '12:' + C(8 + j) + '14)', sum(BRANCHES, b => tot[b.short + '|' + p].o))));
-    put(15, 14, F('SUM(I15:N15)', allO));
+    PL.forEach((p, j) => put(15, 8 + j, orderCount('SUM(' + C(8 + j) + '12:' + C(8 + j) + '14)', platformRows(p))));
+    put(15, 14, orderCount('SUM(I15:N15)', all));
     sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
     X().grid('الالغاءات ' + fileLabel(), sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
-    return [coverage, hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
+    return [coverage, incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
   }
 
   // ---------- 5. خدمة العملاء (شيتين: طلبات والموقع) ----------
