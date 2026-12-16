@@ -9,7 +9,6 @@ window.MarsadExports = function MarsadExports(ctx) {
   // The three branches, in the order of the sheets (Apex names), and the names the sheets use for them.
   const BRANCHES = [{ apex: /نصر/, name: 'مدينة نصر', region: 'مصر الجديدة ومدينة نصر', short: 'مدينه نصر' }, { apex: /تجمع/, name: 'التجمع', region: 'التجمع الخامس', short: 'التجمع' }, { apex: /مدين[تة][يى]/, name: 'مدينتي', region: 'مدينتي', short: 'مدينتي' }];
   const branchOf = n => BRANCHES.find(b => b.apex.test(String(n || ''))) || null;
-  const WEEKDAY = d => new Intl.DateTimeFormat('ar-EG', { weekday: 'long', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z'));
   const dmy = d => d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
   // RLM keeps «من … إلى …» in order inside a right-to-left cell.
   // Karim 11-16 «عايز يمكن سحبها في اي وقت في اليوم والارقام تبقي لحد منا سحبت التقرير»: a day still running says until when.
@@ -48,104 +47,83 @@ window.MarsadExports = function MarsadExports(ctx) {
     const each = [['التاريخ', 'اجمالي المكالمات الوارده', 'عدد المكالمات الفائته', 'نسبه الفائته', 'عدد المكالمات المستلمه', 'عدد الاوردرات المفعله', 'نسبه الطلبات', 'الطلبات المحتملة من الفائتة', 'بعد اوقات العمل'].map(H),
       ...list.map((d, i) => { const r = i + 2, k = d.calls || {}; return [{ v: d.day, t: 'date' }, d.calls ? k.recordedCalls : null, d.calls ? k.abandoned : null, F('IFERROR(C' + r + '/B' + r + ',0)', div(k.abandoned, k.recordedCalls), { t: 'pct' }), d.calls ? k.answered : null, d.hotline, F('IFERROR(F' + r + '/E' + r + ',0)', div(d.hotline, k.answered), { t: 'pct' }), k.orderQueueMissed ?? 0, d.calls ? k.afterHours : null]; })];
     X().grid('Call center Report ' + fileLabel(), [{ name: 'التقرير', widths: [22, 18, 20, 18, 24, 22], heights: [40, 34, 44, 34, 40, 30], rows, merges: ['A1:F1', 'A2:F2', 'A5:C5', 'D5:F5', 'A6:C6', 'D6:F6'] },
-      { name: 'كل يوم', widths: [16, 18, 18, 14, 18, 18, 14, 18, 16], freeze: 1, rows: each }]);
+      ...(list.length > 1 ? [{ name: 'كل يوم', widths: [16, 18, 18, 14, 18, 18, 14, 18, 16], freeze: 1, rows: each }] : [])]);
     return list.some(d => !d.calls) ? 'فيه أيام سجل المكالمات بتاعها لسه مااتسحبش من أرابيكس' : '';
   }
 
   // ---------- 2. مبيعات الفروع ----------
-  const SALES_CHANNELS = [
-    { kind: 'Hotline', label: 'الهوت لاين', style: 'blue', payments: [['Cash', 'كاش'], ['Visa', 'فيزا'], ['Ledge', 'لينك'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
-    { kind: 'طلبات', label: 'طلبات', style: 'orange', payments: [['Cash', 'كاش'], ['paid', 'مدفوع'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
-    { kind: 'وفرها', label: 'وفرها', style: 'lavender' },
-    { kind: 'الموقع', label: 'موقعنا', style: 'lavender', payments: [['Cash', 'كاش'], ['paid', 'مدفوع'], ['دفع غير مؤكد', 'دفع غير مؤكد']] },
-  ];
-
-  function salesSheet(list, branches, channels, title, sub, daySheets) {
-    const width = branches.length * 3, rows = [], merges = [], C = X().col;
-    const addRow = () => { rows.push(Array(width).fill(null)); return rows.length; };
+  // 12-16 (Karim sent his own sheet: «زي ما بعتهالك… من غير اي زياده ولا اختلاف حرف»): the sheet is laid out exactly as his: three blocks
+  // (a branch each) of label / المبلغ / عدد الاوردرات; the Hotline cash holds the link payments, «وفرها مدفوع» and «لينك» are shown
+  // under the site block and are not added to the totals; then the offers and the grand totals.
+  const EGY_DAYS = ['الاحد', 'الاتنين', 'التلات', 'الاربع', 'الخميس', 'الجمعة', 'السبت'];
+  const weekday = d => EGY_DAYS[new Date(d + 'T12:00:00Z').getUTCDay()];
+  const slashes = d => d.slice(8, 10) + '\\' + d.slice(5, 7) + '\\' + d.slice(0, 4);
+  function salesSheet(list, branches, title, sub, daySheets) {
+    const width = 9, rows = [], merges = [], C = X().col;
+    for (let i = 0; i < 25; i++) rows.push(Array(width).fill(null));
     const put = (r, c, v) => { rows[r - 1][c] = v; };
     const heading = (r, c, v, s) => put(r, c, { v, s, b: true });
-    const value = (r, c, v, s, t) => put(r, c, daySheets
-      ? F(daySheets.map(n => q(n) + '!' + C(c) + r).join('+'), v, { s, t, b: true }) : { v, s, t });
-    const metric = (l, k) => k === 'sales' ? round(sum(l, x => x.sales)) : sum(l, x => x.orders);
+    const value = (r, c, v, s, t) => put(r, c, daySheets ? F(daySheets.map(n => q(n) + '!' + C(c) + r).join('+'), v, { s, t, b: true }) : { v, s, t });
     const formula = (r, c, refs, v, s, t) => put(r, c, F(t === 'dec' ? 'ROUND(' + refs.join('+') + ',2)' : refs.join('+'), v, { s, t, b: true }));
-    for (const label of [title, sub]) {
-      const r = addRow();
-      heading(r, 0, label, 'sub'); merges.push(merge(r, 0, r, width - 1));
-    }
-    addRow(); addRow();
-    const byBranch = branches.map(b => list.flatMap(d => d.branches.filter(x => x.name === b).flatMap(x => x.sales)));
+    const metric = (l, k) => k === 'sales' ? round(sum(l, x => x.sales)) : sum(l, x => x.orders);
+    heading(1, 0, title, 'sub'); merges.push(merge(1, 0, 1, width - 1));
+    heading(2, 0, sub, 'sub'); merges.push(merge(2, 0, 2, width - 1));
+    const byBranch = branches.map(b => list.flatMap(d => d.branches.filter(x => x.name === b.name).flatMap(x => x.sales)));
+    const paid = x => ['Visa', 'Ledge'].includes(x.pay);
+    const hotlineCash = x => x.pay !== 'Visa';      // the link payments are inside the cash
+    const kindOf = (l, k) => l.filter(x => x.kind === k);
+    const orderBlock = [[7, 'الهوت لاين', 'blue', 'Hotline'], [10, 'اطلب', 'orange', 'طلبات']];
     branches.forEach((b, i) => {
-      const c = i * 3;
-      heading(3, c, b, 'yellow'); merges.push(merge(3, c, 3, c + 2));
-      heading(4, c, 'البند', 'head'); heading(4, c + 1, 'الصافي بعد الخصم', 'head'); heading(4, c + 2, 'عدد الأوردرات', 'head');
-    });
-    const totalRows = [];
-    for (const channel of channels) {
-      const sales = byBranch.map(l => l.filter(x => x.kind === channel.kind));
-      const payments = channel.payments || [];
-      const inputs = payments.map(() => addRow());
-      const total = addRow(); totalRows.push(total);
-      branches.forEach((_, i) => {
-        const c = i * 3, l = sales[i], style = channel.style;
-        payments.forEach(([pay, label], j) => {
-          const r = inputs[j];
-          const filtered = l.filter(x => pay === 'paid' ? ['Visa', 'Ledge'].includes(x.pay) : x.pay === pay);
-          heading(r, c, channel.label + ' · ' + label, style);
-          value(r, c + 1, metric(filtered, 'sales'), style, 'dec');
-          value(r, c + 2, metric(filtered, 'orders'), style, 'num');
-        });
-        heading(total, c, channel.label + (payments.length ? ' · الإجمالي' : ''), style);
-        for (const [offset, key, type] of [[1, 'sales', 'dec'], [2, 'orders', 'num']]) {
-          if (inputs.length) formula(total, c + offset, inputs.map(r => C(c + offset) + r), metric(l, key), style, type);
-          else value(total, c + offset, metric(l, key), style, type);
+      const c = i * 3, l = byBranch[i];
+      heading(3, c, 'فرع ' + b.short, 'yellow'); merges.push(merge(3, c, 3, c + 2));
+      heading(4, c, 'الهوت لاين', 'blue'); heading(4, c + 1, 'المبلغ', 'blue'); heading(4, c + 2, 'عدد الاوردرات', 'blue');
+      const row = (r, label, list2, style) => { heading(r, c, label, style); value(r, c + 1, metric(list2, 'sales'), style, 'dec'); value(r, c + 2, metric(list2, 'orders'), style, 'num'); };
+      const hot = kindOf(l, 'Hotline'), tal = kindOf(l, 'طلبات'), site = kindOf(l, 'الموقع');
+      row(5, 'كاش', hot.filter(hotlineCash), 'blue'); row(6, 'فيزا', hot.filter(x => x.pay === 'Visa'), 'blue');
+      heading(7, c, 'الاجمالي', 'blue');
+      row(8, 'اطلب كاش', tal.filter(x => !paid(x)), 'orange'); row(9, 'اطلب مدفوع', tal.filter(paid), 'orange');
+      heading(10, c, 'اجمالي اطلب', 'orange');
+      for (const r of [11, 17]) for (let k = 0; k < 3; k++) put(r, c + k, { v: null, s: 'gray' });
+      row(12, 'وفرها مدفوع', kindOf(l, 'وفرها'), 'lavender'); row(13, 'لينك', hot.filter(x => x.pay === 'Ledge'), 'lavender');
+      row(14, 'موقعنا كاش', site.filter(x => !paid(x)), 'lavender'); row(15, 'موقعنا مدفوع', site.filter(paid), 'lavender');
+      heading(16, c, 'اجمالي موقعنا', 'lavender');
+      for (const [r, first, last, style, list2] of [[7, 5, 6, 'blue', hot], [10, 8, 9, 'orange', tal], [16, 14, 15, 'lavender', site]])
+        for (const [off, key, t] of [[1, 'sales', 'dec'], [2, 'orders', 'num']]) {
+          if (daySheets) value(r, c + off, metric(list2, key), style, t);
+          else formula(r, c + off, [C(c + off) + first, C(c + off) + last], metric(list2, key), style, t);
         }
-      });
-    }
-    const total = addRow();
-    branches.forEach((_, i) => {
-      const c = i * 3;
-      heading(total, c, 'إجمالي الفرع', 'head');
-      formula(total, c + 1, totalRows.map(r => C(c + 1) + r), metric(byBranch[i], 'sales'), 'head', 'dec');
-      formula(total, c + 2, totalRows.map(r => C(c + 2) + r), metric(byBranch[i], 'orders'), 'head', 'num');
+      heading(18, c, 'الاجمالي', 'blue'); merges.push(merge(18, c, 19, c)); put(19, c, { v: null, s: 'blue' });
+      heading(18, c + 1, 'المبلغ', 'blue'); heading(18, c + 2, 'عدد الاوردرات', 'blue');
+      const mine = [...hot, ...tal, ...site];
+      for (const [off, key, t] of [[1, 'sales', 'dec'], [2, 'orders', 'num']]) {
+        const refs = [7, 10, 16].map(r => C(c + off) + r);
+        if (daySheets) value(19, c + off, metric(mine, key), 'blue', t); else formula(19, c + off, refs, metric(mine, key), 'blue', t);
+      }
     });
-    const all = addRow(), allSales = byBranch.flat();
-    heading(all, 0, 'الإجمالي العام', 'gray');
-    formula(all, 1, branches.map((_, i) => C(i * 3 + 1) + total), metric(allSales, 'sales'), 'gray', 'dec');
-    formula(all, 2, branches.map((_, i) => C(i * 3 + 2) + total), metric(allSales, 'orders'), 'gray', 'num');
-    const hotline = addRow();
-    heading(hotline, 0, 'إجمالي الهوت لاين', 'blue');
-    formula(hotline, 1, branches.map((_, i) => C(i * 3 + 1) + totalRows[0]), metric(allSales.filter(x => x.kind === 'Hotline'), 'sales'), 'blue', 'dec');
-    formula(hotline, 2, branches.map((_, i) => C(i * 3 + 2) + totalRows[0]), metric(allSales.filter(x => x.kind === 'Hotline'), 'orders'), 'blue', 'num');
-    for (const [key, label] of [['talabat', 'عدد عروض طلبات'], ['site', 'عدد عروض الموقع']]) {
-      const r = addRow();
-      heading(r, 0, label, 'gray');
-      value(r, 1, sum(list.flatMap(d => d.branches), b => b.offers[key]), 'gray', 'num');
-    }
+    // The offers (Talabat's, the site's) under the second block, then the totals.
+    heading(21, 3, 'عدد عروض طلبات', 'gray'); heading(21, 4, 'عدد عروض الموقع', 'gray');
+    value(22, 3, sum(list.flatMap(d => d.branches), b => b.offers.talabat), 'gray', 'num'); value(22, 4, sum(list.flatMap(d => d.branches), b => b.offers.site), 'gray', 'num');
+    const mineAll = byBranch.flatMap(l => [...kindOf(l, 'Hotline'), ...kindOf(l, 'طلبات'), ...kindOf(l, 'الموقع')]), hotAll = byBranch.flatMap(l => kindOf(l, 'Hotline'));
+    heading(24, 0, 'الاجمالي', 'gray'); merges.push(merge(24, 0, 25, 0)); put(25, 0, { v: null, s: 'gray' });
+    heading(24, 1, 'المبلغ', 'gray'); heading(24, 2, 'عدد الاوردرات', 'gray'); heading(24, 3, 'هوت لاين فقط', 'gray'); heading(24, 4, 'مبلغ الاوردرات الهوت لاين', 'gray');
+    const tot = (off, key, t) => daySheets ? value(25, off, metric(mineAll, key), 'gray', t) : formula(25, off, branches.map((_, i) => C(i * 3 + off) + 19), metric(mineAll, key), 'gray', t);
+    tot(1, 'sales', 'dec'); tot(2, 'orders', 'num');
+    const hotRef = (off, t, key) => daySheets ? value(25, off === 1 ? 4 : 3, metric(hotAll, key), 'gray', t) : formula(25, off === 1 ? 4 : 3, branches.map((_, i) => C(i * 3 + off) + 7), metric(hotAll, key), 'gray', t);
+    hotRef(2, 'num', 'orders'); hotRef(1, 'dec', 'sales');
     const notes = [];
     if (list.some(d => !d.linked)) notes.push('بيانات Apex ناقصة لبعض الأيام');
-    if (list.some(d => d.summaryOnly)) notes.push('بعض الأيام فيها إجماليات فقط، مدرجة تحت منصة غير محددة');
-    for (const note of notes) {
-      const r = addRow();
-      heading(r, 0, note, 'amber'); merges.push(merge(r, 0, r, width - 1));
-    }
-    return { widths: branches.flatMap(() => [29, 17, 14]), rows, merges };
+    for (const note of notes) { const r = rows.push(Array(width).fill(null)); put(r, 0, { v: note, s: 'amber', b: true }); merges.push(merge(r, 0, r, width - 1)); }
+    return { widths: [20, 14, 14, 20, 14, 14, 20, 14, 14], rows, merges };
   }
 
   async function sales() {
     const { days: list } = await api('/api/reports/sales?from=' + state.day + '&to=' + state.to, { timeout: 120000 });
     if (!list.length) throw Error('مفيش أيام في الفترة المختارة');
     const names = [...new Set(list.flatMap(d => d.branches.map(b => b.name)))];
-    const branches = [...BRANCHES.flatMap(b => {
-      const matches = names.filter(n => branchOf(n) === b);
-      return matches.length ? matches : [b.name];
-    }), ...names.filter(n => !branchOf(n))];
-    const kinds = [...new Set(list.flatMap(d => d.branches.flatMap(b => b.sales.map(x => x.kind))))];
-    const channels = [...SALES_CHANNELS, ...kinds.filter(k => !SALES_CHANNELS.some(c => c.kind === k))
-      .map(kind => ({ kind, label: kind, style: 'sub' }))];
-    const one = list.length === 1, title = one ? WEEKDAY(list[0].day) : 'إجمالي الفترة';
-    const sheets = [{ name: title, ...salesSheet(list, branches, channels, title, label(), one ? null : list.map(d => d.day)) }];
-    if (!one) for (const d of list) sheets.push({ name: d.day, ...salesSheet([d], branches, channels, WEEKDAY(d.day), dmy(d.day), null) });
+    const branches = BRANCHES.map(b => ({ ...b, name: names.find(n => branchOf(n) === b) || b.name }));
+    const one = list.length === 1, title = one ? weekday(list[0].day) : 'إجمالي الفترة', sub = one ? slashes(list[0].day) : 'من ' + slashes(state.day) + ' إلى ' + slashes(state.to);
+    const sheets = [{ name: title, ...salesSheet(list, branches, title, sub, one ? null : list.map(d => d.day)) }];
+    if (!one) for (const d of list) sheets.push({ name: d.day, ...salesSheet([d], branches, weekday(d.day), slashes(d.day), null) });
     X().grid('مبيعات الفروع ' + fileLabel(), sheets);
     return list.some(d => !d.linked) ? 'فيه أيام Apex بتاعها مش عند المرصد' : '';
   }
@@ -166,21 +144,22 @@ window.MarsadExports = function MarsadExports(ctx) {
       return [k('Hotline') + k('وفرها') - wa - pg, wa, pg, app, Math.max(siteAll - app, web)];
     });
     const rows = [[{ v: 'متابعة أوردرات الدهان اليومية حسب المنطقة ومصدر الطلب', s: 'title', b: true, big: true }, ...Array(16).fill(null)],
+      [],
       [H('التاريخ'), ...BRANCHES.flatMap(b => [H(b.region), null, null, null, null]), H('إجمالي اليوم')],
-      [H(null), ...BRANCHES.flatMap(() => SOURCES.map(H)), H(null)], []];
-    const merges = ['A1:Q1', 'A2:A3', 'Q2:Q3', 'B2:F2', 'G2:K2', 'L2:P2'], grid = [];
+      [H(null), ...BRANCHES.flatMap(() => SOURCES.map(H)), H(null)]];
+    const merges = ['A1:Q1', 'A3:A4', 'Q3:Q4', 'B3:F3', 'G3:K3', 'L3:P3'], grid = [];
     for (let i = 1; i <= n; i++) {
       const day = ym + '-' + String(i).padStart(2, '0'), d = byDay.get(day), r = 4 + i, cells = d?.linked ? cellsOf(d) : Array(15).fill(null);
       grid.push(cells.map(v => v || 0));
       rows.push([{ v: day, t: 'date' }, ...cells, F('SUM(B' + r + ':P' + r + ')', sum(cells, v => v), { b: true })]);
     }
-    const last = 4 + n, s0 = last + 4, colSum = j => sum(grid, g => g[j]);
-    rows.push([], [], [], [{ v: 'ملخص الشهر', s: 'sub', b: true }], [H('المنطقة'), ...SOURCES.map(H), H('الإجمالي')]);
-    BRANCHES.forEach((b, i) => { const r = s0 + 2 + i, c0 = 1 + i * 5;
+    const last = 4 + n, s0 = last + 3, colSum = j => sum(grid, g => g[j]);
+    rows.push([], [], [{ v: 'ملخص الشهر', s: 'sub', b: true }], [], [H('المنطقة'), ...SOURCES.map(H), H('الإجمالي')]);
+    BRANCHES.forEach((b, i) => { const r = s0 + 3 + i, c0 = 1 + i * 5;
       rows.push([{ v: b.region, b: true }, ...SOURCES.map((_, j) => F('SUM(' + C(c0 + j) + '5:' + C(c0 + j) + last + ')', colSum(i * 5 + j))), F('SUM(B' + r + ':F' + r + ')', sum(SOURCES, (_, j) => colSum(i * 5 + j)), { b: true })]); });
-    const t0 = s0 + 2;
+    const t0 = s0 + 3;
     rows.push([{ v: 'الإجمالي', s: 'sub', b: true }, ...[0, 1, 2, 3, 4, 5].map(j => F('SUM(' + C(j + 1) + t0 + ':' + C(j + 1) + (t0 + 2) + ')', j < 5 ? sum([0, 1, 2], i => colSum(i * 5 + j)) : sum(grid, g => sum(g, v => v)), { s: 'sub', b: true }))]);
-    X().grid('ElDahan_Daily_Orders_' + ym, [{ name: 'المتابعة اليومية', widths: [12, ...Array(15).fill(10), 12], rows, merges, freeze: 3 }]);
+    X().grid('ElDahan_Daily_Orders_' + ym, [{ name: 'المتابعة اليومية', widths: [12, ...Array(15).fill(10), 12], rows, merges, freeze: 4 }]);
     return 'الشهر ' + ym + ' لحد ' + dmy(to);
   }
 
@@ -202,36 +181,39 @@ window.MarsadExports = function MarsadExports(ctx) {
       ...c, month: c.day.slice(0, 7), branch: shortBranch(c.branch), raw: c.reason, charged: charged(c),
       reason: c.reason ? reasonOf(c.reason) : /^(?:REJECTED|(?:الطلب|طلب) مرفوض)$/i.test(c.status || '') ? REASONS[0] : charged(c) ? REASONS[8] : REASONS[4],
     }));
-    const unknown = platforms.platformTotals.some(x => !branchOf(x.branch)) || det.some(x => x.branch === 'فرع غير معروف');
-    const ratioBranches = unknown ? [...BRANCHES, { short: 'فرع غير معروف' }] : BRANCHES;
     const withoutOwner = platforms.list.filter(x => !x.owner).length;
     const coverage = 'إلغاءات المنصات: ' + platforms.list.length + ' · على المطعم: ' + det.filter(x => x.charged).length + ' · مسؤوليتها غير محددة: ' + withoutOwner;
-    const sheets = [];
-    const unavailable = '';
-    const percent = (n, o) => o > 0 ? n / o : unavailable;
-    const rateFormula = (numerator, denominator) => 'IFERROR(' + numerator + '/' + denominator + ',"' + unavailable + '")';
-    sheets.push({ name: 'تفاصيل الإلغاءات', widths: [12, 10, 12, 12, 18, 16, 14, 28, 12], freeze: 2, merges: ['A1:I1'], heights: [36], rows: [[{ v: 'الالغاءات ' + label(), s: 'title', b: true, big: true }],
-      ['التاريخ', 'الشهر', 'الفرع', 'منصة الطلب', 'منطقة الطلب', 'سبب الإلغاء', 'محمّل على المطعم؟', 'ملاحظات', 'اجمالي الاوردر'].map(H),
+    // 12-16 (Karim sent his own file and asked for it «بدون اي زياده ولا اختلاف حرف»): the six sheets of his 14-12 file, in his order
+    // («تحليل الأسباب» first and hidden), his titles, columns, colours and widths; the numbers are written as values and the totals as formulas.
+    const T1 = (v, more) => ({ v, s: 'navy', b: true, big: true, ...more }), HB = v => ({ v, s: 'azure', b: true }), HR = v => ({ v, s: 'rust', b: true }), HM = v => ({ v, s: 'mint', b: true });
+    const pct = (n, o) => o > 0 ? n / o : 0;
+    const RATE = (numerator, denominator) => 'IFERROR(' + numerator + '/' + denominator + ',0)';
+    const ORDER = ['Talabat', 'WEB', 'APP', 'Hotline', 'Whatsapp', 'Page'], sheets = [];
+    const month = state.to.slice(0, 7), tot = {};
+    const sheetTitle = t => t + '\n' + dmy(state.to);
+    // «تحليل الأسباب» (hidden)
+    const why = [[T1('  أسباب الإلغاء', { big: false })], [{ v: state.to, t: 'date', s: 'rust', b: true }], ['سبب الإلغاء', 'إجمالي التكرار', 'محمّل على المطعم', 'غير محمّل'].map(HR)];
+    REASONS.forEach((nm, i) => { const r = 4 + i, n = det.filter(x => x.reason === nm).length, c = det.filter(x => x.reason === nm && x.charged).length;
+      why.push([nm, F('COUNTIF(' + DT + '!$F:$F,A' + r + ')', n), F('COUNTIFS(' + DT + '!$F:$F,A' + r + ',' + DT + '!$G:$G,"نعم")', c), F('B' + r + '-C' + r, n - c)]); });
+    const wl = 3 + REASONS.length, chargedAll = det.filter(x => x.charged).length;
+    why.push([{ v: 'الإجمالي', b: true }, F('SUM(B4:B' + wl + ')', det.length, { b: true }), F('SUM(C4:C' + wl + ')', chargedAll, { b: true }), F('SUM(D4:D' + wl + ')', det.length - chargedAll, { b: true })]);
+    sheets.push({ name: 'تحليل الأسباب', hidden: true, widths: [30, 20, 22.1, 18], merges: ['A1:D1', 'A2:D2'], rows: why });
+    // «تفاصيل الإلغاءات»
+    sheets.push({ name: 'تفاصيل الإلغاءات', widths: [14, 12, 18, 16, 22.1, 28, 22.1, 32.3, 27.3], zoom: 80, merges: ['A1:I1'], heights: [48], rows: [[T1(sheetTitle('الالغاءات'))],
+      ['التاريخ', 'الشهر', 'الفرع', 'منصة الطلب', 'منطقة الطلب', 'سبب الإلغاء', 'محمّل على المطعم؟', 'ملاحظات', 'اجمالي الاوردر'].map(HB),
       ...det.map((x, i) => [{ v: x.day, t: 'date' }, F('IF(A' + (i + 3) + '="","",TEXT(A' + (i + 3) + ',"YYYY-MM"))', x.month), x.branch, x.platform, x.area || null, x.reason, x.charged ? 'نعم' : 'لا', x.raw, x.amount])] });
-    // «نسبه الالغاءات» (Karim's file): branch, platform, all the cancellations (counted from the details), the platform's orders, the ratio.
-    const ratio = [[{ v: 'اجمالي الالغاءات ' + label(), s: 'title', b: true, big: true }], ['الفرع', 'منصة الطلب', 'إجمالي الإلغاءات', 'اجمالي الاوردرات', 'نسبة الالغاءات'].map(H)];
-    const rr = {};
-    for (const p of PLATS) for (const b of ratioBranches) {
-      const r = ratio.length + 1, nn = det.filter(x => x.branch === b.short && x.platform === p).length, totals = platforms.platformTotals.filter(x => shortBranch(x.branch) === b.short && x.platform === p);
-      const o = totals.length ? sum(totals, x => x.orders) : null; rr[b.short + '|' + p] = { n: nn, o };
-      ratio.push([b.short, p, F('COUNTIFS(' + DT + '!$C:$C,A' + r + ',' + DT + '!$D:$D,B' + r + ')', nn), o, F(rateFormula('C' + r, 'D' + r), percent(nn, o), { t: 'pct' })]);
+    // «نسبه الالغاءات»: the month, the branch, the platform, the cancellations (counted from the details), Apex's orders and the ratio.
+    const ratio = [[T1(sheetTitle('اجمالي الالغاءات'))], [null, 'الفرع', 'منصة الطلب', 'إجمالي الإلغاءات', 'اجمالي الاوردرات', 'نسبة الالغاءات', 'اجمالي نسبه الغاءات اليوم'].map((v, i) => v == null ? v : i === 6 ? { v, s: 'alarm', b: true } : HB(v))];
+    for (const p of ORDER) for (const b of BRANCHES) {
+      const r = ratio.length + 1, n = det.filter(x => x.branch === b.short && x.platform === p).length, totals = platforms.platformTotals.filter(x => branchOf(x.branch) === b && x.platform === p), o = sum(totals, x => x.orders);
+      tot[b.short + '|' + p] = { n, o };
+      ratio.push([month, b.short, p, F('COUNTIFS(' + DT + '!$C:$C,B' + r + ',' + DT + '!$D:$D,C' + r + ')', n), o, F(RATE('D' + r, 'E' + r), pct(n, o))]);
     }
-    const rl = ratio.length, allN = det.length, allO = sum(Object.values(rr), x => x.o);
-    ratio.push([{ v: 'الإجمالي', s: 'sub', b: true }, null, F('SUM(C3:C' + rl + ')', allN, { s: 'sub', b: true }), F('SUM(D3:D' + rl + ')', allO, { s: 'sub', b: true }), F(rateFormula('C' + (rl + 1), 'D' + (rl + 1)), percent(allN, allO), { t: 'pct', s: 'sub', b: true })]);
-    const totalRow = rl + 1;
-    sheets.push({ name: 'نسبه الالغاءات', widths: [22, 16, 16, 18, 16], freeze: 2, merges: ['A1:E1'], heights: [36], rows: ratio });
-    // «تحليل الأسباب»: each reason, how many, and how many the restaurant carries.
-    const why = [[{ v: 'أسباب الإلغاء ' + label(), s: 'title', b: true, big: true }], ['سبب الإلغاء', 'إجمالي التكرار'].map(H)];
-    REASONS.forEach((nm, i) => { const r = 3 + i; why.push([nm, F('COUNTIF(' + DT + '!$F:$F,A' + r + ')', det.filter(x => x.reason === nm).length)]); });
-    why.push([{ v: 'الإجمالي', s: 'sub', b: true }, F('SUM(B3:B' + (2 + REASONS.length) + ')', det.length, { s: 'sub', b: true })]);
-    sheets.push({ name: 'تحليل الأسباب', widths: [24, 16], freeze: 2, merges: ['A1:B1'], heights: [36], rows: why });
-    // Talabat: each branch's rating and competitor's, and closing time (the last closure of the day).
-    const close = [['التاريخ', 'الفرع', 'تقييم اليوم', 'تقييم المنافس اليوم', 'وقت الغلق'].map(H)], lastRow = {};
+    const rl = ratio.length, allN = sum(Object.values(tot), x => x.n), allO = sum(Object.values(tot), x => x.o);
+    ratio[2][6] = { f: RATE('SUM(D3:D' + rl + ')', 'SUM(E3:E' + rl + ')'), v: pct(allN, allO), t: 'pct', s: 'alarm', b: true };
+    sheets.push({ name: 'نسبه الالغاءات', widths: [14, 18, 18, 22.1, 18, 22.1, 18], zoom: 82, merges: ['A1:G1', 'G3:G5'], heights: [48], rows: ratio });
+    // «وقت غلق طلبات والتقييم»: Talabat's rating, the competitor's and the closing time of each branch each day.
+    const close = [['التاريخ', 'الفرع', 'التقييم', 'تقييم المنافس', 'وقت الغلق'].map(v => ({ v, b: true }))], lastRow = {};
     const sameDayRatings = new Map((cs.ratings || []).map(r => [r.day + '|' + branchOf(r.branch)?.short, r]));
     const snapshots = new Map();
     for (const r of platforms.ratingSnapshots || []) {
@@ -242,7 +224,7 @@ window.MarsadExports = function MarsadExports(ctx) {
       snapshots.get(k).push(r);
     }
     const latestAt = (b, side, day) => snapshots.get(b.short + '|' + side)?.find(r => r.day <= day);
-    // 12-16 (Karim: «زي ما بعتهالك… من غير اي زيادة»): only the day's own reading, a plain number; no «last reading» note, no «not available» text.
+    // only the day's own reading, a plain number (Karim: no «last reading» notes)
     const ratingValue = (actual, snapshot, day) => actual ?? (snapshot?.day === day ? snapshot.rate : null);
     const closeTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     for (const d of list) for (const b of BRANCHES) {
@@ -254,8 +236,8 @@ window.MarsadExports = function MarsadExports(ctx) {
       close.push([{ v: d.day, t: 'date' }, b.short, ratingValue(rt?.rating, ours, d.day), ratingValue(rt?.competitor, rival, d.day), tm ? { v: tm, t: 'time' } : null]);
       if (tm) lastRow[b.short] = { r: close.length, tm };
     }
-    sheets.push({ name: 'وقت غلق طلبات والتقييم', widths: [12, 14, 25, 25, 12], freeze: 1, rows: close });
-    // «الكومنتات والشكاوي»: the date, then Karim's columns.
+    sheets.push({ name: 'وقت غلق طلبات والتقييم', widths: [10.4, 8.9, 10.1, 15.2, 19.3, 15.2], zoom: 130, rows: close });
+    // «الكومنتات والشكاوي»: the date, then Karim's eight columns.
     const manual = cs.entries || [], byId = new Map(manual.map(e => [e.id, e]));
     const online = (cs.platformFeedback || []).filter(e => String(e.comment || '').trim());
     const linked = new Set(online.map(e => e.followupId).filter(id => id != null));
@@ -264,44 +246,40 @@ window.MarsadExports = function MarsadExports(ctx) {
       const notes = [e.comment, followup?.comment].filter(Boolean);
       return { ...e, branch: e.branch || followup?.branch, comment: [...new Set(notes)].join('\n') };
     })];
-    sheets.push({ name: 'الكومنتات والشكاوي', widths: [40, 12, 14, 26, 24, 10], rows: [[{ v: state.to, t: 'date', b: true }], ['الملاحظات', 'الفرع', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه'].map(H),
-      ...ent.map(e => [e.comment, shortBranch(e.branch), e.customer, e.action, e.complaint, e.platform])] });
-    // «اجمالي»: the ratio by branch and platform, the rating, the closing time, the complaints, the orders.
-    const T = Array.from({ length: 14 }, () => Array(16).fill(null)), put = (r, c, v) => { T[r - 1][c] = v; };
-    const sumifs = (col, b, p) => 'SUMIFS(' + RT + '!$' + col + ':$' + col + ',' + RT + '!$A:$A,' + b + (p ? ',' + RT + '!$B:$B,' + p : '') + ')';
-    put(1, 0, { v: 'نسبة الالغاءات', s: 'title', b: true }); put(2, 0, H(null)); PLATS.forEach((p, j) => put(2, 1 + j, H(p))); put(2, 7, H('Grand Total'));
-    ratioBranches.forEach((b, i) => { const r = i === BRANCHES.length ? 7 : 3 + i; put(r, 0, { v: b.short, b: true });
-      PLATS.forEach((p, j) => { const x = rr[b.short + '|' + p]; put(r, 1 + j, F(rateFormula(sumifs('C', '$A' + r, C(1 + j) + '$2'), sumifs('D', '$A' + r, C(1 + j) + '$2')), percent(x.n, x.o), { t: 'pct' })); });
-      const nn = sum(PLATS, p => rr[b.short + '|' + p].n), o = sum(PLATS, p => rr[b.short + '|' + p].o);
-      put(r, 7, F(rateFormula(sumifs('C', '$A' + r), sumifs('D', '$A' + r)), percent(nn, o), { t: 'pct', b: true })); });
-    put(6, 0, { v: 'Grand Total', s: 'sub', b: true });
-    PLATS.forEach((p, j) => { const nn = sum(ratioBranches, b => rr[b.short + '|' + p].n), o = sum(ratioBranches, b => rr[b.short + '|' + p].o);
-      put(6, 1 + j, F(rateFormula('SUMIF(' + RT + '!$B:$B,' + C(1 + j) + '$2,' + RT + '!$C:$C)', 'SUMIF(' + RT + '!$B:$B,' + C(1 + j) + '$2,' + RT + '!$D:$D)'), percent(nn, o), { t: 'pct', s: 'sub', b: true })); });
-    put(6, 7, F(RT + '!E' + totalRow, percent(allN, allO), { t: 'pct', s: 'sub', b: true }));
-    put(3, 8, H(null)); put(3, 9, H('التقييم')); put(3, 10, H('تقييم المنافس')); put(3, 12, H(null)); put(3, 13, H('آخر وقت غلق بالفترة')); put(3, 14, H('الفرع')); put(3, 15, H('عدد الشكاوى'));
-    const ratingCell = (b, row, column, side) => {
-      const values = close.slice(1).filter(r => r[1] === b.short && typeof r[column] === 'number').map(r => r[column]);
-      const fallback = ratingValue(null, latestAt(b, side, state.to), state.to) ?? '';
-      const col = C(column);
-      return F('IFERROR(AVERAGEIFS(' + CL + '!$' + col + ':$' + col + ',' + CL + '!$B:$B,I' + row + '),"' + fallback + '")',
-        values.length ? sum(values, x => x) / values.length : fallback, { t: 'dec' });
-    };
-    BRANCHES.forEach((b, i) => { const r = 4 + i, L = lastRow[b.short];
-      put(r, 8, { v: b.short, b: true }); put(r, 12, { v: b.short, b: true }); put(r, 14, { v: b.short, b: true });
-      put(r, 9, ratingCell(b, r, 2, 'ours'));
-      put(r, 10, ratingCell(b, r, 3, 'rival'));
-      put(r, 13, L ? F('IF(' + CL + '!E' + L.r + '="","",' + CL + '!E' + L.r + ')', (+L.tm.slice(0, 2) * 60 + +L.tm.slice(3)) / 1440, { t: 'time' }) : null);
-      put(r, 15, F('COUNTIFS(' + CM + '!$B:$B,O' + r + ',' + CM + '!$E:$E,"<>")', ent.filter(e => branchOf(e.branch) === b && e.complaint).length)); });
-    put(7, 14, { v: 'Grand Total', s: 'sub', b: true });
-    put(7, 15, F('COUNTA(' + CM + '!$E:$E)-1', ent.filter(e => e.complaint).length, { s: 'sub', b: true }));
-    put(8, 7, { v: ' اجمالي الاوردرات', s: 'title', b: true }); put(9, 7, H(null)); PLATS.forEach((p, j) => put(9, 8 + j, H(p))); put(9, 14, H('Grand Total'));
-    ratioBranches.forEach((b, i) => { const r = i === BRANCHES.length ? 14 : 10 + i; put(r, 7, { v: b.short, b: true });
-      PLATS.forEach((p, j) => put(r, 8 + j, F(sumifs('D', '$H' + r, C(8 + j) + '$9'), rr[b.short + '|' + p].o)));
-      put(r, 14, F('SUM(I' + r + ':N' + r + ')', sum(PLATS, p => rr[b.short + '|' + p].o), { b: true })); });
-    put(13, 7, { v: 'Grand Total', s: 'sub', b: true });
-    PLATS.forEach((p, j) => put(13, 8 + j, F('SUMIF(' + RT + '!$B:$B,' + C(8 + j) + '9,' + RT + '!$D:$D)', sum(ratioBranches, b => rr[b.short + '|' + p].o), { s: 'sub', b: true })));
-    put(13, 14, F('SUM(I13:N13)', allO, { s: 'sub', b: true }));
-    sheets.push({ name: 'اجمالي', widths: [16, 12, 12, 12, 12, 9, 9, 16, 12, 24, 24, 9, 12, 21, 11, 14], rows: T, merges: ['A1:H1', 'H8:O8'] });
+    sheets.push({ name: 'الكومنتات والشكاوي', widths: [47.1, 28.9, 37.4, 87.1, 31.3, 35.1, 35.1, 47.3], zoom: 40, merges: ['A1:H1'], rows: [[{ v: state.to, t: 'date', s: 'mint', b: true, big: true }],
+      ['الملاحظات', 'المنطقه', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه', 'الفرع', 'اسم العميل '].map(HM),
+      ...ent.map(e => [e.comment, null, e.customer, e.action, e.complaint, e.platform, shortBranch(e.branch), null])] });
+    // «اجمالي»: Karim's pivot look — the ratio by branch and platform, the rating, the closing time, the complaints and the orders.
+    const ALPHA = [BRANCHES[1], BRANCHES[2], BRANCHES[0]], PL = ['APP', 'Hotline', 'Page', 'Talabat', 'WEB', 'Whatsapp'];
+    const P = Array.from({ length: 15 }, () => Array(16).fill(null)), put = (r, c, v) => { P[r - 1][c] = v; };
+    const rangeOf = col => RT + '!$' + col + ':$' + col;
+    const sif = (col, b, p) => 'SUMIFS(' + rangeOf(col) + ',' + rangeOf('B') + ',TRIM(' + b + ')' + (p ? ',' + rangeOf('C') + ',' + p : '') + ')';
+    put(1, 0, ' نسبة الالغاءات'); PL.forEach((p, j) => put(2, 1 + j, p)); put(2, 7, 'Grand Total');
+    ALPHA.forEach((b, i) => { const r = 3 + i; put(r, 0, b.short === 'التجمع' ? 'التجمع ' : b.short);
+      PL.forEach((p, j) => { const x = tot[b.short + '|' + p]; put(r, 1 + j, F(RATE(sif('D', 'A' + r, C(1 + j) + '$2'), sif('E', 'A' + r, C(1 + j) + '$2')), pct(x.n, x.o), { t: 'pct' })); });
+      put(r, 7, F(RATE(sif('D', 'A' + r), sif('E', 'A' + r)), pct(sum(PL, p => tot[b.short + '|' + p].n), sum(PL, p => tot[b.short + '|' + p].o)), { t: 'pct' })); });
+    put(6, 0, 'Grand Total');
+    PL.forEach((p, j) => put(6, 1 + j, F(RATE('SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('D') + ')', 'SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('E') + ')'), pct(sum(BRANCHES, b => tot[b.short + '|' + p].n), sum(BRANCHES, b => tot[b.short + '|' + p].o)), { t: 'pct' })));
+    put(6, 7, F(RATE('SUM(' + rangeOf('D') + ')', 'SUM(' + rangeOf('E') + ')'), pct(allN, allO), { t: 'pct' }));
+    put(3, 9, 'التقييم '); put(3, 10, ' تقييم المنافس'); put(3, 13, { v: 'وقت الغلق ', t: 'time' }); put(2, 15, 'Count of الشكوي');
+    const avg = (b, column) => { const v = close.slice(1).filter(r => r[1] === b.short && typeof r[column] === 'number').map(r => r[column]); return v.length ? sum(v, x => x) / v.length : ''; };
+    ALPHA.forEach((b, i) => { const r = 4 + i, L = lastRow[b.short], label = b.short === 'التجمع' ? 'التجمع ' : b.short;
+      put(r, 8, label); put(r, 12, label);
+      put(r, 9, F('IFERROR(AVERAGEIFS(' + CL + '!$C:$C,' + CL + '!$B:$B,TRIM(I' + r + ')),"")', avg(b, 2), { t: 'dec' }));
+      put(r, 10, F('IFERROR(AVERAGEIFS(' + CL + '!$D:$D,' + CL + '!$B:$B,TRIM(I' + r + ')),"")', avg(b, 3), { t: 'dec' }));
+      put(r, 13, L ? F('IF(' + CL + '!E' + L.r + '="","",' + CL + '!E' + L.r + ')', (+L.tm.slice(0, 2) * 60 + +L.tm.slice(3)) / 1440, { t: 'time' }) : null); });
+    const cnt = b => ent.filter(e => branchOf(e.branch) === b && e.complaint).length, byCount = [...BRANCHES].sort((x, y) => cnt(x) - cnt(y));
+    byCount.forEach((b, i) => { const r = 3 + i; put(r, 14, (b.short === 'التجمع' ? 'التجمع ' : b.short === 'مدينتي' ? 'مدينتى ' : b.short + ' '));
+      put(r, 15, F('COUNTIFS(' + CM + '!$G:$G,TRIM(O' + r + '),' + CM + '!$E:$E,"<>")', cnt(b))); });
+    put(6, 14, 'Grand Total'); put(6, 15, F('SUM(P3:P5)', sum(BRANCHES, cnt)));
+    put(10, 7, ' اجمالي الاوردرات'); PL.forEach((p, j) => put(11, 8 + j, p)); put(11, 14, 'Grand Total');
+    ALPHA.forEach((b, i) => { const r = 12 + i; put(r, 7, b.short);
+      PL.forEach((p, j) => put(r, 8 + j, F(sif('E', 'H' + r, C(8 + j) + '$11'), tot[b.short + '|' + p].o)));
+      put(r, 14, F('SUM(I' + r + ':N' + r + ')', sum(PL, p => tot[b.short + '|' + p].o))); });
+    put(15, 7, 'Grand Total');
+    PL.forEach((p, j) => put(15, 8 + j, F('SUM(' + C(8 + j) + '12:' + C(8 + j) + '14)', sum(BRANCHES, b => tot[b.short + '|' + p].o))));
+    put(15, 14, F('SUM(I15:N15)', allO));
+    sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
     X().grid('الالغاءات ' + fileLabel(), sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
     return [coverage, hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
@@ -319,12 +297,12 @@ window.MarsadExports = function MarsadExports(ctx) {
       const listed = every.filter(e => (e.comment || e.complaint) && (e.complaint || e.rating == null || e.rating < 5)), quiet = every.filter(e => !listed.includes(e));
       const unknown = { short: 'فرع غير معروف' }, branch = e => branchOf(e.branch) || unknown;
       const branches = every.some(e => e.rating != null && branch(e) === unknown) ? [...BRANCHES, unknown] : BRANCHES;
-      const start = branches.length + 3, list = listed, end = start + list.length + 300, rows = [[H(null), H(5), H(4), H(3), H(2), H(1), H('الإجمالي'), H('نسبة اقل من 5'), H('سئ ')]];
+      const start = branches.length + 4, list = listed, end = start + list.length + 300, rows = [[H(null), H(5), H(4), H(3), H(2), H(1), H('الإجمالي'), H('نسبة اقل من ٥'), H('سئ ')]];
       branches.forEach((b, i) => { const r = 2 + i, l = every.filter(e => branch(e) === b), n = s => l.filter(e => e.rating === s).length, all = l.filter(e => e.rating != null).length;
         const qn = s => quiet.filter(e => branch(e) === b && e.rating === s).length;
-        rows.push([{ v: b.short, b: true }, ...[5, 4, 3, 2, 1].map((s, j) => F('COUNTIFS($A$' + start + ':$A$' + end + ',$A' + r + ',$C$' + start + ':$C$' + end + ',' + X().col(1 + j) + '$1)' + (qn(s) ? '+' + qn(s) : ''), n(s))),
+        rows.push([{ v: b.short === 'التجمع' ? 'تجمع' : b.short, b: true }, ...[5, 4, 3, 2, 1].map((s, j) => F('COUNTIFS($A$' + start + ':$A$' + end + ',"*"&$A' + r + ',$C$' + start + ':$C$' + end + ',' + X().col(1 + j) + '$1)' + (qn(s) ? '+' + qn(s) : ''), n(s))),
           F('SUM(B' + r + ':F' + r + ')', all), F('IFERROR(SUM(C' + r + ':F' + r + ')/G' + r + ',0)', div(all - n(5), all), { t: 'pct' }), F('IFERROR(F' + r + '/G' + r + ',0)', div(n(1), all), { t: 'pct' })]); });
-      rows.push(['الفرع', 'الشكوى / تعليق العميل', 'التقييم', 'التاريخ', 'رقم الطلب', 'رقم العميل', 'هل تم الوصول للعميل؟', 'ما تم مع العميل / الإجراء'].map(H));
+      rows.push([], ['الفرع', 'الشكوى / تعليق العميل', 'التقييم', 'التاريخ', 'رقم الطلب', 'رقم العميل', 'هل تم الوصول للعميل؟', 'ما تم مع العميل / الإجراء'].map(H));
       for (const e of list) rows.push([branch(e).short, [e.complaint, e.comment].filter(Boolean).join(' — '), e.rating, { v: e.day, t: 'date' }, e.orderNo, e.phone, e.reached, e.action]);
       return { name, widths: [12, 44, 9, 12, 12, 14, 16, 30, 8], rows };
     };

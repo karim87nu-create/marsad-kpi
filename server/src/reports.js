@@ -81,13 +81,17 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
     if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
-    const [talabat, site] = await Promise.all([
-      db.prepare(`SELECT day, vendor_id, store, COUNT(*) AS n FROM talabat_orders
-        WHERE day BETWEEN ? AND ? GROUP BY day, vendor_id, store`).all(from, to),
-      db.prepare(`SELECT day, branch, c.via, COUNT(*) AS n FROM site_orders
-        LEFT JOIN site_channels c USING (id) WHERE day BETWEEN ? AND ?
-        AND status NOT IN ('failed','wallet-failed','checkout-draft','trash') AND branch IS NOT NULL GROUP BY day, branch, c.via`).all(from, to),
-    ]);
+    // 12-16 (Karim: «كل ارقامنا المفروض من ابيكس»): the orders of each platform, the ratio's denominator, are Apex's — Talabat's and the
+    // site's orders as the day's Apex report counts them; the website orders only say app or web (the website's own record of the channel).
+    const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.tag') AS tag
+      FROM orders_days d, json_each(d.data, '$.online') o WHERE d.day BETWEEN ? AND ? AND json_extract(o.value, '$.kind') = 'الموقع'`).all(from, to).catch(() => []);
+    const viaOf = new Map(), siteIds = [...new Set(siteRows.map(r => String(r.tag || '')).filter(t => /^\d+$/.test(t)).map(Number))];
+    for (let i = 0; i < siteIds.length; i += 90) {
+      const part = siteIds.slice(i, i + 90);
+      for (const r of await db.prepare('SELECT id, via FROM site_channels WHERE id IN (' + part.map(() => '?').join(',') + ')').all(...part).catch(() => [])) viaOf.set(r.id, r.via);
+    }
+    const siteApp = new Map();   // day|branch → how many of the site's orders came from the app
+    for (const r of siteRows) if (/rest-api|app/i.test(String(viaOf.get(Number(r.tag)) || ''))) siteApp.set(r.day + '|' + r.branch, (siteApp.get(r.day + '|' + r.branch) || 0) + 1);
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
       db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
         FROM talabat_orders t LEFT JOIN cancel_owners o ON o.key = 'talabat:' || t.id
@@ -104,8 +108,6 @@ function setup(app) {
     const talBranch = x => branchName(TALABAT_BRANCHES.find(b => b.outlet.split(';').at(-1) === String(x.vendor_id || '').split(';').at(-1))?.name || x.store);
     const sitePlatform = x => /rest-api|app/i.test(x.via || '') ? 'APP' : 'WEB';
     const platformTotals = [
-      ...talabat.map(x => ({ day: x.day, branch: talBranch(x), platform: 'Talabat', orders: x.n })),
-      ...site.map(x => ({ day: x.day, branch: branchName(x.branch), platform: sitePlatform(x), orders: x.n })),
     ];
     const list = [
       ...talabatCancels.map(x => ({ day: x.day, orderNo: x.id, code: x.code, branch: talBranch(x), platform: 'Talabat', status: x.status, at: iso(x.cancelled_at),
@@ -118,6 +120,8 @@ function setup(app) {
       for (const b of parseJson(branches, [])) {
         const branch = branchName(b.name), whatsapp = Number(b.sources?.whatsapp) || 0;
         const hotline = Math.max(0, (Number(b.kinds?.Hotline) || 0) - whatsapp - (Number(b.sources?.page) || 0));
+        const siteAll = Number(b.kinds?.['الموقع']) || 0, app = Math.min(siteAll, siteApp.get(day + '|' + b.name) || 0);
+        platformTotals.push({ day, branch, platform: 'Talabat', orders: Number(b.kinds?.['طلبات']) || 0 }, { day, branch, platform: 'WEB', orders: siteAll - app }, { day, branch, platform: 'APP', orders: app });
         platformTotals.push({ day, branch, platform: 'Hotline', orders: hotline }, { day, branch, platform: 'Whatsapp', orders: whatsapp }, { day, branch, platform: 'Page', orders: Number(b.sources?.page) || 0 });
       }
       const orders = new Map(parseJson(cancels, []).map(c => [String(c.no), c]));
