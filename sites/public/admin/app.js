@@ -342,7 +342,7 @@
   const teamColumns = [
     { title: 'الموظف', get: r => r.name }, { title: 'توزيع الوقت (نسبة الانشغال من وقت الشغل)', get: r => r.onCall + r.ready ? Math.round(r.onCall / (r.onCall + r.ready) * 100) : null, show: r => C.usage([{ state: 'ready', value: r.ready, label: 'متاح ' + dur(r.ready) }, { state: 'on_call', value: r.onCall, label: 'في مكالمة ' + dur(r.onCall) }, { state: 'break', value: r.breakSeconds, label: 'بريك ' + dur(r.breakSeconds) }]) },
     { title: 'نسبة الانشغال', get: r => r.onCall + r.ready ? Math.round(r.onCall / (r.onCall + r.ready) * 100) : null, show: r => r.onCall + r.ready ? Math.round(r.onCall / (r.onCall + r.ready) * 100) + '%' : '—', type: 'percent' },
-    { title: 'مكالمات', get: r => r.calls, type: 'number' }, { title: 'تم الرد', get: r => r.answered, type: 'number' }, { title: 'منها من سجل أرابيكس', get: r => r.fromHistory, type: 'number' },
+    { title: 'مكالمات', get: r => r.calls, type: 'number' }, { title: 'تم الرد', get: r => r.answered, type: 'number' }, { title: 'رنّ عليه (من تتبع أرابيكس)', get: r => r.rang ?? -1, show: r => r.rang == null ? '—' : r.rang === r.answered ? String(r.rang) : r.rang + ' (ماردش ' + (r.rang - r.answered) + ')', type: 'number' }, { title: 'منها من سجل أرابيكس', get: r => r.fromHistory, type: 'number' },
     { title: 'متوسط مدة المكالمة', get: r => r.aht, show: r => dur(r.aht), type: 'duration' }, { title: 'مدة العمل', get: r => r.work, show: r => dur(r.work), type: 'duration' },
     { title: 'متاح', get: r => r.ready, show: r => dur(r.ready), type: 'duration' }, { title: 'في مكالمة', get: r => r.onCall, show: r => dur(r.onCall), type: 'duration' },
     { title: 'برّه التحويلة (للتوضيح — مش محسوب)', get: r => r.unknown, show: r => r.unknown ? h('span', { title: r.outDetail }, dur(r.unknown), h('small', { className: 'muted', textContent: ' ' + r.outDetail })) : '—', type: 'duration' },
@@ -351,6 +351,12 @@
     { title: 'أول دخول', get: r => r.firstLogin, show: r => clock(r.firstLogin), type: 'datetime' }, { title: 'آخر خروج', get: r => r.lastLogout, show: r => clock(r.lastLogout), type: 'datetime' }];
   async function renderTeam() {
     const d = await dayData(), rows = teamRows(d);
+    // Karim 12-16: how many calls rang each employee (answered + rang and not answered), from Arabicss's own traces; one day only, one request.
+    if (state.day === state.to) {
+      const tr = await api('/api/trace-day?day=' + state.to).catch(() => null), got = new Map();
+      for (const a of tr?.agents || []) if (a.employeeId != null) got.set(a.employeeId, (got.get(a.employeeId) || 0) + a.answered + a.rangNotAnswered + a.rangBusy);
+      for (const r of rows) if (got.has(r.id)) r.rang = Math.max(got.get(r.id), r.answered || 0);
+    }
     const busy = rows.filter(r => r.onCall + r.ready > 0).map(r => r.onCall / (r.onCall + r.ready) * 100);
     const answered = d.employees.reduce((n,e) => n + (e.answered || 0), 0);
     const teamAht = answered ? d.employees.reduce((n,e) => n + (e.talkSeconds || 0), 0) / answered : null;
