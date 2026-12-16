@@ -15,6 +15,7 @@ function setup(app) {
   const columns = async t => (await db.prepare(`PRAGMA table_info("${t}")`).all()).map(c => c.name);
 
   app.route('POST', '/api/migrate/export', async ctx => {
+    target();   // 12-16 (security review): the whole database leaves through here, so it exists only on a server set up for a move
     await master(ctx);
     const list = await tables(), table = String(ctx.body?.table || '');
     if (!table) return { tables: list };
@@ -161,6 +162,7 @@ function setup(app) {
   }, { limit: 30 * 1024 * 1024 });
 
   app.route('POST', '/api/migrate/lock', async ctx => {
+    target();
     const who = await master(ctx);
     await db.prepare("INSERT INTO settings (key, value) VALUES ('migration_locked', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(ctx.now));
     await app.audit('migration_locked', null, { actor: who.name });

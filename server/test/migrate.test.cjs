@@ -7,7 +7,8 @@ const { start } = require('./helpers.cjs');
 
 // Karim 11-17 «انقل علي كلاود فلير دون وقف الشغل»: the whole data, passwords included, moves to the new server.
 test('migrate: everything copied (employee passwords and settings keep working), then locked', async () => {
-  const a = await start(), b = await start();
+  const a = await start(), b = await start({ config: { legacyAdminHeader: true } });
+  a.app.config.migrateFrom = 'old-server'; a.app.config.legacyAdminHeader = true;   // a server that hands its data out is one set up for a move
   try {
     assert.equal((await b.call('POST', '/api/migrate/import', { headers: { 'x-admin-password': 'master-pass' }, body: { table: 'employees', rows: [], reset: true } })).status, 404, 'the running server takes no import');
     b.app.config.migrateFrom = a.base;
@@ -37,7 +38,8 @@ test('migrate: everything copied (employee passwords and settings keep working),
 // The move page: the fresh server pulls page by page from the old one with the old main password (no keys copied by hand).
 test('migrate: the fresh server pulls everything from the old one through the move page', async () => {
   const a = await start();
-  const b = await start({ config: { adminPasswordHash: null } });
+  a.app.config.migrateFrom = 'old-server'; a.app.config.legacyAdminHeader = true;
+  const b = await start({ config: { adminPasswordHash: null, legacyAdminHeader: true } });
   b.app.config.migrateFrom = a.base;
   try {
     const adminA = await a.admin();
@@ -59,7 +61,8 @@ test('migrate: the fresh server pulls everything from the old one through the mo
 // The cashier PC's key works on the Cloudflare copy without copying it by hand: checked once against the old server.
 test('migrate: the cashier PC key is adopted from the old server, a wrong one is not', async () => {
   const a = await start();
-  const b = await start({ config: { adminPasswordHash: null } });
+  a.app.config.migrateFrom = 'old-server'; a.app.config.legacyAdminHeader = true;
+  const b = await start({ config: { adminPasswordHash: null, legacyAdminHeader: true } });
   b.app.config.adoptFrom = a.base;
   try {
     const { token } = (await (await a.admin())('POST', '/api/orders/token')).body;
@@ -73,7 +76,8 @@ test('migrate: the cashier PC key is adopted from the old server, a wrong one is
 // The real move without the old server's full copy (Karim 11-18): passwords and keys follow on first use.
 test('migrate: from the backup, then passwords, PINs and keys are taken over from the old server on first use', async () => {
   const a = await start();
-  const b = await start({ config: { adminPasswordHash: null } });
+  a.app.config.migrateFrom = 'old-server'; a.app.config.legacyAdminHeader = true;
+  const b = await start({ config: { adminPasswordHash: null, legacyAdminHeader: true } });
   b.app.config.adoptFrom = a.base;
   try {
     const adminA = await a.admin();

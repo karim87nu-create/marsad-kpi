@@ -19,7 +19,9 @@ test('admin login, roles and unique passwords', async () => {
     assert.equal((await viewer('GET', '/api/admin-access')).body.accounts, undefined);
     assert.equal((await viewer('POST', '/api/employees', { name: 'x', employeeCode: 'x', pin: '1', pinConfirmation: '1' })).status, 403);
     assert.equal((await viewer('GET', '/api/live')).status, 200);
-    // Raw password in the header still works for older pages.
+    // The raw password in the header is refused (security review 12-16); only the session token works, unless the old way is switched on.
+    assert.equal((await t.call('GET', '/api/admin-access', { headers: { 'x-admin-password': 'master-pass' } })).status, 401);
+    t.app.config.legacyAdminHeader = true;
     assert.equal((await t.call('GET', '/api/admin-access', { headers: { 'x-admin-password': 'master-pass' } })).status, 200);
     await t.call('POST', '/api/admin-access', { body: { action: 'logout' }, headers: { 'x-admin-password': viewerToken } });
     assert.equal((await viewer('GET', '/api/admin-access')).status, 401);

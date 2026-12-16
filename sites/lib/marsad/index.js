@@ -27,6 +27,7 @@ function configFromEnv(env = process.env) {
     adminPassword: env.MARSAD_ADMIN_PASSWORD || undefined,
     adminPasswordHash: env.MARSAD_ADMIN_PASSWORD_HASH || undefined,
     deviceTokens: list(env.DEVICE_TOKENS),
+    legacyAdminHeader: env.LEGACY_ADMIN_HEADER === '1',
     allowedOrigins: list(env.ALLOWED_ORIGINS || 'https://karim87nu-create.github.io'),
     telegramApi: env.TELEGRAM_API || undefined,
     openaiKey: env.OPENAI_API_KEY || undefined,

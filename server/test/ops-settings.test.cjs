@@ -28,6 +28,7 @@ test('ops settings: Ramadan hours from the admin page move the operating window'
     assert.equal(time.isOperating(t.clock.now), true);
     // A supervisor can't change them.
     await admin('POST', '/api/admin-access', { name: 'مشرف', role: 'supervisor', password: 'sup-pass-1', confirmation: 'sup-pass-1' });
+    t.app.config.legacyAdminHeader = true;
     assert.equal((await t.call('PUT', '/api/ops-settings/hours', { headers: { 'x-admin-password': 'sup-pass-1' }, body: { openHour: 12, closeHour: 3 } })).status, 403);
   } finally { time.RULES.openHour = 9; time.RULES.operatingEndHour = 2; await t.close(); }
 });

@@ -72,6 +72,9 @@ function setup(app) {
       const s = await db.prepare('SELECT * FROM admin_sessions WHERE token_hash = ?').get(sha256(value));
       if (s && !s.revoked_at && s.expires_at > ctx.now) return accountIdentity(s.account_id);
     }
+    // 12-16 (security review): the password itself no longer rides in every request; the pages send the session token. Old scripts can be
+    // let in again with LEGACY_ADMIN_HEADER=1 (config.legacyAdminHeader).
+    if (!app.config.legacyAdminHeader) return null;
     const key = sha256('raw:' + value), hit = rawCache.get(key);
     if (hit && hit.until > ctx.now) return accountIdentity(hit.identity.id);
     if (app.limiters.adminLogin.blocked(ctx.ip, ctx.now)) fail(429, 'محاولات كثيرة؛ انتظر 15 دقيقة');

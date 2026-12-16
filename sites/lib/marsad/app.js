@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken } from './securi
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-12-16.81';
+const BUILD = '2026-12-16.82';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -95,7 +95,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
   // waitUntil: keeps background work alive after the response (Cloudflare); Node just lets it run.
   app.fetch = async function handle(request, { ip = '', waitUntil = p => p.catch(() => {}) } = {}) {
     const origin = request.headers.get('origin');
-    const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
     if (origin && config.allowedOrigins.includes(origin)) {
       headers['access-control-allow-origin'] = origin;
       headers.vary = 'Origin';
@@ -112,6 +112,10 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     // Slow requests are kept in the database (a copy of the server lives minutes only, so its own counters are lost): the path,
     // seconds and the heaviest statements — never query values, bodies or tokens.
     if (url.pathname === '/api/health/errors') {
+      // 12-16 (security review): the errors and the slowest statements are for the admin only, not for anyone who knows the address.
+      let who = null;
+      try { await app.init(); who = await app.adminFromHeader({ header: n => String(request.headers.get(n) || ''), ip: String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || ip).split(',')[0].trim(), now: now() }); } catch {}
+      if (!who || who.role === 'cs') return send(401, { error: 'كلمة المرور غير صحيحة أو انتهى الدخول' });
       let slow = []; try { slow = JSON.parse((await db.prepare("SELECT value FROM settings WHERE key = 'slow_requests'").get())?.value || '[]'); } catch {}
       return send(200, { build: BUILD, since: startedAt, errors: recentErrors, slow, heaviest: db.heaviest ? db.heaviest() : null, transferBuilds: app.transferBuildStats ? app.transferBuildStats() : null });
     }

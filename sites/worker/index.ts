@@ -23,7 +23,16 @@ const worker = {
         },
       };
     }
-    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
+    // 12-16 (security review): the pages carry the browser-side protections the server can set without touching their scripts.
+    return runWithConnectorBinding(binding, async () => {
+      const res = await handler.fetch(request, env, ctx);
+      if (!/text\/html/i.test(res.headers.get("content-type") || "")) return res;
+      const out = new Response(res.body, res);
+      out.headers.set("x-content-type-options", "nosniff");
+      out.headers.set("referrer-policy", "same-origin");
+      out.headers.set("strict-transport-security", "max-age=31536000");
+      return out;
+    });
   },
 };
 
