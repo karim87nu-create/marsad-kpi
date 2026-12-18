@@ -35,6 +35,16 @@ export function deliveryNotes(value, scheduledAt = null) {
     // «الموعد المطلوب: 2026-11-20T15:00» (the central panel's own words): the appointment, not a note for the kitchen.
     const iso=text.match(/^الموعد\s+المطلوب\s*[:：]?\s*(\d{4})-(\d{2})-(\d{2})[T\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/);
     if(iso){ if(!appointment){ const h=Number(iso[4]); appointment='حجز '+Number(iso[3])+'/'+Number(iso[2])+' '+(h%12||12)+':'+iso[5]+(h>=12?'م':'ص'); } return false; }
+    // Karim 12-18 (orders 34428 / 34434: «موعد التوصيل: اليوم - 2:00 مساءً»): the app writes the day as a word and the time with
+    // «مساءً/صباحاً»; with the word for the day and a clear am/pm it is the appointment too.
+    const rel=text.replace(/[\u064B-\u065F]/g,'').match(/^(?:(?:موعد|ميعاد)\s*(?:التوصيل|الاستلام|الحجز)?|حجز)\s*[:：-]?\s*(اليوم|بكر[ةه]|غد(?:ا|اً)?)\s*[-–—:]?\s*(?:الساعة\s*)?(\d{1,2})(?::(\d{2}))?\s*(صباح(?:اً|ا)?|مساء(?:اً|ا)?|ص|م)$/);
+    if(rel && Number(rel[2])>=1 && Number(rel[2])<=12 && Number(rel[3]||0)<=59){
+      const time=Number(rel[2])+':'+(rel[3]||'00')+(/^(?:م|مساء)/.test(rel[4])?'م':'ص');
+      if(clock && clock!==time)return true;
+      if(!appointment)appointment='حجز '+(/^اليوم/.test(rel[1])?'':'بكرة ')+time;
+      clock=time;
+      return false;
+    }
     // Only standalone appointment metadata. Never consume cooking/delivery instructions.
     const m=text.match(/^(?:(?:موعد|ميعاد)\s*(?:التوصيل|الاستلام|الحجز)?|حجز|scheduled\s*(?:delivery|pickup)?|delivery\s*time)\s*[:：-]?\s*(?:(\d{1,4}[\/.\-]\d{1,2}(?:[\/.\-]\d{1,4})?)\s*)?(?:الساعة\s*)?(\d{1,2})(?::(\d{2}))?\s*(ص|م|am|pm)\s*$/i);
     if(!m || Number(m[2])<1 || Number(m[2])>12 || Number(m[3]||0)>59)return true;

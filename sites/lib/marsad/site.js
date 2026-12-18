@@ -21,7 +21,7 @@ function scheduledAtFrom(value, anchor = Date.now()) {
   if (typeof value === 'number' || /^\d{10,13}$/.test(String(value).trim())) {
     const n = Number(value); if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
   }
-  const text = westernDigits(typeof value === 'object' ? JSON.stringify(value) : value).replace(/[،]/g, ' ').trim();
+  const text = westernDigits(typeof value === 'object' ? JSON.stringify(value) : value).replace(/[،]/g, ' ').replace(/[\u064B-\u065F]/g, '').trim();
   const exact = Date.parse(text);
   if (/^\d{4}-\d{2}-\d{2}T/.test(text) && Number.isFinite(exact)) return exact;
   const months = new Map([['يناير',1],['فبراير',2],['مارس',3],['ابريل',4],['أبريل',4],['مايو',5],['يونيو',6],['يونيه',6],['يوليو',7],['أغسطس',8],['اغسطس',8],['سبتمبر',9],['أكتوبر',10],['اكتوبر',10],['نوفمبر',11],['ديسمبر',12]]);
