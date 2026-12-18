@@ -269,15 +269,46 @@
       if (confirm) confirm.click();
     } finally { dispatching = false; }
   };
+  // Karim 12-18 (#34434): the appointment of an app order is only in the order's internal WordPress note («ملاحظات التطبيق: موعد التوصيل: ...»).
+  // From this signed-in page, the order's own admin page is read (same site, same login, nothing sent anywhere else) for the not-yet-started
+  // orders, one at a time and once per order (3 tries when the page could not be read); the answer rides with the order as appNote.
+  const appNotes = new Map(), appTries = new Map();
+  let appBusy = false;
+  const readAppNote = async id => {
+    for (const url of ['/wp-admin/post.php?post=' + id + '&action=edit', '/wp-admin/admin.php?page=wc-orders&action=edit&id=' + id]) {
+      try {
+        const r = await fetch(url, { credentials: 'same-origin' });
+        if (!r.ok) continue;
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        const list = doc.querySelector('.order_notes');
+        if (!list) continue;
+        const hit = [...list.querySelectorAll('.note_content')].map(n => n.textContent.replace(/\s+/g, ' ').trim()).find(t => /موعد\s*التوصيل/.test(t));
+        return hit ? hit.slice(0, 200) : '';
+      } catch {}
+    }
+    return null;
+  };
+  const wantNotes = orders => {
+    if (appBusy || board !== 'central') return;
+    const next = orders.find(o => (Number(o.stage) || 0) <= 1 && !appNotes.has(Number(o.id)) && (appTries.get(Number(o.id)) || 0) < 3 && Number(o.createdAt) * 1000 > Date.now() - 12 * 3600000);
+    if (!next) return;
+    appBusy = true;
+    const id = Number(next.id);
+    readAppNote(id).then(text => {
+      if (text === null) appTries.set(id, (appTries.get(id) || 0) + 1); else { appNotes.set(id, text); if (text) { last = ''; lastAt = 0; } }
+    }).finally(() => setTimeout(() => { appBusy = false; wantNotes([...currentOrders.values()]); }, 2000));
+  };
   window.addEventListener('message', e => {
     if (e.source !== window || !e.data || e.data.__marsadSite !== 1 || !Array.isArray(e.data.data?.orders)) return;
     seenAt = Date.now();
     const orders = e.data.data.orders.slice(0, 300);
+    for (const o of orders) { const n = appNotes.get(Number(o.id)); if (n) o.appNote = n; }
+    setTimeout(() => wantNotes(orders), 1500);
     currentOrders = new Map(orders.map(o => [Number(o.id), o]));
     const now = Date.now();
     sendEvents();
     setTimeout(() => autoOpen().catch(() => {}), 800);
-    const key = JSON.stringify(orders.map(o => [o.id, o.stage, o.status, o.branchId, o.lastActionAt, o.driver?.name || o.driver || null, o.total]));
+    const key = JSON.stringify(orders.map(o => [o.id, o.stage, o.status, o.branchId, o.lastActionAt, o.driver?.name || o.driver || null, o.total, o.appNote || null]));
     // Every change at once; the same picture again at most once a minute (so delivered = gone from the board stays fresh).
     if (key === last && now - lastAt < 60000) return;
     last = key; lastAt = now;

@@ -57,6 +57,12 @@ function scheduledOrderAt(order, anchor = Date.now()) {
   // note, as «الموعد المطلوب: 2026-11-20T15:00» (Cairo time).
   const m = String(order?.customer?.note || '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).match(/الموعد\s+المطلوب\s*[:：]?\s*(\d{4})-(\d{2})-(\d{2})[T\s]+(\d{1,2}):(\d{2})/);
   if (m) { const at = cairoToUtc(+m[1], +m[2], +m[3], +m[4], +m[5]); if (Number.isFinite(at) && at > 0) return at; }
+  // Karim 12-18 (#34434): the app writes the appointment only in the website's internal order note («ملاحظات التطبيق: موعد التوصيل: اليوم - 3:00 مساءً»);
+  // the Marsad extension reads that note from the order's WordPress page and sends it as appNote.
+  const app = westernDigits(order?.appNote);
+  if (/موعد\s*التوصيل/.test(app) && /\d{1,2}\s*[:٫]\s*\d{2}|\d{1,2}\s*(?:ص|م|صباح|مساء)/.test(app)) {
+    const at = scheduledAtFrom(String(order.appNote).slice(0, 200), anchor); if (at) return at;
+  }
   return null;
 }
 function isScheduledOrder(order) {

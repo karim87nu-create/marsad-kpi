@@ -210,3 +210,18 @@ test('comment: sentences split on «.» and spaced «/»; complaints about an ea
   assert.equal(splitDeliveryComment('بدون جلد ويكون مستوي لان المره اللي فاتت مكنش احسن حاجه ويجي سخن').order, 'بدون جلد ويكون مستوي ويجي سخن');
   assert.equal(splitDeliveryComment('كباب: طحينة/بابا/مخلل | صدور: ثومية').order, 'كباب: طحينة/بابا/مخلل | صدور: ثومية');
 });
+
+test('12-18 #34434: the appointment the extension read from the WordPress order note (appNote) makes a booked order, and the label carries it', async () => {
+  const t0 = cairoToUtc(2026, 12, 18, 14, 16, 0), s = m => Math.floor((t0 + m * 60000) / 1000);
+  const t = await start({ at: t0 + 60000 });
+  try {
+    const admin = await t.admin();
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const order = { id: 34434, number: '34434', status: 'app-preparing', statusLabel: 'جاري التنفيذ', stage: 1, fulfillment: 'delivery', createdAt: s(0), branchAssignedAt: s(1), branchId: 'tagamoa', branchName: 'التجمع',
+      lastActionAt: s(2), paymentMethod: 'كاش عند الاستلام', total: 1607, driver: null, appNote: 'ملاحظات التطبيق: موعد التوصيل: اليوم - 3:00 مساءً', customer: { name: 'Nourhan Magdy', phone: '01142555690', address: 'التجمع الخامس', note: 'ارجو الاكل يكون طازه' },
+      financial: { currency: 'EGP', due: 1607, onlinePaid: 0, total: 1607, rows: [] }, items: [{ name: 'شوربة', quantity: 2, total: '168.00 EGP', parent: '', addon: false, details: [] }] };
+    assert.equal((await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': token }, body: { board: 'central', orders: [order] } })).status, 200);
+    const row = t.app.db.raw.prepare('SELECT scheduled, scheduled_at FROM site_orders WHERE id = 34434').get();
+    assert.equal(row.scheduled, 1); assert.equal(row.scheduled_at, cairoToUtc(2026, 12, 18, 15, 0, 0));
+  } finally { await t.close(); }
+});
