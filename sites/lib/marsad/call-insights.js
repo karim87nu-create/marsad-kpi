@@ -24,8 +24,11 @@ export function missCause(t, { quickSec = 10 } = {}) {
   if (t.at && !isOperating(t.at)) return 'afterHours';   // Karim 12-12: «مفيش موظف داخل» at 4 AM is just closing time
   if (t.gave != null && t.gave <= quickSec) return 'quick';
   if (loggedIn === 0) return 'nobody';
-  if ((t.refused || 0) + (t.declined || 0) > 0) return 'refused';
-  if ((t.rang || []).length) return 'ringedNoAnswer';
+  // Karim 12-18: a refusal means someone FREE was rung and did not answer; if everyone rung was already on a call, nobody was free to refuse it.
+  const rang = t.rang || [], busy = busyOf(t), allBusy = rang.length > 0 && rang.every(e => busy.includes(e));
+  if ((t.refused || 0) + (t.declined || 0) > 0 && !allBusy) return 'refused';
+  if (allBusy) return 'busy';
+  if (rang.length) return 'ringedNoAnswer';
   if ((s.available || 0) > 0) return 'freeNotRung';
   if ((s.onBreak || 0) > 0 && !(s.onCall || 0)) return 'breaks';
   if ((s.onCall || 0) > 0) return 'busy';

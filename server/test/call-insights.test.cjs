@@ -72,3 +72,14 @@ test('a call whose rung employees were all on calls at each ring is not a refusa
   assert.equal(passedOn({ ext: '13', rang: ['11', '12', '13'], busy: [], path }), false);
   assert.equal(passedOn({ ext: '13', rang: ['11', '12', '13'], busy: ['11', '12'], path: [{ kind: 'ring', ext: '11', st: 'available' }, ...path.slice(1)] }), true, 'free at his ring');
 });
+
+test('Arabicss counted a refusal but every employee rung was on a call: the call is missed (busy), not a refusal (Karim 12-18)', async () => {
+  const m = await import('../src/call-insights.js');
+  const base = { ext: '', by: 'abandoned', gave: 120, at: 1e12 + 43200000, refused: 1, team: { available: 0, onCall: 2 } };
+  const path = [{ kind: 'ring', ext: '11', st: 'oncall_in' }, { kind: 'ring', ext: '12', st: 'oncall_out' }];
+  const l = m.lostCalls([{ ...base, rang: ['11', '12'], path }, { ...base, rang: ['11', '12'], path: [{ kind: 'ring', ext: '11', st: 'available' }, path[1]] }]);
+  assert.equal(l.length, 2);
+  const by = u => l.find(x => x.path.some(p => p.st === u));
+  assert.equal(l.filter(x => x.kind === 'missed').length, 1); assert.equal(l.filter(x => x.kind === 'refused').length, 1);
+  assert.equal(l.find(x => x.kind === 'missed').cause, 'busy');
+});
