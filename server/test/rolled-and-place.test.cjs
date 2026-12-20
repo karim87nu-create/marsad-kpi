@@ -93,3 +93,18 @@ test('item note: «رول» → the ملفوف item with no comment; «بلدي�
   const combo = rolled({ name: 'ساندوتش كفتة كومبو', apex: [{ no: '0104003' }], apexPick: '0104003', freeOptions: [], modifiers: [], note: 'رول' });
   assert.equal(combo.apexPick, '0104003'); assert.equal(combo.note, 'رول');
 });
+
+// Karim 12-20 (#7392): a number chosen earlier for the dish must not undo the roll.
+test('a remembered choice of the plain sandwich still becomes the ملفوف item; a combo gets the word back', async () => {
+  const { rolled, rollAfterChoice } = await import('../src/transfer.js');
+  const base = { name: 'Shish Tawook Sandwich', apex: [{ no: '0104007' }], apexPick: '0104007', freeOptions: ['رول'], modifiers: ['1× رول'] };
+  const item = rolled(base);
+  assert.equal(item.apexPick, '0104008'); assert.deepEqual(item.freeOptions, []);
+  item.apex = [{ no: '0104007' }]; delete item.apexPick;   // what the remembered choice does
+  rollAfterChoice(item, item);
+  assert.equal(item.apex[0].no, '0104008');
+  const combo = rolled({ ...base, name: 'ساندوتش شيش كومبو', apex: [{ no: '0104009' }], apexPick: '0104009' });
+  combo.rollText = 'رول'; combo.freeOptions = [];   // as if it had been rolled before a choice put a combo there
+  combo.apex = [{ no: '0104009' }]; rollAfterChoice(combo, combo);
+  assert.deepEqual(combo.freeOptions, ['رول']); assert.equal(combo.apex[0].no, '0104009');
+});

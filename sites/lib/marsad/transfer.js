@@ -48,8 +48,19 @@ function rolled(o) {
   const to = rolledOf(pick), isRolled = /ملفوف/.test(APEX_NAMES[pick] || '');
   if (!to && !isRolled) return o;   // a combo or not a sandwich: the word stays as a comment
   const no = to || String(pick);
-  return { ...o, apex: [{ no, name: APEX_NAMES[no] || null }], apexPick: no, freeOptions: (o.freeOptions || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0), modifiers: (o.modifiers || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0),
+  return { ...o, rollText: words.match(ROLL_RE)[0], apex: [{ no, name: APEX_NAMES[no] || null }], apexPick: no, freeOptions: (o.freeOptions || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0), modifiers: (o.modifiers || []).filter(t => !ROLL_RE.test(t) || String(t).replace(ROLL_RE, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length > 0),
     ...(o.note && ROLL_RE.test(o.note) && breadOnly(o.note, ROLL_RE) ? { note: null } : {}) };
+}
+// Karim 12-20 (#7392: «شيش طاووق» with «رول» went to Apex as the plain sandwich, no word anywhere): a number a person chose
+// earlier for this dish (or a rule) replaces the rolled item after rolled() had already taken the word away. Applied again on the
+// final item: a plain sandwich becomes its «ملفوف» twin; anything else (a combo) gets the word back as a comment.
+export function rollAfterChoice(item, line) {
+  if (!item?.rollText || line !== item || (line.apex || []).length !== 1) return;
+  const no = String(line.apex[0].no);
+  if (/ملفوف/.test(APEX_NAMES[no] || '')) return;
+  const to = rolledOf(no);
+  if (to) { line.apex = [{ no: to, name: APEX_NAMES[to] || null }]; delete line.apexPick; return; }
+  if (!(item.freeOptions || []).some(t => ROLL_RE.test(t))) item.freeOptions = [...(item.freeOptions || []), item.rollText];
 }
 // The Talabat live view can report paid options per dish. Its history can
 // report the same options for the whole line. Reconcile each dish with the
@@ -912,6 +923,7 @@ function setup(app) {
           // Karim 11-16: a dish he confirmed (transfer-rules.js).
           // Karim 11-16 «اكيد الي قلته هو الي يمشي»: it comes before what staff chose or what was learned.
           { const no = itemRule(kind === 'item' ? item : { name: line.name }, order.source); if (no && apexName.has(no)) { line.apex = [{ no, name: apexName.get(no) }]; line.byRule = true; delete line.apexPick; } }
+          if (choices.length || line.byRule) rollAfterChoice(item, line);
           if (kind === 'addon' && (choices.length || line.byRule)) {
             line.qty = addonCount({ qty: line.sourceQty, price: line.price, qtyBasis: line.qtyBasis }, Number(item.qty) || 1, line.apex);
           }
