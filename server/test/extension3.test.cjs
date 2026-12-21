@@ -292,7 +292,10 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
     const send = async (m, url) => { for (const f of listeners) { const r = await f(m, { url }); if (r !== undefined) return r; } };
     assert.equal((await send({ type: 'COLLECTOR_LINK', ...tok }, 'https://karim87nu-create.github.io/marsad-kpi/v2/')).ok, true);
     for (let i = 0; i < 400; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
-    const h = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()))).body;
+    // The status flags can come a moment before the server answers the day's read: wait for the live snapshot itself, and show the collector's state if it never comes.
+    let h = null;
+    for (let i = 0; i < 300; i++) { h = (await admin('GET', '/api/history?date=' + require('../src/time.js').businessDay(Date.now()))).body; if (h && h.live) break; await settle(100); }
+    assert.ok(h && h.live, 'no live snapshot reached the server: ' + JSON.stringify(await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html')));
     assert.equal(h.live.records.length, 1);
     assert.equal(h.live.records[0][10], 'Live Call');
     assert.equal(h.live.records[0][2], 'Agent-One');
