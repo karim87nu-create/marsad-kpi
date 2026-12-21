@@ -66,7 +66,7 @@ test('branch panel selects only a unique Apex pilot and submits through the webs
         w.document.body.insertAdjacentHTML('beforeend', `<input data-driver-search="31837" list="drivers">
           <datalist id="drivers">${names.map(n => `<option value="${n}"></option>`).join('')}</datalist>
           <button data-order="31837" data-action="dispatch-submit" disabled>Submit</button>`);
-        const input = w.document.querySelector('input');
+        const input = w.document.querySelector('input[data-driver-search="31837"]');
         input.addEventListener('input', () => { button('dispatch-submit').disabled = !names.includes(input.value); });
         button('dispatch-submit').onclick = () => {
           actions.push(input.value);
@@ -92,7 +92,9 @@ test('branch panel selects only a unique Apex pilot and submits through the webs
   assert.deepEqual(await run(['عبدالله ربيع ذكي عثمان'], 'عبدالله ذكي'), ['prepare', 'ready', 'dispatch', 'عبدالله ربيع ذكي عثمان']);
   assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<section style="display:none"><div role="dialog"></div></section>'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
   assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<div role="dialog" aria-hidden="true"></div>'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
-  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<div role="dialog"></div>'), []);
+  // Karim 12-21 «لازم الاضافه تكمل شغل حتي لو حد بيعمل حاجه»: an open dialog, or a driver form left open for another order, no longer stops the loading.
+  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<div role="dialog"></div>'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
+  assert.deepEqual(await run(['زياد علي'], 'زياد علي', false, '<input data-driver-search="99999" list="x">'), ['prepare', 'ready', 'dispatch', 'زياد علي']);
   assert.deepEqual(await run(['عامر محمد خميس حسن', 'عامر علي خميس'], 'عامر خميس'), ['prepare', 'ready', 'dispatch']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد محمد - 01000000002']), ['prepare', 'ready', 'dispatch', 'زياد على - 01000000001']);
   assert.deepEqual(await run(['زياد على - 01000000001', 'زياد علي - 01000000002']), ['prepare', 'ready', 'dispatch']);

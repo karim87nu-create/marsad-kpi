@@ -84,17 +84,10 @@
     return true;
   };
   let lastOperatorAt = 0;
-  const editingBlock = except => {
-    const active = document.activeElement;
-    // 12-06: a field that merely kept the focus (the board's search box, a dropdown nobody is touching) is not someone typing —
-    // it blocked every automatic load for hours (data-quality: «typing 1407»). Typing = a real key/click of the employee in the last 20 s.
-    if (active && active !== except && active.matches('select,input,textarea,[contenteditable="true"]') && visibleForEditing(active) &&
-      Date.now() - lastOperatorAt < 20000) return 'typing';
-    for (const modal of document.querySelectorAll('[role="dialog"],.eldahan-ops-modal.show,dialog[open]')) {
-      if (!modal.matches('dialog:not([open]),.eldahan-ops-modal:not(.show)') && visibleForEditing(modal)) return 'dialog';
-    }
-    return null;
-  };
+  // Karim 12-21 «لازم الاضافه تكمل شغل حتي لو حد بيعمل حاجه»: nothing on the board stops the automatic loading any more, except that
+  // an employee's own hands on the SAME order's driver form (touchedForm below). A form left open for another order, a dialog, a
+  // typed field elsewhere: the loading goes on. (Before, one forgotten form stopped every load for hours: «otherForm» x1282.)
+  const editingBlock = () => null;
   const isEditing = except => !!editingBlock(except);
   const dispatchTries = new Map();
   // 12-05: why an automatic driver load did not happen, sent with the next push so Marsad shows it (data-quality centre).
@@ -145,12 +138,13 @@
     const id = Number(button.dataset.order), input = document.querySelector('input[data-driver-search="' + id + '"]');
     if (input?.value.trim() && (!currentOrders.has(id) || stillOpen(id))) recordDispatch(id, 'branch', input.value);
   }, true);
+  const driverFail = new Map();
   const dispatchOrder = async ({ orderId, driver }) => {
     const focus = document.activeElement;
     const ownFocus = openedDriverForms.has(focus) && !operatorDriverForms.has(focus) ? focus : null;
     if (dispatching) return skip('busy');
-    const block = editingBlock(ownFocus);
-    if (block) return skip(block);
+    // A pilot name the board's list does not match will not match a minute later: no new try for 10 minutes (no form opened again and again).
+    if (Date.now() - (driverFail.get(orderId) || 0) < 600000) return;
     if (!stillOpen(orderId)) return skip('notOpen');
     if (Date.now() - (dispatchTries.get(orderId) || 0) < 25000) return;
     const button = action => {
@@ -158,12 +152,9 @@
       return b && !b.disabled ? b : null;
     };
     const form = () => document.querySelector('input[data-driver-search="' + orderId + '"]');
-    // Karim 12-21 (the boards showed «otherForm» 1282 times, nothing loaded for hours): a driver form somebody opened and walked away
-    // from blocked every automatic load for good. A foreign form only blocks while it is in use: focused, with something chosen,
-    // or touched by the operator in the last 20 s. An empty idle one is not an edit in progress.
-    const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')].some(input => (!openedDriverForms.has(input) || operatorDriverForms.has(input)) &&
-      (document.activeElement === input || input.value.trim() || Date.now() - lastOperatorAt < 20000));
-    if (unownedForm()) return skip('otherForm');
+    const touchedForm = () => { const i = form(); return !!i && operatorDriverForms.has(i) && Date.now() - lastOperatorAt < 20000; };
+    const unownedForm = () => touchedForm();
+    if (unownedForm()) return skip('operator');
     if (!['prepare', 'ready-pickup', 'dispatch'].some(button) && !form()) return skip('noButton');
     const waitFor = async lookup => {
       for (let i = 0; i < 40; i++) {
@@ -176,7 +167,7 @@
     const click = b => { assignedAt = Date.now(); b.click(); };
     const started = operatorActions;
     let input = null;
-    const interrupted = () => !stillOpen(orderId) || started !== operatorActions || isEditing(input || ownFocus) || unownedForm();
+    const interrupted = () => !stillOpen(orderId) || touchedForm();
     dispatching = true;
     dispatchTries.set(orderId, Date.now());
     try {
@@ -202,13 +193,15 @@
         input = await waitFor(form);
         if (input) openedDriverForms.add(input);
       }
-      if (!input || !openedDriverForms.has(input)) return skip('noForm');
+      if (!input) return skip('noForm');
+      openedDriverForms.add(input);
       if (interrupted()) return skip('interrupted');
       if (!input.list?.options.length) await waitFor(() => input.list?.options.length || interrupted());
       if (interrupted()) return skip('interrupted');
       const selected = selectDriver(input, driver);
       if (!selected) {
         if (document.activeElement === input) input.blur();
+        driverFail.set(orderId, Date.now());
         return skip('noDriverMatch');
       }
       const value = selected.value;
@@ -242,7 +235,7 @@
       if (Date.now() - (openTries.get(id) || 0) < 30000) continue;
       const b = document.querySelector('button[data-order="' + id + '"][data-action="prepare"]');
       if (!b || b.disabled) continue;
-      if (started !== operatorActions || isEditing()) return;
+      if (isEditing()) return;
       openTries.set(id, Date.now());
       b.click();
       await new Promise(resolve => setTimeout(resolve, 1500));
@@ -266,9 +259,9 @@
       const o = currentOrders.get(orderId);
       if (!o || Number(o.stage) >= 3 || /cancel|refund|failed/i.test(o.status || '')) return;
       if (button('prepare')) { button('prepare').click(); if (!await waitFor(() => button('ready-pickup'))) return; }
-      if (started !== operatorActions || isEditing()) return;
+      if (isEditing()) return;
       if (button('ready-pickup')) { button('ready-pickup').click(); if (!await waitFor(() => button('confirm-delivery'))) return; }
-      if (started !== operatorActions || isEditing()) return;
+      if (isEditing()) return;
       const confirm = button('confirm-delivery');
       if (confirm) confirm.click();
     } finally { dispatching = false; }
