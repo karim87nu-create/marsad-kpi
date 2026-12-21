@@ -226,7 +226,7 @@ test('extension 3 collector: linked from the admin page, sends the day history a
   try {
     const admin = await t.admin();
     const newRoot = '';   // this test is the old report path: the new site is not asked (its own test is below)
-    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
+    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace(/SWITCH_URL: '[^']*'/, "SWITCH_URL: '" + t.base + "/no-switch.json'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
     const store = {}, listeners = [];
     const browser = { storage: { local: { get: async k => ({ [k]: structuredClone(store[k]) }), set: async o => { Object.assign(store, structuredClone(o)); } } },
       runtime: { onMessage: { addListener: f => listeners.push(f) }, onInstalled: { addListener: () => {} }, getURL: x => 'moz-extension://x/' + x },
@@ -279,7 +279,7 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
   try {
     const admin = await t.admin();
     const newRoot = siteRoot;
-    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
+    const read = f => fs.readFileSync(path.join(EXT, f), 'utf8').replace("API: 'https://marsad-v2.karim87nu.chatgpt.site'", "API: '" + t.base + "'").replace(/SWITCH_URL: '[^']*'/, "SWITCH_URL: '" + t.base + "/no-switch.json'").replace("REPORTS_ROOT: 'https://41.38.207.218:11594/themes/arabicssReportsInclude/dark/'", "REPORTS_ROOT: '" + root + "'").replace(/IVR_ROOT: '[^']*'/, "IVR_ROOT: '" + (newRoot || '') + "'");
     const store = {}, listeners = [];
     const browser = { storage: { local: { get: async k => ({ [k]: structuredClone(store[k]) }), set: async o => { Object.assign(store, structuredClone(o)); } } },
       runtime: { onMessage: { addListener: f => listeners.push(f) }, onInstalled: { addListener: () => {} }, getURL: x => 'moz-extension://x/' + x },
