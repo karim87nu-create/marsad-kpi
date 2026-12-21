@@ -158,7 +158,11 @@
       return b && !b.disabled ? b : null;
     };
     const form = () => document.querySelector('input[data-driver-search="' + orderId + '"]');
-    const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')].some(input => !openedDriverForms.has(input) || operatorDriverForms.has(input));
+    // Karim 12-21 (the boards showed «otherForm» 1282 times, nothing loaded for hours): a driver form somebody opened and walked away
+    // from blocked every automatic load for good. A foreign form only blocks while it is in use: focused, with something chosen,
+    // or touched by the operator in the last 20 s. An empty idle one is not an edit in progress.
+    const unownedForm = () => [...document.querySelectorAll('input[data-driver-search]')].some(input => (!openedDriverForms.has(input) || operatorDriverForms.has(input)) &&
+      (document.activeElement === input || input.value.trim() || Date.now() - lastOperatorAt < 20000));
     if (unownedForm()) return skip('otherForm');
     if (!['prepare', 'ready-pickup', 'dispatch'].some(button) && !form()) return skip('noButton');
     const waitFor = async lookup => {
