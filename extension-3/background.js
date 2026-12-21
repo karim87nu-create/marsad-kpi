@@ -385,7 +385,9 @@ async function collectorPost(body) {
 }
 async function refreshCollector(c) {
   const r = await api('/api/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'refresh', refreshToken: c.refreshToken }) });
-  if (!r.ok) { await store.set(COLLECTOR, null); setState({ message: 'انتهى ربط الموصل؛ اربطه من صفحة الإدارة' }); throw Error(collectorState.message); }
+  // Only a refusal of the refresh itself ends the link. A server error / busy answer (5xx, 429) is a passing fault: keep the link and try again at the next round.
+  if (!r.ok && ![400, 401, 403].includes(r.status)) throw Error('الخادم مش بيرد دلوقتي (HTTP ' + r.status + ')، هيعيد المحاولة');
+  if (!r.ok) { await store.set(COLLECTOR, null); setState({ message: 'انتهى ربط الموصل؛ اربطه من صفحة الإدارة (' + r.status + ' ' + String(r.json().error || '').slice(0, 40) + ')' }); throw Error(collectorState.message); }
   const next = { ...c, ...r.json() };
   await store.set(COLLECTOR, next);
   return next;
