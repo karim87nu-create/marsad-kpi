@@ -289,6 +289,7 @@ test('extension 3 collector: the new Arabicss site is the main source (Karim 12-
     bg.globalThis = bg; vm.createContext(bg);
     for (const f of ['config.js', 'background.js']) vm.runInContext(read(f), bg, { filename: f });
     const tok = (await admin('POST', '/api/history', { action: 'token' })).body;
+    assert.ok(tok && tok.token && tok.refreshToken, 'the admin did not issue a collector token: ' + JSON.stringify(tok));
     const send = async (m, url) => { for (const f of listeners) { const r = await f(m, { url }); if (r !== undefined) return r; } };
     assert.equal((await send({ type: 'COLLECTOR_LINK', ...tok }, 'https://karim87nu-create.github.io/marsad-kpi/v2/')).ok, true);
     for (let i = 0; i < 400; i++) { const status = await send({ type: 'COLLECTOR_STATUS' }, 'moz-extension://x/collector.html'); if (status.lastHistory && status.lastLive) break; await settle(100); }
