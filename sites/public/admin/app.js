@@ -303,7 +303,7 @@
     $('contextTitle').textContent = 'ملف الأوردر ' + (d.sn != null ? '#' + d.sn : d.platform === 'talabat' ? 'طلبات #' + (d.code || d.platformRef) : 'الموقع #' + d.platformRef);
     $('contextNote').textContent = [d.kind, d.branch, d.platform && (d.platform === 'talabat' ? 'طلبات ' + (d.code ? '#' + d.code + ' — ' : '') + d.platformRef : 'الموقع #' + d.platformRef), d.apexNo ? 'Apex ' + d.apexNo : 'مش متربط بأوردر على Apex', d.customer, d.area].filter(Boolean).join(' · ');
     const facts = [
-      st.toApex != null ? fact('من الوصول لحد Apex', m(st.toApex), d.enteredBy ? 'سجله ' + d.enteredBy : '', st.toApex > d.limits.toApex ? 'warn' : '') : d.enteredBy ? fact('سجله', d.enteredBy) : null,
+      st.toApex != null ? fact('من الوصول لحد Apex', span(st.toApexSec), d.enteredBy ? 'سجله ' + d.enteredBy : '', st.toApex > d.limits.toApex ? 'warn' : '') : d.enteredBy ? fact('سجله', d.enteredBy) : null,
       st.inBranch != null ? fact(st.stillIn ? 'لسه في الفرع من' : 'في الفرع لحد ما خرج', m(st.inBranch), d.sched ? 'ميعاده ' + hm(d.sched) : 'المسموح ' + d.limits.late + ' د', !d.sched && st.inBranch > d.limits.late ? 'bad' : '') : null,
       d.pilot ? fact('الطيار', d.pilot, a?.trip?.length ? 'خرج معاه في نفس الوقت: ' + a.trip.map(x => '#' + x).join('، ') : '') : null,
       st.withPilot != null ? fact(st.cancelled ? 'مع الطيار لحد الإلغاء' : 'مع الطيار لحد التسليم', m(st.withPilot)) : null,

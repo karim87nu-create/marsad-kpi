@@ -1,4 +1,5 @@
 import { NAMES, translit, bySkeleton } from './arabic-names.js';
+import { personName, sameName } from './person-names.js';
 import { PLACE_PHRASES, NOTE_PHRASES } from './arabic-names-extra.js';
 // English → Arabic for what customers type in English (Karim 01-11): addresses, names, comments — the way an Egyptian
 // call-center employee would write them on Apex, not word for word. With an OpenAI key (config.openaiKey) the text is
@@ -111,7 +112,6 @@ function phrasebook(entries) {
   return text => text.replace(pattern, word => words.get(wordKey(word)) ?? word);
 }
 const addressWords = phrasebook([...ADDRESS, ...PERSON_PHRASES]);
-const personWords = phrasebook(PERSON_PHRASES);
 const noteWords = phrasebook([...INSTRUCTIONS, ...FOOD, ...NOTE_WORDS]);
 const generalWords = phrasebook([...ADDRESS, ...PERSON_PHRASES, ...INSTRUCTIONS, ...FOOD, ...NOTE_WORDS]);
 
@@ -131,6 +131,7 @@ function arabizeRest(s, learned, preserveUnknown = false) {
 function dictionary(text, learned, kind = 'general') {
   const source = String(text || '');
   if (!/[A-Za-z]/.test(source)) return source;
+  if (kind === 'name') return personName(source, learned);
   if (kind === 'note') {
     // Translate separately so a substitution cannot consume a second kitchen or delivery instruction.
     return source.split(/([|;؛،,\n]+)(?!\d)/).map((part, i) => {
@@ -145,9 +146,9 @@ function dictionary(text, learned, kind = 'general') {
     }).join('').replace(/[^\S\r\n]{2,}/g, ' ');
   }
   let s = source;
-  if (kind !== 'name') s = s.replace(/\b(\d+)(?:st|nd|rd|th)\s+floor\b/gi, 'الدور $1').replace(/\bno\.?\s*(?=\d)/gi, 'رقم ');
+  s = s.replace(/\b(\d+)(?:st|nd|rd|th)\s+floor\b/gi, 'الدور $1').replace(/\bno\.?\s*(?=\d)/gi, 'رقم ');
   // Protect code segments from single-word replacements: West-12, ST-5, B12.
-  const translate = kind === 'address' ? addressWords : kind === 'name' ? personWords : generalWords;
+  const translate = kind === 'address' ? addressWords : generalWords;
   s = s.split(/(\b[A-Za-z]{1,5}-\d+[A-Za-z]?\b)/).map((part, i) => {
     if (i % 2) return part;
     let value = translate(part);
@@ -160,7 +161,7 @@ function dictionary(text, learned, kind = 'general') {
     }
     return arabizeRest(value.replace(/\b(?:El|Al)[-\s]+(?=[A-Za-z\u0600-\u06FF])/gi, 'ال'), learned);
   }).join('').replace(/الال/g, 'ال');
-  if (kind !== 'name') {
+  {
     s = s.split(/\s*[،,]\s*(?!\d{3}(?:\D|$))/).map(seg => {
       const m = /^(.+?)\s+(شارع|ش|طريق|محور)$/.exec(seg);
       if (!m) return seg;
@@ -231,10 +232,12 @@ export function setup(app) {
   app.learnArabic = async function learnArabic(src, ar) {
     src = String(src || '').trim(); ar = String(ar || '').trim();
     if (!src || !ar || !LATIN.test(src) || LATIN.test(ar) || src.length > 300) return;
+    // Karim 12-22: only the same name written better is learned; another person's name on one order must not follow every customer called that.
+    if (!sameName(src, ar)) return;
     await save(src, ar, 'staff');
     await save('name:v2:' + src, ar, 'staff');
     const en = src.split(/\s+/).filter(Boolean), arw = ar.split(/\s+/).filter(Boolean);
-    if (en.length === arw.length && en.length <= 8) for (let i = 0; i < en.length; i++) if (/^[A-Za-z][A-Za-z']+$/.test(en[i])) await save('w:' + en[i].toLowerCase().replace(/'/g, ''), arw[i], 'staff');
+    if (en.length === arw.length && en.length <= 8) for (let i = 0; i < en.length; i++) if (/^[A-Za-z][A-Za-z']+$/.test(en[i]) && sameName(en[i], arw[i])) await save('w:' + en[i].toLowerCase().replace(/'/g, ''), arw[i], 'staff');
   };
   app.toArabic = async function toArabic(texts, { waitUntil, wait = false, kind = 'general' } = {}) {
     const keyOf = t => kind === 'name' ? 'name:v2:' + t : t;
@@ -243,11 +246,12 @@ export function setup(app) {
     for (const t of new Set(texts.filter(Boolean))) {
       if (!LATIN.test(t)) { res.set(t, t); continue; }
       const previous = have.get(t);
-      const c = have.get(keyOf(t)) || (previous?.how === 'staff' ? previous : null);
+      let c = have.get(keyOf(t)) || (previous?.how === 'staff' ? previous : null);
+      if (kind === 'name' && c?.how === 'staff' && !sameName(t, c.ar)) c = null;   // learned before the check above existed
       if (c?.how === 'ai' || c?.how === 'staff') res.set(t, c.ar); else res.set(t, dictionary(t, learned, kind));
       if ((!c || !['ai', 'staff'].includes(c.how)) && key() && !busy.has(keyOf(t)) && (kind !== 'name' || LATIN.test(res.get(t)))) todo.push(t);
     }
-    await Promise.all([...res].filter(([t]) => LATIN.test(t) && !have.get(keyOf(t))).map(([t, v]) => save(keyOf(t), v, 'dict').catch(() => {})));
+    if (kind !== 'name') await Promise.all([...res].filter(([t]) => LATIN.test(t) && !have.get(keyOf(t))).map(([t, v]) => save(keyOf(t), v, 'dict').catch(() => {})));
     const run = async t => { busy.add(keyOf(t)); try { const v = await ai(t); if (v) { await save(keyOf(t), v, 'ai'); res.set(t, v); } } finally { busy.delete(keyOf(t)); } };
     if (todo.length) {
       if (wait) await Promise.all(todo.slice(0, 8).map(run));

@@ -103,7 +103,7 @@ function setup(app) {
       customer: apex?.customer?.name || null, area: detail?.loc || apex?.customer?.area || null, amount: apex?.amount ?? T?.subtotal ?? S?.total ?? null, note: detail?.note || null, sched: iso(at(apex?.sched) || at(S?.scheduled_at)), enteredBy, pilot: await pilotName(apex?.pilot) || S?.driver || null,
       items: (apex?.items?.length ? apex.items : parseJson(T?.items, []) || []).filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.name })),
       // How long each step took.
-      steps: { toApex: accepted && apex?.enteredAt ? mins(accepted, apex.enteredAt) : null, inBranch: apex?.wait ?? mins(apex?.enteredAt, apex?.outAt) ?? (apex?.open ? mins(apex.enteredAt, ctx.now) : null), stillIn: !!apex?.open, withPilot: apex?.outAt && end && end > apex.outAt ? mins(apex.outAt, end) : null, cancelled: !!(apex?.cancel || T?.cancelled_at) },
+      steps: { toApex: accepted && apex?.enteredAt ? mins(accepted, apex.enteredAt) : null, toApexSec: accepted && apex?.enteredAt ? Math.max(0, Math.round((apex.enteredAt - (at(T?.received_at || T?.placed_at) || accepted)) / 1000)) : null, inBranch: apex?.wait ?? mins(apex?.enteredAt, apex?.outAt) ?? (apex?.open ? mins(apex.enteredAt, ctx.now) : null), stillIn: !!apex?.open, withPilot: apex?.outAt && end && end > apex.outAt ? mins(apex.outAt, end) : null, cancelled: !!(apex?.cancel || T?.cancelled_at) },
       limits: { late: snap.settings?.late || 30, toApex: TUNE.siteTransferMin }, around, events,
     };
   });
