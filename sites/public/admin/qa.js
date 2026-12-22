@@ -44,16 +44,20 @@ window.MarsadQa = function MarsadQa(ctx) {
     try {
       data = await api('/api/qa?from=' + state.day + '&to=' + state.to);
       const list = data.entries, avg = l => l.length ? l.reduce((n, e) => n + e.pct, 0) / l.length : null;
-      const people = [...new Set(list.map(e => e.employee))].map(n => { const l = list.filter(e => e.employee === n); return { name: n, n: l.length, pct: avg(l), low: l.filter(e => e.pct < 70).length }; }).sort((a, b) => b.pct - a.pct);
+      // The items each evaluation lost marks on, the heaviest first (share of the item's own marks).
+      const lost = l => data.form.map((it, i) => ({ label: it.label, share: l.reduce((n, e) => n + (e.scores?.[i] == null ? 0 : it.max - e.scores[i]), 0) / (it.max * Math.max(1, l.length)) * 100 })).filter(x => x.share >= 1).sort((a, b) => b.share - a.share);
+      const lostText = (l, n) => lost(l).slice(0, n).map(x => x.label + ' −' + Math.round(x.share) + '%').join('، ');
+      const people = [...new Set(list.map(e => e.employee))].map(n => { const l = list.filter(e => e.employee === n); return { last: l[0], lost: lostText(l, 3), name: n, n: l.length, pct: avg(l), low: l.filter(e => e.pct < 70).length }; }).sort((a, b) => b.pct - a.pct);
       $('qaCards').replaceChildren(kpi('تقييمات', list.length, 'info'), kpi('متوسط الجودة', pct(avg(list)), avg(list) == null ? '' : avg(list) >= 90 ? 'good' : avg(list) >= 80 ? 'warn' : 'bad'),
         kpi('أقل من 70%', list.filter(e => e.pct < 70).length, list.some(e => e.pct < 70) ? 'bad' : 'good'), kpi('موظفين اتقيّموا', people.length, '', 'من ' + data.employees.length));
       form();
       table('qaPeople', [{ title: 'الموظف', get: x => x.name }, { title: 'التقييمات', get: x => x.n, type: 'number' }, { title: 'النسبة', get: x => x.pct, show: x => pill(pct(x.pct), tone(x.pct)), type: 'number' },
-        { title: 'أقل من 70%', get: x => x.low, type: 'number', cls: x => x.low ? 'warn' : '' }], people, { empty: 'مفيش تقييمات في الفترة دي' });
+        { title: 'أقل من 70%', get: x => x.low, type: 'number', cls: x => x.low ? 'warn' : '' }, { title: 'أكتر بنود بيخسر فيها', get: x => x.lost || 'مفيش', cls: () => 'wrap' },
+        { title: 'آخر تقييم', get: x => x.last?.pct ?? null, show: x => x.last ? pct(x.last.pct) + ' · ' + x.last.day : '—', type: 'number', cls: x => x.last && x.last.pct < x.pct - 5 ? 'bad' : '' }], people, { empty: 'مفيش تقييمات في الفترة دي' });
       table('qaEvals', [
         { title: 'اليوم', get: e => e.day }, { title: 'الموظف', get: e => e.employee }, { title: 'الرقم', get: e => e.phone || '—' }, { title: 'الوقت', get: e => e.time || '—' }, { title: 'النوع', get: e => e.type || '—' },
         { title: 'الدرجة', get: e => e.total, show: e => e.total + ' / ' + e.max, type: 'number' }, { title: 'النسبة', get: e => e.pct, show: e => pill(pct(e.pct) + ' ' + e.grade, tone(e.pct)), type: 'number' },
-        { title: 'ملاحظات', get: e => e.notes || '', cls: () => 'wrap' }, { title: 'المقيم', get: e => e.evaluator || '' },
+        { title: 'خسر في', get: e => lostText([e], 11) || 'ولا بند', cls: () => 'wrap' }, { title: 'ملاحظات', get: e => e.notes || '', cls: () => 'wrap' }, { title: 'المقيم', get: e => e.evaluator || '' }, { title: 'اتقيّم', get: e => e.at, show: e => e.at ? new Date(e.at).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—' },
         // The recording is on Arabicss: its recordings page opened on this number (all dates), where the call's time and the player are.
         { title: 'التسجيل', get: () => '', show: e => { const d = String(e.phone || '').replace(/\D/g, ''); return data.recordingsRoot && d.length >= 7 ? h('a', { href: data.recordingsRoot + 'recordings.php?allnum=' + encodeURIComponent(d), target: '_blank', rel: 'noopener', textContent: 'اسمع التسجيل' }) : ''; } },
         { title: '', get: () => '', show: e => !canWrite() ? '' : h('span', { className: 'inline' },
@@ -66,7 +70,7 @@ window.MarsadQa = function MarsadQa(ctx) {
       const byEmp = new Map(); for (const c of data.calls) (byEmp.get(c.employee) || byEmp.set(c.employee, []).get(c.employee)).push(c);
       if (!byEmp.size) box.append(h('p', { className: 'muted', textContent: 'مفيش مكالمات متسجلة للأسبوع ده لسه.' }));
       for (const [name, calls] of byEmp) {
-        box.append(h('h3', { textContent: name + ' — ' + calls.filter(c => c.evaluated).length + ' من ' + calls.length + ' اتقيّمت', style: 'margin:12px 0 4px' }));
+        box.append(h('h3', { textContent: name + ' — ' + calls.filter(c => c.evaluated).length + ' من ' + calls.length + ' اتقيّمت', style: 'margin:12px 0 4px' }), (p => h('p', { className: 'muted', style: 'margin:0 0 4px', textContent: p ? 'متوسطه في الفترة ' + pct(p.pct) + ' من ' + p.n + ' تقييم' + (p.lost ? ' · بيخسر في: ' + p.lost : '') : 'مفيش تقييمات ليه في الفترة المختارة' }))(people.find(x => x.name === name)));
         for (const c of calls) box.append(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: t12(c.at) }), h('span', { className: 'muted', textContent: '…' + (c.phoneEnd || '') + ' · ' + Math.round(c.durationSeconds / 60) + ' د' }),
           ...c.flagLabels.map(f => pill(f, 'warn')), c.evaluated ? pill('اتقيّمت', 'ok') : null,
           canWrite() && !c.evaluated ? h('button', { type: 'button', className: 'ghost small', textContent: 'قيّم', onclick: () => { editing = null; prefill = { day: c.key.slice(0, 10), employeeId: c.employeeId, employee: name, time: hm(c.at), phone: c.phoneEnd ? '…' + c.phoneEnd : '', callKey: c.key }; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }) : null));

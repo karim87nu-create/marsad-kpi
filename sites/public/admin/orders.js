@@ -124,7 +124,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
     { title: 'أخطاء إدخال محتملة', get: x => entry?.counted ? entry.counted.filter(i => i.user === x.name).length : x.issues, type: 'number', cls: x => (entry?.counted ? entry.counted.filter(i => i.user === x.name).length : x.issues) ? 'bad' : '' }, { title: 'ضربها واتلغت بعد التحميل', get: x => x.cancels, type: 'number', cls: x => x.cancels ? 'warn' : '' },
     { title: 'أول أوردر', get: x => x.first, show: x => hm(x.first), type: 'datetime' }, { title: 'آخر أوردر', get: x => x.last, show: x => hm(x.last), type: 'datetime' }];
   const issueColumns = () => [...dayCol(), { title: 'النوع', get: x => x.type, show: x => pill(x.type === 'تكرار' ? 'أوردر متكرر' : 'طريقة الدفع', x.type === 'تكرار' ? 'warn' : 'bad') }, { title: 'الأوردر', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' },
-    { title: 'الفرع', get: x => x.branch }, { title: 'نوع الأوردر', get: x => x.kind }, { title: 'الموظف', get: x => x.user }, { title: 'الوقت', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'التفاصيل', get: x => x.detail, cls: () => 'wrap' }, ...(ctx.review ? [R().reviewColumn(R().items.entry)] : [])];
+    { title: 'الفرع', get: x => x.branch }, { title: 'نوع الأوردر', get: x => x.kind }, { title: 'الموظف', get: x => x.user }, { title: 'الوقت', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'التفاصيل', get: x => x.detail, cls: () => 'wrap' }, ...(ctx.review ? [R().reviewColumn(R().items.entry)] : []), ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
   const R = () => ctx.review();
   async function renderEntry(force) {
     const [m] = await Promise.all([period(force), R().reviews()]), t = m.totals; entry = m;
@@ -153,7 +153,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
   const lateColumns = () => [...dayCol(), { title: 'الأوردر', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'النوع', get: x => x.kind, show: x => kindPill(x.kind) },
     { title: 'اتضرب', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'اتحمّل على الطيار', get: x => x.out, show: x => hm(x.out), type: 'datetime' },
     { title: 'الميعاد', get: x => x.sched || null, show: x => x.sched ? hm(x.sched) : '—', type: 'datetime' },
-    { title: 'وقت الخروج (د)', get: x => x.wait, type: 'number', cls: x => (x.over ?? x.wait - 30) >= 15 ? 'bad' : 'warn' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, ...(ctx.review ? [R().reviewColumn(R().items.lateOut)] : [])];
+    { title: 'وقت الخروج (د)', get: x => x.wait, type: 'number', cls: x => (x.over ?? x.wait - 30) >= 15 ? 'bad' : 'warn' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, ...(ctx.review ? [R().reviewColumn(R().items.lateOut)] : []), ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
   const pickB = sel => x => !$(sel).value || (x.branch ?? x.name) === $(sel).value;
   async function renderBranches(force) {
     const [m] = await Promise.all([period(force), R().reviews()]); rep = m;
@@ -179,7 +179,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
   let can = null;
   const cancelColumns = () => [...dayCol(), { title: 'الأوردر', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'النوع', get: x => x.kind, show: x => kindPill(x.kind) },
     { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'لغاه', get: x => x.by },
-    { title: 'وقت الإلغاء', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'بعد التحميل بـ (د)', get: x => x.afterOut, type: 'number' }, { title: 'السبب', get: x => x.reason || '—', cls: () => 'wrap' }];
+    { title: 'وقت الإلغاء', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'بعد التحميل بـ (د)', get: x => x.afterOut, type: 'number' }, { title: 'السبب', get: x => [...new Set([x.reasonName, x.reason])].filter(Boolean).join(' — ') || '—', cls: () => 'wrap' }, ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
   async function renderCancels(force) {
     const m = can = await period(force);
     fillBranches($('cancelPick'), m);
@@ -263,6 +263,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
           const barBox = el('div', 'ob-bar'); barBox.append(bar, h('i', { className: 'tick', style: 'inset-inline-start:' + (s.late / s.veryLate * 100) + '%' }));
           t.append(h('div', { className: 'ob-t-top' }, tm, kindPill(o.kind)), h('div', { className: 'ob-t-mid' }, el('b', '', '#' + (o.sn ?? 'غير متاح')), el('span', 'muted', o.sched ? 'ميعاده ' + clockAt(o.sched) : 'اتضرب ' + clockAt(o.at))), barBox,
             el('small', 'muted', [o.user, money(o.amount)].filter(x => x && x !== '—').join(' · ')));
+          t.tabIndex = 0; t.setAttribute('role', 'button'); t.onclick = () => ctx.showOrder({ source: 'apex', ref: o.no, day: d.day }); t.onkeydown = e => { if (e.key === 'Enter') t.onclick(); };
           t.title = 'أوردر ' + (o.sn ?? 'غير متاح') + ' · ' + o.kind + ' · ' + n;
           lane.append(t); B.tickets.push({ o, t, tm, bar, col });
         }

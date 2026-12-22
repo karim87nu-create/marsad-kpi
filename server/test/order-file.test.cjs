@@ -1,0 +1,40 @@
+const test = require('node:test'), assert = require('node:assert/strict');
+const { start } = require('./helpers.cjs');
+const { cairoToUtc } = require('../src/time.js');
+
+test('the order file: one line of time from Apex, the website, the bot, customer service and the reviews', async () => {
+  const day = '2026-12-22', T = (h, m = 0) => cairoToUtc(2026, 12, 22, h, m, 0), I = (h, m) => new Date(T(h, m)).toISOString();
+  const t = await start({ at: T(18) });
+  try {
+    const admin = await t.admin(), db = t.app.db.raw;
+    const a = (no, sn, at, out, extra = {}) => ({ no, sn, branch: 'مدينة نصر', kind: 'الموقع', at, out, user: 'MARSAD', amount: 500, tag: String(34000 + sn), ...extra });
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ settings: { late: 30, veryLate: 45 },
+      online: [a(9001, 10, I(15, 5), I(15, 50), { pilot: 'رامي', customer: { name: 'منى' }, items: [{ name: 'كباب', qty: 2 }] }), a(9002, 11, I(15, 0), I(15, 52), { pilot: 'رامي' }), a(9003, 12, I(14, 0), I(14, 20)), a(9009, 19, I(15, 0), I(15, 20), { branch: 'التجمع' })],
+      open: [], lateOut: [{ no: 9001, sn: 10, branch: 'مدينة نصر', kind: 'الموقع', at: I(15, 5), out: I(15, 50), wait: 45, pilot: 'رامي', user: 'MARSAD', amount: 500 }, { no: 9002, sn: 11, branch: 'مدينة نصر', at: I(15, 0), out: I(15, 52), wait: 52, pilot: 'رامي' }],
+      cancels: [{ no: 9004, sn: 13, branch: 'مدينة نصر', kind: 'Hotline', entry: I(16, 0), out: I(16, 20), at: I(17, 0), by: 'ملك', user: 'سارة', pilot: 'رامي', amount: 300, reasonName: 'بناء على طلب العميل', reason: 'اتأخر' }],
+      hours: [{ h: 15, orders: 40 }], branches: [{ name: 'مدينة نصر', avgOut: 33.2, outLate: 5, outCount: 20 }], staff: [{ name: 'سارة', orders: 12, issues: 1, cancels: 1 }] }), t.app.now());
+    db.prepare("INSERT INTO site_orders (id, day, status, fulfillment, total, created_at, received_at, transfer_at, branch, out_at, driver, delivered_at) VALUES (34010, ?, 'completed', 'delivery', 480, ?, ?, ?, 'مدينة نصر', ?, 'رامي رمضان', ?)").run(day, T(15, 0), T(15, 0), T(15, 3), T(15, 51), T(16, 20));
+    db.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at) VALUES ('site','34010',?,'auto_done','المرصد آلي',?)").run(day, T(15, 5));
+    db.prepare("INSERT INTO auto_transfer_log (source, ref, day, decision, reasons, at, first_at) VALUES ('site','34010',?,'wait','المنطقة مش معروفة',?,?)").run(day, T(15, 4), T(15, 1));
+    db.prepare("INSERT INTO bot_cases (day, branch, kind, needs, state, source, ref, text, from_name, created_at, updated_at) VALUES (?, 'مدينة نصر','call','call','open','apex','9001','العميل بيسأل','كاشير',?,?)").run(day, T(15, 40), T(15, 40));
+    const cs = db.prepare("INSERT INTO cs_entries (day, platform, branch, order_no, complaint, by_name, created_at, updated_at) VALUES (?, 'الموقع','مدينة نصر','34010','الأكل بارد','مي',?,?)").run(day, T(17), T(17));
+    db.prepare("INSERT INTO cs_links (entry_id, platform, apex_no) VALUES (?, 'الموقع', '9001')").run(cs.lastInsertRowid);
+    await admin('POST', '/api/exception-reviews', { key: 'lateOut:' + day + ':9001', source: 'lateOut', ref: '9001', day, verdict: 'error', note: 'ضغط' });
+
+    const file = async (source, ref) => admin('GET', '/api/orders/file?day=' + day + '&source=' + source + '&ref=' + ref);
+    const f = (await file('site', 34010)).body;
+    assert.equal(f.apexNo, '9001'); assert.equal(f.sn, 10); assert.equal(f.enteredBy, 'المرصد آلي'); assert.equal(f.customer, 'منى'); assert.deepEqual(f.items, [{ qty: 2, name: 'كباب' }]);
+    assert.equal(f.steps.toApex, 5); assert.equal(f.steps.inBranch, 45); assert.equal(f.steps.withPilot, 30);
+    const line = f.events.map(e => e.text);
+    for (const re of [/وصل على الموقع/, /اتساب للموظف — المنطقة/, /اتبعت للفرع/, /اتسجل على Apex #10/, /البوت: العميل بيسأل/, /اتحمّل على الطيار رامي/, /خرج على الموقع مع رامي رمضان/, /اتسلّم/, /شكوى: الأكل بارد/, /غلط فعلًا — ضغط/]) assert.ok(line.some(x => re.test(x)), re + '\n' + line.join('\n'));
+    assert.deepEqual(f.events.map(e => e.at), f.events.map(e => e.at).sort());
+    assert.deepEqual([f.around.inside, f.around.lateNear, f.around.lateNearAvg, f.around.hourOrders, f.around.branchAvg, f.around.trip], [1, 1, 52, 40, 33, [11]], 'only its own branch, never itself');
+
+    const same = (await file('apex', 9001)).body; assert.equal(same.platformRef, '34010', 'from Apex to its website order'); assert.equal(same.events.length, f.events.length);
+    const c = (await file('apex', 9004)).body; assert.equal(c.steps.cancelled, true); assert.equal(c.steps.withPilot, 40); assert.equal(c.enteredBy, 'سارة'); assert.equal(c.around.staff.orders, 12);
+    assert.ok(c.events.some(e => /اتلغى على Apex — بناء على طلب العميل — اتأخر/.test(e.text) && e.by === 'ملك'));
+    assert.equal(c.events.find(e => /اتسجل على Apex/.test(e.text)).at, I(16, 0), 'a cancelled order keeps its entry time');
+    assert.equal((await file('apex', 1)).status, 404); assert.equal((await file('apex', 'x')).status, 400); assert.equal((await file('x', 1)).status, 400);
+    assert.equal((await t.call('GET', '/api/orders/file?source=apex&ref=9001')).status, 401);
+  } finally { await t.close(); }
+});

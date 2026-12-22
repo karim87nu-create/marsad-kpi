@@ -12,6 +12,10 @@ window.MarsadCs = function MarsadCs(ctx) {
     : 'Apex ' + (l.sn ? l.sn + ' (' + l.apexNo + ')' : l.apexNo) + ' · ' + (l.branch || '') + (l.employee ? ' · ضربه ' + l.employee : '') + (l.pilot ? ' · الطيار ' + l.pilot : '') + (l.at ? ' · ' + clockOf(l.at) : '');
   const BRANCHES = ['مدينة نصر', 'التجمع', 'مدينتي'];
   let data = null, editing = null;
+  // An order's own working day (9 ص → 9 ص), for its file.
+  const dayOf = v => new Date(Date.parse(v) - 9 * 3600000).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const needsCall = e => (e.complaint || (e.rating != null && e.rating < 5)) && !e.reached, ageH = e => e.at ? Math.max(0, Math.floor((Date.now() - Date.parse(e.at)) / 3600000)) : null;
+  const ageText = n => n == null ? '' : n < 1 ? 'أقل من ساعة' : n < 24 ? n + ' ساعة' : Math.floor(n / 24) + ' يوم';
 
   function form() {
     const e = editing || {}, f = (lab, el, cls) => h('label', { className: cls || '' }, h('span', { textContent: lab }), el);
@@ -79,6 +83,10 @@ window.MarsadCs = function MarsadCs(ctx) {
       $('csCards').replaceChildren(kpi('سطور', l.length, 'info'), kpi('شكاوى', l.filter(e => e.complaint).length, l.some(e => e.complaint) ? 'warn' : 'good'),
         kpi('تقييمات أقل من 5', low.length, low.length ? 'warn' : 'good', rated.length ? Math.round(low.length / rated.length * 100) + '% من ' + rated.length : ''),
         kpi('اتواصلنا', l.filter(e => e.reached === 'تم التواصل').length, '', 'من ' + l.filter(e => e.complaint || (e.rating != null && e.rating < 5)).length + ' محتاجين تواصل'));
+      const open = l.filter(needsCall), oldest = Math.max(-1, ...open.map(e => ageH(e) ?? -1));
+      $('csCards').append(kpi('مستنية تواصل', open.length, open.length ? 'bad' : 'good', oldest >= 0 ? 'أقدمها من ' + ageText(oldest) : ''));
+      // The same customer more than once in the period.
+      const times = new Map(); for (const e of l) if (e.complaint && e.phone) times.set(e.phone, (times.get(e.phone) || 0) + 1);
       form(); ratings();
       // Each customer-service user's work in the period.
       const people = new Map();
@@ -104,8 +112,9 @@ window.MarsadCs = function MarsadCs(ctx) {
       const manualById = new Map(l.map(e => [e.id, e]));
       const display = [...online.map(e => ({ ...e, followup: manualById.get(e.followupId) })), ...l.filter(e => !followed.has(e.id))].sort((a, b) => b.day.localeCompare(a.day));
       table('csTable', [{ title: 'اليوم', get: e => e.day }, { title: 'المنصة', get: e => e.platform }, { title: 'الفرع', get: e => e.branch }, { title: 'التقييم', get: e => e.rating, show: e => e.rating == null ? '—' : pill(e.rating + ' ★', e.rating >= 5 ? 'ok' : e.rating >= 3 ? 'warn' : 'bad'), type: 'number' },
-        { title: 'العميل', get: e => [e.customer, e.phone].filter(Boolean).join(' · ') }, { title: 'رقم الطلب', get: e => e.orderNo || '' }, { title: 'الأوردر', get: e => linkText(e.link), cls: () => 'wrap' }, { title: 'التعليق', get: e => e.comment || '', cls: () => 'wrap' }, { title: 'الشكوى', get: e => e.complaint || '', cls: () => 'wrap' },
-        { title: 'اتواصلنا؟', get: e => e.reached || '' }, { title: 'الإجراء', get: e => e.action || '', cls: () => 'wrap' }, { title: 'سجّله', get: e => e.auto ? e.platform + ' (تلقائي)' : e.by || '' },
+        { title: 'العميل', get: e => [e.customer, e.phone].filter(Boolean).join(' · ') }, { title: 'رقم الطلب', get: e => e.orderNo || '' }, { title: 'الأوردر', get: e => linkText(e.link), cls: () => 'wrap' },
+        ctx.orderColumn(e => { const k = (e.followup || e).link; return k?.apexNo && k.at ? { source: 'apex', ref: k.apexNo, day: dayOf(k.at) } : null; }), { title: 'التعليق', get: e => e.comment || '', cls: () => 'wrap' }, { title: 'الشكوى', get: e => e.complaint || '', cls: () => 'wrap' },
+        { title: 'اتواصلنا؟', get: e => e.reached || '', show: e => e.reached || (needsCall(e) ? pill(e.at ? 'لسه — ' + ageText(ageH(e)) : 'لسه', 'bad') : '') }, { title: 'شكاوى نفس العميل', get: e => e.complaint && e.phone ? times.get(e.phone) || 1 : null, type: 'number', cls: e => times.get(e.phone) > 1 ? 'bad' : '' }, { title: 'الإجراء', get: e => e.action || '', cls: () => 'wrap' }, { title: 'سجّله', get: e => (e.auto ? e.platform + ' (تلقائي)' : e.by || '') + ((e.followup || e).at ? ' · ' + new Date((e.followup || e).at).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '') },
         { title: '', get: () => '', show: e => !(e.followup || e).id || !canWrite() || !mine(e.followup || e) ? '' : h('span', { className: 'inline' },
           h('button', { type: 'button', className: 'ghost small', textContent: 'تعديل', onclick: () => { editing = e.followup || e; form(); $('csForm').scrollIntoView({ behavior: 'smooth' }); } }),
           h('button', { type: 'button', className: 'ghost small', textContent: 'مسح', onclick: async () => { if (!confirm('مسح السطر ده؟')) return; try { await api('/api/cs', { method: 'DELETE', body: { id: (e.followup || e).id } }); await render(); } catch (x) { showError(x); } } })) }],

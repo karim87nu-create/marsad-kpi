@@ -51,7 +51,7 @@ window.MarsadTransferLive = function MarsadTransferLive(ctx) {
       { title: 'بقاله', get: x => mins(ms(x.at)), show: x => { const b = pill(age(x.at), tone(mins(ms(x.at)))); b.classList.add('tl-age'); b.dataset.at = x.at || ''; return b; }, type: 'number' },
       { title: 'الحالة', get: x => x.state, show: x => pill((STATE[x.state] || [x.state])[0] + (x.by ? ' — ' + x.by : ''), (STATE[x.state] || [0, 'warn'])[1]) },
       { title: 'ليه / النتيجة', get: x => x.why || '', cls: () => 'wrap' },
-      { title: 'العميل', get: x => x.name || '' }
+      { title: 'العميل', get: x => x.name || '' }, ctx.orderColumn(x => ({ source: x.source, ref: x.ref, day: data.day }))
     ], [...failed, ...writing, ...waiting].sort((a, b) => (ms(a.at) || 0) - (ms(b.at) || 0)), { empty: 'مفيش أوردر مستني — كله اتسجل' });
     const last = onApex.filter(x => mins(ms(x.enteredAt || x.at)) <= 120).sort((a, b) => (ms(b.enteredAt || b.at) || 0) - (ms(a.enteredAt || a.at) || 0));
     table('tlDone', [
@@ -62,7 +62,7 @@ window.MarsadTransferLive = function MarsadTransferLive(ctx) {
       { title: 'خد', get: x => mins(ms(x.at), ms(x.enteredAt)), show: x => { const m = mins(ms(x.at), ms(x.enteredAt)); return m == null ? '—' : pill(m + ' د', tone(m)); }, type: 'number' },
       { title: 'سجله', get: x => x.by, show: x => x.how === 'auto' ? pill('آلي', 'ok') : h('span', { textContent: x.by || '—' }) },
       { title: 'رقم Apex', get: x => x.sn ? x.sn + ' (' + x.apexNo + ')' : x.apexNo },
-      { title: 'خرج', get: x => x.out ? 'خرج مع الطيار' : '' }
+      { title: 'خرج', get: x => x.out ? 'خرج مع الطيار' : '' }, ctx.orderColumn(x => ({ source: x.source, ref: x.ref, day: data.day }))
     ], last, { empty: 'مفيش أوردرات اتسجلت آخر ساعتين' });
   }
   // The clocks move every second without asking the server.

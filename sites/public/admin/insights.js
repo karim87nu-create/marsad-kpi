@@ -38,16 +38,17 @@ window.MarsadInsights = function MarsadInsights(ctx) {
     const j = judge(item), box = h('span', { className: 'inline review' });
     if (j.status === 'ok' || j.status === 'error') {
       box.append(pill(j.status === 'ok' ? 'مش غلط: ' + (REASON()[j.review.reason] || 'سبب تاني') : 'غلط فعلًا', j.status === 'ok' ? 'ok' : 'bad'));
-      if (j.review.note) box.title = j.review.note;
+      // Who answered and when, and what they wrote, next to the answer.
+      box.append(h('small', { className: 'muted', textContent: [j.review.by, j.review.at && new Date(j.review.at).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }), j.review.note].filter(Boolean).join(' · ') }));
       if (canWrite()) box.append(btn('رجوع', () => answer(item, null)));
       return box;
     }
     if (j.status === 'learned') box.append(pill('غالبًا مش غلط: ' + (REASON()[j.pattern.reason] || ''), 'info'));
-    else if (j.pattern?.ok) box.append(h('small', { className: 'muted', textContent: 'زيه اتقال عليه «مش غلط» ' + j.pattern.ok + ' مرة' }));
+    else if (j.pattern?.ok || j.pattern?.error) box.append(h('small', { className: 'muted', textContent: 'زيه قبل كده: ' + [j.pattern.ok ? 'مش غلط ' + j.pattern.ok : '', j.pattern.error ? 'غلط ' + j.pattern.error : ''].filter(Boolean).join(' · ') }));
     if (!canWrite()) return box.childNodes.length ? box : '—';
     const sel = h('select', { ariaLabel: 'مش غلط ليه' }, h('option', { value: '', textContent: 'مش غلط…' }), ...Object.entries(REASON()).map(([k, v]) => h('option', { value: k, textContent: v })));
     sel.onchange = () => { if (!sel.value) return; const note = sel.value === 'other' ? prompt('اكتب السبب') : ''; answer(item, 'ok', sel.value, note || ''); };
-    box.append(sel, btn('غلط فعلًا', () => answer(item, 'error'), 'danger'));
+    box.append(sel, btn('غلط فعلًا', () => { const note = prompt('ملاحظة على الغلط (اختياري)'); if (note !== null) answer(item, 'error', undefined, note.trim()); }, 'danger'));
     return box;
   }
   const btn = (text, fn, cls) => { const b = h('button', { type: 'button', className: (cls === 'danger' ? 'danger' : 'ghost') + ' small', textContent: text }); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
@@ -226,8 +227,11 @@ window.MarsadInsights = function MarsadInsights(ctx) {
   }
   let ownersRows = [];
   const ownerColumns = O => [{ title: 'اليوم', get: x => x.day }, { title: 'المصدر', get: x => x.source === 'talabat' ? 'طلبات' : x.source === 'site' ? 'الموقع' : 'Apex' }, { title: 'الأوردر', get: x => x.source !== 'apex' ? x.ref + (x.apexNo ? ' · Apex #' + (x.apexSn ?? x.apexNo) : '') : '#' + (x.apexSn ?? x.ref) },
-    { title: 'الفرع', get: x => x.branch || x.store || '—' }, { title: 'اتلغى', get: x => x.at, type: 'datetime' }, { title: 'ضربه', get: x => x.user || '—' }, { title: 'السبب', get: x => x.reason || '—', cls: () => 'wrap' },
+    ctx.orderColumn(x => ({ source: x.source, ref: x.source === 'apex' ? x.apexNo ?? x.ref : x.ref, day: x.day })),
+    { title: 'الفرع', get: x => x.branch || x.store || '—' }, { title: 'اتلغى', get: x => x.at, show: x => x.at ? new Date(x.at).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }) : '—', type: 'datetime' }, { title: 'ضربه', get: x => x.user || '—' }, { title: 'السبب', get: x => x.reason || '—', cls: () => 'wrap' },
     { title: 'المرصد شايف', get: x => x.why.join(' · ') || '—', cls: () => 'wrap muted' }, { title: 'على مين', get: x => x.final ? O[x.final] + (x.finalName ? ': ' + x.finalName : '') : 'مش واضح', show: x => ownerCell(x, O) },
+    { title: 'أكّده', get: x => x.confirmed ? (x.confirmed.by || '—') + (x.confirmed.at ? ' · ' + new Date(x.confirmed.at).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '') : 'لسه' },
+    { title: 'إلغاءات على نفس الاسم في الفترة', get: x => x.final && x.finalName ? ownersRows.filter(y => y.final === x.final && y.finalName === x.finalName).length : null, type: 'number' },
     { title: 'المبلغ', get: x => x.amount, type: 'number' }];
   async function renderCancelOwners(force) {
     const d = await owners(force), O = d.owners, pick = $('cancelPick').value;

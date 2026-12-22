@@ -81,10 +81,13 @@
       h('button', { type: 'button', textContent: 'التالي', disabled: box._page === pages - 1, onclick: () => { box._page++; redraw(); } })) : '';
     box.replaceChildren(h('div', { className: 'tablewrap', tabIndex: 0 }, h('table', {}, h('thead', {}, head), body)), pager, !pageSize && list.length > limit ? h('p', { className: 'muted', textContent: 'معروض أول ' + limit + ' من ' + list.length + '؛ التصدير فيه الكل.' }) : '');
   }
+  const forFile = columns => columns.filter(c => !c.noExport);
   function exportSheets(file, sheets) {
+    sheets = sheets.map(([sheet, columns, rows]) => [sheet, forFile(columns), rows]);
     window.MarsadXlsx.download(file + '-' + periodLabel(), sheets.map(([sheet, columns, rows]) => ({ name: sheet, columns: columns.map(c => ({ title: c.title, type: c.type })), rows: rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })) })));
   }
   function exportRows(name, columns, rows, label) {
+    columns = forFile(columns);
     window.MarsadXlsx.download(name + '-' + (label || periodLabel()), columns.map(c => ({ title: c.title, type: c.type })), rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })));
   }
   const pill = (text, kind = '') => h('span', { className: 'pill ' + kind, textContent: text });
@@ -140,10 +143,10 @@
   // الفروع وضرب الأوردرات (orders.js).
   let INS = null;
   const rerender = () => { if (DAY_VIEWS.includes(state.view)) show(state.view); };
-  const OR = window.MarsadOrders({ api, h, $, table, kpi, pill, C, exportRows, serverNow, cairoToday, state, hm: v => hm(v), showError, review: () => INS });
-  const SITE = window.MarsadSite({ api, h, $, table, kpi, pill, serverNow, state, showError, exportRows, canWrite: () => canWrite(), extensionCall: (...a) => extensionCall(...a), review: () => INS });
+  const OR = window.MarsadOrders({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, C, exportRows, serverNow, cairoToday, state, hm: v => hm(v), showError, review: () => INS });
+  const SITE = window.MarsadSite({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, serverNow, state, showError, exportRows, canWrite: () => canWrite(), extensionCall: (...a) => extensionCall(...a), review: () => INS });
   const setRange = (from, to) => { $('day').value = from; $('dayTo').value = to; $('applyRange').click(); };
-  const TL = window.MarsadTransferLive({ api, h, $, table, pill, kpi });
+  const TL = window.MarsadTransferLive({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi });
   const HOME = window.MarsadHome({ api, h, $, pill, kpi, dur, show: v => show(v) });
   const TREND = window.MarsadTrend({ api, h, $, exportRows: (...a) => exportRows(...a) });
   const DAILY = window.MarsadDaily({ api, h, $, table, kpi, dur, exportRows: (...a) => exportRows(...a) });
@@ -157,14 +160,14 @@
   const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
   const FOLLOW = window.MarsadFollow({ api, $, table, kpi, state, pill });
   const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
-  const CS = window.MarsadCs({ api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
+  const CS = window.MarsadCs({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const PERFORMANCE = window.MarsadPerformance({ api, h, $, table, kpi, state, exportSheets, showError });
   const EXP = window.MarsadExports({ api, h, $, state, showError: x => showError(x) });
   for (const b of document.querySelectorAll('[data-qa-export]')) b.onclick = () => EXP.RUN.quality().catch(x => showError(x));
   const ARB = window.MarsadArabicssData({ api, h, $, table, state });
   const FC = window.MarsadForecast({ api, h, $, table, pill, kpi, showError: x => showError(x), cairoToday: () => cairoToday() });
   const KPI = window.MarsadKpi({ api, h, $, table, kpi, pill, state, exportSheets: (...a) => exportSheets(...a), setRange, cairoToday });
-  INS = window.MarsadInsights({ api, h, $, table, kpi, pill, C, state, exportRows, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError, rerender: () => rerender(), OR, SITE });
+  INS = window.MarsadInsights({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, C, state, exportRows, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError, rerender: () => rerender(), OR, SITE });
 
   // ---------- الآن ----------
   let arc = null;
@@ -281,6 +284,39 @@
     $('contextTitle').textContent = 'طلب بريك — ' + r.employee;
     $('contextNote').textContent = r.requestedMinutes + ' دقيقة · ' + stamp(r.createdAt) + ' · ' + (BREAK_REQUEST_STATUS[r.status] || r.status) + (r.decidedBy ? ' · ' + r.decidedBy + ' ' + clock(r.decidedAt) : '') + (r.note ? ' · ' + r.note : '');
     $('contextTable').replaceChildren(requestFacts(r)); dlg.showModal();
+  }
+  // ملف الأوردر: one order from every source, opened from any row that shows it. Read only on the click.
+  const orderButton = q => {
+    if (!q || q.ref == null || q.ref === '' || !canView('branches')) return '';
+    const b = h('button', { type: 'button', className: 'ghost small', textContent: 'ملف الأوردر' }); b.onclick = e => { e.stopPropagation(); showOrder(q); }; return b;
+  };
+  const orderColumn = of => ({ title: '', get: () => '', show: x => orderButton(of(x)), noExport: true });
+  let orderAsked = 0;
+  async function showOrder({ source, ref, day }) {
+    const dlg = $('contextDialog'), mine = ++orderAsked; let d;
+    $('contextTitle').textContent = 'ملف الأوردر'; $('contextNote').textContent = 'جارٍ التجميع من كل المصادر…'; $('contextTable').replaceChildren(); if (!dlg.open) dlg.showModal();
+    try { d = await api('/api/orders/file?day=' + (day || state.day) + '&source=' + source + '&ref=' + encodeURIComponent(ref), { timeout: 30000 }); }
+    catch (e) { if (mine === orderAsked) $('contextNote').textContent = e.message; return; }
+    if (mine !== orderAsked) return;
+    const fact = (label, value, sub, tone = '') => h('div', { className: 'fact ' + tone }, h('span', { textContent: label }), h('b', { textContent: value }), sub ? h('small', { textContent: sub }) : null);
+    const m = v => v == null ? '—' : span(v * 60), st = d.steps, a = d.around, money = v => v == null ? '—' : Number(v).toLocaleString('en', { maximumFractionDigits: 2 }) + ' ج';
+    $('contextTitle').textContent = 'ملف الأوردر ' + (d.sn != null ? '#' + d.sn : d.platform === 'talabat' ? 'طلبات #' + (d.code || d.platformRef) : 'الموقع #' + d.platformRef);
+    $('contextNote').textContent = [d.kind, d.branch, d.platform && (d.platform === 'talabat' ? 'طلبات ' + (d.code ? '#' + d.code + ' — ' : '') + d.platformRef : 'الموقع #' + d.platformRef), d.apexNo ? 'Apex ' + d.apexNo : 'مش متربط بأوردر على Apex', d.customer, d.area].filter(Boolean).join(' · ');
+    const facts = [
+      st.toApex != null ? fact('من الوصول لحد Apex', m(st.toApex), d.enteredBy ? 'سجله ' + d.enteredBy : '', st.toApex > d.limits.toApex ? 'warn' : '') : d.enteredBy ? fact('سجله', d.enteredBy) : null,
+      st.inBranch != null ? fact(st.stillIn ? 'لسه في الفرع من' : 'في الفرع لحد ما خرج', m(st.inBranch), d.sched ? 'ميعاده ' + hm(d.sched) : 'المسموح ' + d.limits.late + ' د', !d.sched && st.inBranch > d.limits.late ? 'bad' : '') : null,
+      d.pilot ? fact('الطيار', d.pilot, a?.trip?.length ? 'خرج معاه في نفس الوقت: ' + a.trip.map(x => '#' + x).join('، ') : '') : null,
+      st.withPilot != null ? fact(st.cancelled ? 'مع الطيار لحد الإلغاء' : 'مع الطيار لحد التسليم', m(st.withPilot)) : null,
+      fact('المبلغ', money(d.amount)),
+      a?.inside ? fact('كان في الفرع وقتها', 'على الأقل ' + a.inside, 'أوردر لسه ماخرجش') : null,
+      a ? fact('خرج متأخر من الفرع حواليه', a.lateNear, a.lateNear ? 'اتسجلوا في نفس الساعة · متوسط ' + a.lateNearAvg + ' د' : 'في نفس الساعة', a.lateNear > 2 ? 'warn' : '') : null,
+      a?.branchAvg != null ? fact('متوسط خروج الفرع اليوم ده', a.branchAvg + ' د', (a.branchLate ?? 0) + ' متأخر من ' + (a.branchOut ?? 0)) : null,
+      a?.hourOrders != null ? fact('أوردرات الساعة دي', a.hourOrders, 'كل الفروع') : null,
+      a?.staff ? fact('شغل اللي سجله اليوم ده', (a.staff.orders ?? '—') + ' أوردر', 'أخطاء محتملة ' + (a.staff.issues ?? 0) + ' · إلغاءات ' + (a.staff.cancels ?? 0)) : null,
+      a?.closures ? fact('الفرع اتقفل على طلبات حواليه', a.closures + ' مرة', '', 'warn') : null].filter(Boolean);
+    $('contextTable').replaceChildren(h('div', { className: 'facts' }, ...facts),
+      d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
+      h('ol', { className: 'order-line' }, ...d.events.map(e => h('li', { className: e.tone || '' }, h('time', { textContent: (e.at.slice(0, 10) === d.events[0].at.slice(0, 10) ? '' : new Date(e.at).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric' }) + ' ') + hms(e.at) }), h('span', { textContent: e.text }), e.by ? h('small', { textContent: e.by }) : null))));
   }
   const requestColumns = [{ title: 'الموظف', get: r => r.employee }, { title: 'وقت الطلب', get: r => r.createdAt, show: r => stamp(r.createdAt), type: 'datetime' }, { title: 'المطلوب (د)', get: r => r.requestedMinutes, type: 'number' },
     { title: 'البريك رقم', get: r => r.facts?.number ?? null, type: 'number' }, { title: 'شغل قبله', get: r => r.facts?.since?.seconds ?? null, show: r => span(r.facts?.since?.seconds), type: 'duration' }, { title: 'مكالمات قبله', get: r => r.facts?.since?.calls ?? null, type: 'number' },
@@ -575,6 +611,7 @@
     { title: 'الموظف', get: c => c.employee || name(c.employeeId) }, { title: 'التحويلة', get: c => c.extension }, { title: 'الرقم', get: c => c.phone },
     { title: 'البداية', get: c => c.startedAt, show: c => stamp(c.startedAt), type: 'datetime' },
     { title: 'المدة', get: c => c.complete ? c.durationSeconds : null, show: c => c.complete ? dur(c.durationSeconds) : 'بدون نهاية مسجلة', type: 'duration' },
+    { title: 'النوع', get: c => ({ incoming: 'وارد', outgoing: 'صادر' }[c.callType] || '—') }, { title: 'الطابور', get: c => c.queue ? QUEUE(c.queue) : '—' },
     { title: 'المصدر', get: c => c.source === 'history' ? 'من سجل أرابيكس' : c.source === 'manual' ? 'اتنسبت يدوي' + (c.assignedBy ? ' — ' + c.assignedBy : '') : 'الإضافة' },
     { title: 'ملاحظة', get: c => c.outsideHours ? 'خارج ساعات التشغيل' : '' }];
   function filteredCalls(d) {
@@ -781,8 +818,8 @@
     const act_ = state.employees.filter(e => e.active).length;
     $('manageCards').replaceChildren(kpi('موظفين نشطين', act_, 'good'), kpi('موقوفين', state.employees.length - act_, state.employees.length - act_ ? 'warn' : ''), kpi('دورك', ROLE[who?.role] || '—', 'info', who?.name || ''));
     const m = await api('/api/messages?date=' + cairoToday()), groups = new Map();
-    for (const r of m.messages) { const g = groups.get(r.id) || { ...r, total: 0, delivered: 0, read: 0 }; g.total++; if (r.delivered_at) g.delivered++; if (r.acknowledged_at) g.read++; groups.set(r.id, g); }
-    table('messagesTable', [{ title: 'الوقت', get: g => g.created_at, show: g => clock(g.created_at), type: 'datetime' }, { title: 'العنوان', get: g => g.title }, { title: 'المستلمين', get: g => g.total, type: 'number' }, { title: 'ظهرت عندهم', get: g => g.delivered, type: 'number' }, { title: 'ضغطوا تم الاطلاع', get: g => g.read, type: 'number' }], [...groups.values()], { empty: 'مفيش رسائل النهارده' });
+    for (const r of m.messages) { const g = groups.get(r.id) || { ...r, total: 0, delivered: 0, read: 0, wait: [] }; g.total++; if (r.delivered_at) g.delivered++; if (r.acknowledged_at) g.read++; else g.wait.push(r.employee_name + (r.delivered_at ? '' : ' (ماظهرتش عنده)')); groups.set(r.id, g); }
+    table('messagesTable', [{ title: 'الوقت', get: g => g.created_at, show: g => clock(g.created_at), type: 'datetime' }, { title: 'العنوان', get: g => g.title }, { title: 'المستلمين', get: g => g.total, type: 'number' }, { title: 'ظهرت عندهم', get: g => g.delivered, type: 'number' }, { title: 'ضغطوا تم الاطلاع', get: g => g.read, type: 'number' }, { title: 'لسه مااطّلعوش', get: g => g.wait.join('، ') || 'كلهم اطّلعوا', cls: () => 'wrap' }, { title: 'الرسالة', get: g => g.message, cls: () => 'wrap' }, { title: 'بتنتهي', get: g => g.expires_at, show: g => clock(g.expires_at), type: 'datetime' }], [...groups.values()], { empty: 'مفيش رسائل النهارده' });
     $('usersPanel').hidden = !canUsers();
     if (canUsers()) USERS.render().catch(e => say('usersNote', e.message));
     $('telegramPanel').hidden = !isAdmin();
@@ -825,7 +862,7 @@
     { title: 'الفرق', get: x => x.short ? -x.short : x.unexplained, show: x => x.short > 1 ? pill('Apex أقل بـ ' + x.short, 'bad') : x.unexplained > 1 ? pill('Apex أزيد بـ ' + x.unexplained + ' (اتخصم)', 'warn') : '—', type: 'number' },
     { title: 'السبب', get: x => x.error ? x.error : x.short > 1 ? 'صنف أو إضافة ناقصة، أو سعر Apex أقل من طلبات' : x.unexplained > 1 ? 'سعر صنف على Apex أعلى من طلبات، أو صنف/حجم غلط' : '', cls: () => 'wrap' },
     { title: 'الأصناف', get: x => x.items.map(i => i.qty + '× ' + (i.name || i.no)).join('، '), cls: () => 'wrap' },
-    { title: 'سجله', get: x => x.by || '—' }];
+    { title: 'سجله', get: x => x.by || '—' }, orderColumn(x => ({ source: x.source, ref: x.ref, day: x.day }))];
   async function renderPriceDiffs() {
     if (!isAdmin()) return;
     const d = await api('/api/transfer/price-diffs?' + periodQuery());

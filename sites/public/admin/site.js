@@ -82,7 +82,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       { title: 'وقت استلام الفرع', get: x => x.transferAt, show: x => t12(x.transferAt), type: 'datetime' },
       { title: 'وقت التجهيز', get: x => x.prep, show: prepText, cls: x => x.prepLate ? 'bad' : '' }, { title: 'وقت التوصيل', get: x => x.delivery, show: delText, cls: x => x.delLate ? 'bad' : x.fast ? 'warn' : '' },
       { title: 'اسم الطيار', get: x => x.driver || '—' }, { title: 'تحميل الطيار في الموقع', get: dispatchBy }, { title: 'ضربه على Apex', get: x => x.apex?.user || '—' },
-      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteLate(x, d.day)).status : '', show: x => x.late ? R().cell(R().items.siteLate(x, d.day)) : (x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '') }], list.sort((a, b) => b.worst - a.worst), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات دليفري') : 'الموقع مش متربط لسه' });
+      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteLate(x, d.day)).status : '', show: x => x.late ? R().cell(R().items.siteLate(x, d.day)) : (x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '') }, ctx.orderColumn(x => ({ source: 'site', ref: x.id, day: d.day }))], list.sort((a, b) => b.worst - a.worst), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات دليفري') : 'الموقع مش متربط لسه' });
   }
   async function renderTransfer(force) {
     const [d] = await Promise.all([load(force), R().reviews()]), rows = transferRows(d); lastTransfer = d;
@@ -94,13 +94,13 @@ window.MarsadSite = function MarsadSite(ctx) {
       kpi('لسه ماتحوّلتش', all.filter(x => x.ongoing).length, all.some(x => x.ongoing && x.late) ? 'bad' : ''), kpi('متوسط مدة التحويل', waits.length ? minSec(waits.reduce((a, b) => a + b, 0) / waits.length) : '—'),
       ...(d.apex?.linked ? [kpi('اتربطت بأوردر Apex', all.filter(x => x.apex).length + ' من ' + all.length, all.some(x => !x.apex && !x.ongoing) ? 'warn' : 'good', 'ومنها اسم اللي ضربها'),
         kpi('على Apex من غير أوردر موقع', (d.apex.unmatched || []).length, (d.apex.unmatched || []).length ? 'warn' : '', 'متسجلة «الموقع» على Apex ومالقيناش لها أوردر')] : []));
-    table('siteTApex', [{ title: 'أوردر Apex', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'اتضرب', get: x => x.at, show: x => t12(x.at), type: 'datetime' }, { title: 'ضربه', get: x => x.user || '—' }, { title: 'المبلغ', get: x => x.amount, type: 'number' }],
+    table('siteTApex', [{ title: 'أوردر Apex', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'اتضرب', get: x => x.at, show: x => t12(x.at), type: 'datetime' }, { title: 'ضربه', get: x => x.user || '—' }, { title: 'المبلغ', get: x => x.amount, type: 'number' }, ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: d.day }))],
       (d.apex?.unmatched || []).filter(x => !pick || x.branch === pick), { empty: d.apex?.linked ? 'كل أوردرات الموقع على Apex ليها أوردر على الموقع' : 'بيظهر مع نسخة سكريبت الكاشير الجديدة' });
     table('siteTTable', [{ title: 'الأوردر', get: x => x.id, show: x => '#' + x.id, type: 'number' }, { title: 'وقت الاستلام', get: x => x.receivedAt, show: x => t12(x.receivedAt), type: 'datetime' },
       { title: 'وقت التحويل للفرع', get: x => x.transferAt, show: x => x.transferAt ? t12(x.transferAt) : 'لسه ماتحوّلش', type: 'datetime' },
       { title: 'مدة التحويل', get: x => x.wait, show: waitText, cls: x => x.late ? 'bad' : '' }, { title: 'الفرع', get: x => branchOf(x) },
       { title: 'اتضرب على Apex', get: x => x.apex?.at, show: x => siteLinkCell(x, d), type: 'datetime' }, { title: 'ضربه', get: x => x.apex?.user || '—' },
-      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteTransfer(x, d.day)).status : '', show: x => h('span', { className: 'inline' }, x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '', x.late ? R().cell(R().items.siteTransfer(x, d.day)) : '') }], list.sort((a, b) => b.wait - a.wait), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات') : 'الموقع مش متربط لسه' });
+      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteTransfer(x, d.day)).status : '', show: x => h('span', { className: 'inline' }, x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '', x.late ? R().cell(R().items.siteTransfer(x, d.day)) : '') }, ctx.orderColumn(x => ({ source: 'site', ref: x.id, day: d.day }))], list.sort((a, b) => b.wait - a.wait), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات') : 'الموقع مش متربط لسه' });
   }
   function fillPick(id, rows) {
     const sel = $(id), v = sel.value, names = [...new Set(rows.map(branchOf))].sort((a, b) => a.localeCompare(b, 'ar'));
@@ -217,7 +217,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       sel.onchange = async () => { try { await api('/api/talabat/link', { method: 'POST', body: { talabatId: x.id, apexNo: sel.value === '__clear' ? null : sel.value } }); renderTalabat(true); } catch (e) { ctx.showError(e); } };
       return sel;
     };
-    table('talOrders', [{ title: 'رقم أوردر طلبات', get: x => x.id }, { title: 'هاشتاج طلبات', get: x => x.code || '—', show: x => x.code ? '#' + x.code : '—' }, { title: 'الفرع', get: x => x.store || '—' }, { title: 'وصل', get: x => x.receivedAt || x.placedAt, show: x => t12(x.receivedAt || x.placedAt), type: 'datetime' },
+    table('talOrders', [{ title: 'رقم أوردر طلبات', get: x => x.id }, { title: 'هاشتاج طلبات', get: x => x.code || '—', show: x => x.code ? '#' + x.code : '—' }, ctx.orderColumn(x => ({ source: 'talabat', ref: x.id, day: d.day })), { title: 'الفرع', get: x => x.store || '—' }, { title: 'وصل', get: x => x.receivedAt || x.placedAt, show: x => t12(x.receivedAt || x.placedAt), type: 'datetime' },
       { title: 'القبول', get: x => x.acceptSeconds, show: x => secs(x.acceptSeconds), type: 'number', cls: x => x.acceptSeconds > 60 ? 'warn' : '' },
       { title: 'على Apex', get: x => x.apex?.at, show: x => !x.apex && d.apexLinked && x.acceptedAt && x.status !== 'CANCELLED' ? h('span', { className: 'inline' }, linkCell(x), R().cell(R().items.talabatNE(x, d.day))) : linkCell(x) }, { title: 'ضربه', get: x => x.apex?.user || '—' }, { title: 'من القبول للضرب', get: entryDelay, show: x => secs(entryDelay(x)), type: 'number', cls: x => entryDelay(x) > 300 ? 'warn' : '' },
       { title: 'خرج', get: x => x.pickedUpAt, show: x => t12(x.pickedUpAt), type: 'datetime' }, { title: 'الحالة', get: x => x.status, show: x => pill(STATUS[x.status] || x.status || '—', x.status === 'CANCELLED' ? 'bad' : x.final ? 'ok' : 'warn') },
@@ -244,7 +244,7 @@ window.MarsadSite = function MarsadSite(ctx) {
   }
   // Talabat cancellations: time, who it is on, the reason (also shown in the branches' الإلغاءات).
   function renderTalabatCancels(d, id, pick) {
-    table(id, [{ title: 'الأوردر', get: x => x.id }, { title: 'الفرع', get: x => x.store || '—' }, { title: 'وصل', get: x => x.receivedAt || x.placedAt, show: x => t12(x.receivedAt || x.placedAt), type: 'datetime' },
+    table(id, [{ title: 'الأوردر', get: x => x.id }, ctx.orderColumn(x => ({ source: 'talabat', ref: x.id, day: d.day })), { title: 'الفرع', get: x => x.store || '—' }, { title: 'وصل', get: x => x.receivedAt || x.placedAt, show: x => t12(x.receivedAt || x.placedAt), type: 'datetime' },
       { title: 'اتلغى', get: x => x.cancelledAt, show: x => t12(x.cancelledAt), type: 'datetime' }, { title: 'على مين', get: x => OWNER[x.cancelOwner] || x.cancelOwner || '—', show: x => pill(OWNER[x.cancelOwner] || x.cancelOwner || '—', x.cancelOwner === 'Vendor' ? 'bad' : '') },
       { title: 'اكتمال التفاصيل', get: x => x.cancellationReadiness === 'FAILED' ? 'تعذّر استكمال التفاصيل — راجع المصدر' : x.cancellationReadiness === 'PENDING' ? 'مستني تفاصيل الإلغاء' : 'مكتملة' },
       { title: 'السبب', get: x => x.cancelReason || '—', cls: () => 'wrap' }, { title: 'كان خرج', get: x => x.pickedUpAt ? 'أيوه' : 'لأ' }, { title: 'على Apex', get: x => x.apex ? '#' + (x.apex.sn ?? 'إيصال غير متاح') + ' · ' + (x.apex.user || '') : '—' },
@@ -483,6 +483,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       { title: 'وقت المراجعة', get: r => r.firstAt, show: r => t12(r.firstAt) },
       { title: 'القرار', get: r => r.decision, show: r => pill(AUTO_D[r.decision] || r.decision, r.decision === 'wait' ? 'warn' : 'ok') },
       { title: 'السبب / النتيجة', get: r => r.job ? (APX_STATE[r.job.state] || r.job.state) + (r.job.orderNo ? ' — Apex ' + r.job.orderNo : '') + (r.job.error ? ' — ' + r.job.error : '') : r.reasons || '' },
+      ctx.orderColumn(r => ({ source: r.source, ref: r.ref, day: s.day })),
     ], s.list, { empty: s.mode === 'off' ? 'التحويل الآلي متوقف' : 'لسه مفيش أوردرات النهارده' });
   }
   document.querySelectorAll('[data-auto-mode]').forEach(b => b.onclick = async () => {
