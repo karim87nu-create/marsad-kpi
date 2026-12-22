@@ -16,8 +16,9 @@ test('admin from/to selection loads the selected period in summary and followup'
   await until(()=>!w.document.getElementById('app').hidden && requests.some(x=>x.endsWith('/api/live'))); await new Promise(r=>setTimeout(r,150));
   assert.equal(w.document.getElementById('breakRequests').closest('.view'),null,'pending banner is visible across sections');
   w.document.querySelector('[data-view="breaks"]').click();
-  await until(()=>[...w.document.querySelectorAll('#breakRequestHistory button')].some(b=>b.textContent==='قبول البريك'));
-  [...w.document.querySelectorAll('#breakRequestHistory button')].find(b=>b.textContent==='قبول البريك').click();
+  await until(()=>[...w.document.querySelectorAll('#pendingRequests button')].some(b=>b.textContent==='قبول البريك'));
+  assert.match(w.document.getElementById('pendingRequests').textContent,/البريك رقم1.*متاحين بعد الموافقة0/s,'the facts are next to the decision');
+  [...w.document.querySelectorAll('#pendingRequests button')].find(b=>b.textContent==='قبول البريك').click();
   await until(()=>t.app.db.raw.prepare('SELECT status FROM break_requests WHERE id=?').get(requestId).status==='approved');
   await until(()=>w.document.getElementById('breakRequestHistory').textContent.includes('موافق عليه'));
   w.document.querySelector('[data-view="day"]').click();

@@ -1,5 +1,5 @@
 import { randomUUID } from './security.js';
-import { businessDay, dayWindow, iso } from './time.js';
+import { businessDay, dayWindow, iso, validDate } from './time.js';
 
 const PERMISSION_MS = 60000;
 const PENDING_MS = 30 * 60000;
@@ -49,6 +49,19 @@ function setup(app) {
     return { permissionId: p.id, expiresAt: p.expires_at, allowedSeconds: p.allowed_seconds, graceSeconds: p.grace_seconds };
   }
 
+  const parse = v => { try { return JSON.parse(v) || {}; } catch { return {}; } };
+  const keep = (id, patch) => db.prepare("UPDATE break_requests SET facts = json_patch(COALESCE(facts, '{}'), ?) WHERE id = ?").run(JSON.stringify(patch), id).catch(() => {});
+  // What a finished extra break really took: read once from the day's events, then kept. A few at a time.
+  async function keepActual(rows, now) {
+    const w = dayWindow(businessDay(now));
+    for (const r of rows.filter(r => r.status === 'completed' && !r.kept.actual && r.created_at >= w.start).slice(0, 3)) {
+      const p = (await app.breakLedger(r.employee_id, now)).periods.find(p => p.requestId === r.id && !p.running);
+      if (!p) continue;
+      r.kept.actual = { startedAt: iso(p.at), seconds: p.seconds, overSeconds: Math.max(0, p.seconds - r.requested_minutes * 60) };
+      await keep(r.id, { actual: r.kept.actual });
+    }
+  }
+
   async function requireReady(session, now) {
     if (!session.extension) fail(409, 'extension_required');
     if (!await app.sessionReady(session, now)) fail(409, 'not_ready');
@@ -63,13 +76,19 @@ function setup(app) {
       return { breakPolicy: await cachedPolicy(session.employee_id, ctx.now), requests: requests.map(shapeForEmployee) };
     }
     const who = await app.requireAdmin(ctx);
-    const w = dayWindow(businessDay(ctx.now));
+    // Today's by default; ?from&to is the log of a chosen period.
+    const today = businessDay(ctx.now), from = validDate(String(ctx.query.from || '')) ? ctx.query.from : today, to = validDate(String(ctx.query.to || '')) ? ctx.query.to : from;
+    if (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 62) fail(400, 'فترة غير صحيحة');
     const rows = await db.prepare(`SELECT r.*, e.name AS employee_name FROM break_requests r JOIN employees e ON e.id = r.employee_id
-      WHERE r.created_at >= ? ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 200`).all(w.start);
+      WHERE r.created_at >= ? AND r.created_at < ? ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT ?`).all(dayWindow(from).start, dayWindow(to).end, from === to ? 200 : 1000);
+    for (const r of rows) r.kept = parse(r.facts);
+    await keepActual(rows, ctx.now);
+    for (const r of rows) if (r.status === 'pending') r.now = await app.breakFactsLive(r, ctx.now);
     return {
-      canDecide: ['admin', 'supervisor'].includes(who.role),
+      canDecide: ['admin', 'supervisor'].includes(who.role), from, to,
       requests: rows.map(r => ({ id: r.id, employee: r.employee_name, extension: r.extension, reason: r.reason, requestKind: r.request_kind,
-        requestedMinutes: r.requested_minutes, createdAt: iso(r.created_at), status: r.status, decidedBy: r.decided_by })),
+        requestedMinutes: r.requested_minutes, createdAt: iso(r.created_at), status: r.status, decidedBy: r.decided_by,
+        decidedAt: iso(r.decided_at), expiresAt: r.status === 'pending' ? iso(r.created_at + PENDING_MS) : null, note: r.kept.note || null, facts: r.now || r.kept.decision || r.kept.request || null, actual: r.kept.actual || null })),
     };
   });
 
@@ -83,7 +102,10 @@ function setup(app) {
       if (r.status !== 'pending') fail(409, 'الطلب اتغير؛ حدّث القائمة');
       const u = await db.prepare("UPDATE break_requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'").run(b.action === 'approve' ? 'approved' : 'rejected', ctx.now, who.name, r.id);
       if (!u.changes) fail(409, 'الطلب اتغير؛ حدّث القائمة');
-      await app.audit('break_request_decided', r.employee_id, { actor: who.name, status: b.action, requestId: r.id });
+      const f = await app.breakFacts(r.employee_id, ctx.now, r.requested_minutes), note = String(b.note || '').trim().slice(0, 300) || null;
+      await keep(r.id, { ...(f ? { decision: f } : {}), ...(note ? { note } : {}) });
+      await app.audit('break_request_decided', r.employee_id, { actor: who.name, status: b.action, requestedMinutes: r.requested_minutes, ...(note ? { note } : {}), answeredAfterSeconds: Math.round((ctx.now - r.created_at) / 1000),
+        ...(f ? { breakNumber: f.number, workedSeconds: f.since?.seconds ?? null, breakTotalSeconds: f.totalSeconds, readyThen: f.team.ready, waitingThen: f.team.waiting } : {}), requestId: r.id });
       return { ok: true };
     }
     const { session } = await app.requireSession(ctx);
@@ -115,6 +137,8 @@ function setup(app) {
       const minutes = MINUTES.includes(Number(b.requestedMinutes)) ? Number(b.requestedMinutes) : 15;
       await db.prepare('INSERT OR IGNORE INTO break_requests (id, employee_id, session_id, extension, reason_id, reason, request_kind, requested_minutes, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(id, session.employee_id, session.id, session.extension, String(b.reasonId || '2').slice(0, 10), String(b.reason || 'بريك إضافي').slice(0, 100), 'additional', minutes, 'pending', ctx.now);
+      const f = await app.breakFacts(session.employee_id, ctx.now, minutes);
+      if (f) await keep(id, { request: f });
       return { request: shapeForEmployee(await db.prepare('SELECT * FROM break_requests WHERE id = ?').get(id)), breakPolicy: p };
     }
     if (b.action === 'start') {

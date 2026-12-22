@@ -11,6 +11,15 @@ window.MarsadBot = function MarsadBot(ctx) {
     try { await api('/api/bot', { method: 'POST', body }); if (done) done(); await render(); }
     catch (x) { showError(x); }
   }
+  // What the approval is taken on: how long the order has been in, whether it left, with whom, and how much it is.
+  const mins = (a, b) => a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 60000)) : null;
+  function orderFacts(k, o) {
+    const now = new Date().toISOString(), age = mins(o.at, o.outAt || now), wait = mins(k.createdAt, now);
+    const fact = (label, value, sub, tone = '') => h('div', { className: 'fact ' + tone }, h('span', { textContent: label }), h('b', { textContent: value }), sub ? h('small', { textContent: sub }) : null);
+    return [fact('حالة الأوردر', o.out ? 'خرج مع الطيار' : 'لسه في الفرع', o.out ? (o.pilot || '') + (o.outAt ? ' · ' + t(o.outAt) : '') : '', o.out ? 'bad' : ''),
+      fact(o.out ? 'خرج بعد' : 'بقاله في الفرع', age == null ? '—' : age + ' د', o.at ? 'اتسجل ' + t(o.at) + (o.enteredBy ? ' · ' + o.enteredBy : '') : '', age != null && age > 30 ? 'warn' : ''),
+      fact('قيمة الأوردر', money(o.amount ?? o.target) || '—', o.payment === 'cash' ? 'كاش' : o.payment === 'paid' ? 'مدفوع أونلاين' : ''), fact('الطلب مستني من', wait + ' د', '', wait > 15 ? 'bad' : '')];
+  }
   function openCard(k) {
     const o = k.order || {}, cu = o.customer || {}, note = h('input', { placeholder: k.needs === 'approval' ? 'ملاحظة (لازم مع الرفض)' : 'الرد اللي هيوصل للفرع', maxLength: 500, style: 'flex:1 1 260px' });
     const buttons = k.needs === 'approval'
@@ -25,6 +34,8 @@ window.MarsadBot = function MarsadBot(ctx) {
         k.code ? h('b', { textContent: ' #' + k.code }) : null, h('span', { className: 'muted', textContent: ' ' + t(k.createdAt) + (k.from ? ' — ' + k.from : '') })),
       h('p', { style: 'white-space:pre-wrap;margin:8px 0', textContent: k.text || '' }),
       o.code ? h('p', { className: 'muted', textContent: (cu.name ? cu.name + ' — ' : '') + (o.payment === 'cash' ? 'كاش ' + money(o.target) : o.payment === 'paid' ? 'مدفوع' : (o.payment || '')) + (o.items?.length ? ' — ' + o.items.map(i => i.qty + '× ' + i.name + (i.size ? ' (' + i.size + ')' : '')).join('، ') : '') }) : null,
+      o.code ? h('div', { className: 'facts' }, ...orderFacts(k, o)) : null,
+      k.parent ? h('p', { className: 'fact-list' }, h('b', { textContent: 'أصل الطلب: ' }), (k.parent.kindLabel || '') + ' من ' + (k.parent.from || 'الفرع') + ' ' + t(k.parent.createdAt) + ' · كلم العميل ' + (k.parent.calledBy || '—') + ' ' + t(k.parent.calledAt) + (k.parent.note ? ' · العميل قال: ' + k.parent.note : '')) : null,
       h('div', { className: 'inline' }, note, ...buttons));
   }
 
@@ -45,6 +56,7 @@ window.MarsadBot = function MarsadBot(ctx) {
         { title: 'الحالة', get: r => r.state, show: r => r.state === 'done' ? 'اتقفلت' : r.state === 'claimed' ? 'مع ' + (r.claimedBy || '') : 'مفتوحة' },
         { title: 'النتيجة', get: r => (r.outcomeLabel || r.outcome || '') + (r.outcomeNote ? ' — ' + r.outcomeNote : '') },
         { title: 'مين', get: r => r.doneBy || r.claimedBy || '' },
+        { title: 'اتقفل بعد (د)', get: r => mins(r.createdAt, r.doneAt) },
         { title: 'التفاصيل', get: r => r.text || '' },
       ], d.cases, { empty: 'مفيش طلبات من الفروع في اليوم ده' });
       table('botAnswers', [

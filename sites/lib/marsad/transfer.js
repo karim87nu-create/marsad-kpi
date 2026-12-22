@@ -378,7 +378,8 @@ function setup(app) {
       const dispatch = hit?.source === 'site' ? await db.prepare('SELECT actor FROM site_dispatch_actors WHERE site_id = ?').get(Number(hit.ref)) : null;
       return { source: 'apex', ref: String(a.no), ...hit, apex: { no: a.no, sn: a.sn ?? null }, branch: a.branch || branch,
         at: hit?.at || a.at || a.entry, out: hit?.out || !!a.out, customer: hit?.customer || a.customer,
-        note: hit?.note || snap.details?.[String(a.no)]?.note, items: hit?.items || a.items, total: hit?.total ?? a.amount, dispatchActor: dispatch?.actor || null };
+        note: hit?.note || snap.details?.[String(a.no)]?.note, items: hit?.items || a.items, total: hit?.total ?? a.amount, dispatchActor: dispatch?.actor || null,
+        enteredAt: a.at || a.entry || null, outAt: typeof a.out === 'string' ? a.out : null, pilot: a.pilot || null, enteredBy: a.user || null };
     }
     return null;
   };

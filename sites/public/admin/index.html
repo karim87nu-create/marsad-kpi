@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مرصد الدهان — الإدارة</title>
 <link rel="preload" href="fonts/plex-arabic-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
 <!-- Icons: drawn in one stroke style (after Lucide, ISC license). -->
@@ -163,8 +163,9 @@
 
     <section id="view-breaks" class="view page" hidden>
       <div class="blockh"><h2>طلبات البريك الإضافي</h2></div>
+      <div id="pendingRequests" aria-live="polite"></div>
       <div id="requestCards" class="cards"></div>
-      <article class="panel"><h2>طلبات البريك الإضافي اليوم</h2><p class="muted">المدير والمشرف يقدروا يقبلوا أو يرفضوا الطلب هنا. بعد القبول الموظف يبدأ البريك من زرار «بدء البريك الموافق عليه» في الإضافة.</p><div id="breakRequestHistory"></div></article>
+      <article class="panel"><h2>سجل طلبات البريك الإضافي <button class="ghost small" data-export="breakRequests">تصدير Excel</button></h2><p class="muted">المدير والمشرف يقدروا يقبلوا أو يرفضوا الطلب هنا. بعد القبول الموظف يبدأ البريك من زرار «بدء البريك الموافق عليه» في الإضافة.</p><div id="breakRequestHistory"></div></article>
       <div class="blockh"><h2>الحضور والبريك</h2></div>
       <div id="attendanceCards" class="cards"></div>
       <article class="panel"><h2>خط اليوم لكل موظف</h2>
@@ -236,7 +237,6 @@
       <details class="panel more"><summary>كل المكالمات الفائتة (جدول أرابيكس)</summary><div id="missedTable"></div></details>
       <details class="panel more"><summary>تفاصيل لوحة متابعة الفايت (من أرابيكس)</summary><p id="followNote" class="muted"></p><div id="followCards" class="cards"></div><div id="followTable"></div></details>
       <details class="panel more"><summary>تفاصيل: وقفوا في القائمة الصوتية قبل الطابور</summary><p id="ivrNote" class="muted"></p><div id="ivrCards" class="cards"></div><div id="ivrTable"></div></details>
-      <dialog id="contextDialog"><h2 id="contextTitle"></h2><p id="contextNote" class="muted"></p><div id="contextTable"></div><button class="ghost" data-close>إغلاق</button></dialog>
     </section>
 
     <section id="view-transfer" class="view page" hidden>
@@ -630,7 +630,9 @@
         <div id="tuneBox"></div>
       </article>
       <article class="panel"><h2>الأجهزة اللي اشتغلت آخر 24 ساعة</h2><div id="deviceTable"></div></article>
-      <article class="panel"><h2>سجل التغييرات <button class="ghost small" data-export="audit">تصدير Excel</button></h2><div id="auditTable"></div></article>
+      <article class="panel"><h2>سجل التغييرات <button class="ghost small" data-export="audit">تصدير Excel</button></h2>
+        <div class="filters"><select id="auditGroup" aria-label="نوع الحركة"><option value="decisions">القرارات والموافقات</option><option value="people">الموظفين والجدول والأسماء</option><option value="settings">الإعدادات وباقي التغييرات</option><option value="transfer">تحويل الأوردرات</option><option value="all">الكل</option></select>
+          <input id="auditSearch" type="search" placeholder="بحث بالاسم أو رقم الأوردر" aria-label="بحث في السجل"><span id="auditCount" class="muted" role="status"></span></div><div id="auditTable"></div></article>
     </section>
 
     <section id="view-guide" class="view page guide" hidden>
@@ -658,6 +660,7 @@
       </article>
     </section>
   </main>
+  <dialog id="contextDialog"><h2 id="contextTitle"></h2><p id="contextNote" class="muted"></p><div id="contextTable"></div><button class="ghost" data-close>إغلاق</button></dialog>
 </div>
 <script src="config.js?v=1"></script>
 <script src="xlsx.js?v=5"></script>
@@ -669,7 +672,7 @@
 <script src="site.js?v=19"></script>
 <script src="insights.js?v=4"></script>
 <script src="kpi.js?v=5"></script>
-<script src="bot.js?v=1"></script>
+<script src="bot.js?v=2"></script>
 <script src="roster.js?v=1"></script>
 <script src="users.js?v=1"></script>
 <script src="imports.js?v=2"></script>
@@ -688,7 +691,7 @@
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=4"></script>
 <script src="page-head.js?v=5"></script>
-<script src="app.js?v=97"></script>
+<script src="app.js?v=98"></script>
 </body>
 </html>
 

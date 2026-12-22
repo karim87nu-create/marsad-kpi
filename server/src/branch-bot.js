@@ -172,11 +172,14 @@ function setup(app) {
     outcome: k.outcome, outcomeLabel: OUTCOMES[k.outcome] || k.outcome || null, outcomeNote: k.outcome_note, doneBy: k.done_by, doneAt: iso(k.done_at), parentId: k.parent_id });
   async function withOrder(k, now) {
     const out = caseOut(k);
+    // An approval comes out of a call: who asked the branch's question first, who called the customer and when.
+    if (k.parent_id) { const p = await db.prepare('SELECT * FROM bot_cases WHERE id = ?').get(k.parent_id); if (p) out.parent = { id: p.id, kindLabel: KINDS[p.kind]?.title || p.kind, text: p.text, from: p.from_name, createdAt: iso(p.created_at), calledBy: p.done_by, calledAt: iso(p.done_at), note: p.outcome_note }; }
     if (k.source && k.ref && app.transferLookup) {
       const o = await app.transferLookup(null, now, { branch: k.branch, day: k.day, source: k.source, ref: k.ref });
       if (o) {
         out.code = apexOrderNumber(o.apex);
-        out.order = { code: out.code, source: o.source, customer: o.customer, payment: o.payment, target: o.target ?? o.total, items: (o.items || []).map(i => ({ qty: i.qty, name: i.name, size: i.sizeOption || null })), note: o.note || null };
+        out.order = { code: out.code, source: o.source, customer: o.customer, payment: o.payment, target: o.target ?? o.total, items: (o.items || []).map(i => ({ qty: i.qty, name: i.name, size: i.sizeOption || null })), note: o.note || null,
+          at: o.enteredAt || o.at || null, outAt: o.outAt || null, out: !!o.out, pilot: o.pilot && app.courierName ? await app.courierName(o.pilot) : o.pilot || null, enteredBy: o.enteredBy || null, amount: o.total ?? null };
       }
     }
     return out;

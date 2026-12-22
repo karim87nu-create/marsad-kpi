@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS break_requests (
   created_at INTEGER NOT NULL,
   decided_at INTEGER,
   decided_by TEXT,
-  permission_id TEXT
+  permission_id TEXT,
+  facts TEXT
 );
 CREATE INDEX IF NOT EXISTS break_requests_employee_time ON break_requests(employee_id, created_at);
 CREATE INDEX IF NOT EXISTS break_requests_time ON break_requests(created_at);
@@ -341,6 +342,7 @@ const EXPECTED_SCHEMA = SCHEMA_STATEMENTS.map(sql => {
 }).filter(Boolean);
 const REQUIRED_ADDED_COLUMNS = {
   events: ['extra'],
+  break_requests: ['facts'],
   live_snapshots: ['wait_state'],
   telegram_log: ['reply_to', 'message_id', 'target', 'branch'],
   transfer_jobs: ['payload', 'result'],
@@ -378,6 +380,8 @@ async function migrate(db) {
     try { await db.prepare('SELECT ' + column + ' FROM cs_entries LIMIT 0').all(); }
     catch { try { await db.prepare('ALTER TABLE cs_entries ADD COLUMN ' + column + ' TEXT').run(); } catch {} }
   }
+  // What was known when a break was asked for and when it was decided (Karim 12-22).
+  try { await db.prepare('SELECT facts FROM break_requests LIMIT 0').all(); } catch { try { await db.prepare('ALTER TABLE break_requests ADD COLUMN facts TEXT').run(); } catch {} }
   // Older local files: the events.extra column came later.
   try { await db.prepare('SELECT extra FROM events LIMIT 0').all(); } catch { await db.prepare('ALTER TABLE events ADD COLUMN extra TEXT').run(); }
   // Telegram follow-ups are sent as replies to the alert they close.

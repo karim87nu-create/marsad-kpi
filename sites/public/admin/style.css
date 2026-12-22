@@ -540,3 +540,14 @@ a.arc-cap{text-decoration:none;color:inherit}
 .lost-team{margin-top:10px}.lost-team .tablewrap{max-height:260px}
 .lost-cross{margin:6px 0;padding:6px 10px;border-inline-start:3px solid var(--accent);background:var(--panel2);font-size:13px}
 .lost-story{margin:4px 0 10px;font-size:15px;line-height:1.8;font-weight:600}
+
+/* Karim 12-22: the facts a decision is taken on (break requests, the branches' approvals). */
+.request-card{margin:0 0 12px;padding:14px 16px;border:1px solid var(--break);border-radius:14px;background:var(--panel)}
+.request-top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+.request-top b{display:block;font-size:18px}.request-top small,.request-line{display:block;color:var(--muted);font-size:13px;line-height:1.6}
+.decide input{flex:1 1 200px;min-width:0}
+.facts{display:flex;flex-wrap:wrap;gap:1px;margin:8px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--line)}
+.fact{flex:1 1 150px;padding:9px 12px;background:var(--panel2,var(--panel))}
+.fact span{display:block;color:var(--muted);font-size:12px}.fact b{display:block;font-size:18px;line-height:1.5;font-variant-numeric:tabular-nums}.fact small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.fact.warn b{color:var(--warn-text)}.fact.bad b{color:var(--bad-text)}
+.fact-list{margin:6px 0 0;font-size:13.5px;line-height:1.8}

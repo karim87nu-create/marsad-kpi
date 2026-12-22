@@ -6,6 +6,9 @@ import { branchMessage } from './branch-message.js';
 import { platformAlertText } from './order-identifiers.js';
 import * as A from './arabicss.js';
 import { sha256Bytes, randomBytes, b64, fromB64 } from './security.js';
+import { factsText } from './break-facts.js';
+// The facts kept with a break request when it was made (nothing is worked out again here).
+const breakLines = r => { try { const t = factsText(JSON.parse(r.facts || '{}').request); return t ? '\n' + t : ''; } catch { return ''; } };
 
 const TICK_MS = 5000, OUTBOX_MAX_AGE_MS = 2 * 60000, WAIT_ALERT_S = 7, LATE_ANSWER_S = 7;   // queued notices are useful only while still current
 
@@ -377,7 +380,7 @@ function setup(app) {
         addNew('gap:' + p.employeeId + ':' + p.since, 'gap', p.employeeId, '📡 انقطاع رصد: ' + p.name + ' مفيش إشارة من جهازه من ' + clock(Date.parse(p.since)) + ' (' + fmt(since(p)) + ') — تحويلة ' + p.extension);
     }
     if (on('breakRequest')) for (const r of await db.prepare("SELECT r.*, e.name FROM break_requests r JOIN employees e ON e.id = r.employee_id WHERE r.status = 'pending' AND r.created_at > ?").all(now - 1800000))
-      addNew('req:' + r.id, 'breakRequest', r.employee_id, '🙋 ' + r.name + ' طالب بريك إضافي ' + r.requested_minutes + ' دقيقة' + (r.reason ? ' — ' + r.reason : '') + '\nالقبول أو الرفض من صفحة الإدارة');
+      addNew('req:' + r.id, 'breakRequest', r.employee_id, '🙋 ' + r.name + ' طالب بريك إضافي ' + r.requested_minutes + ' دقيقة' + (r.reason ? ' — ' + r.reason : '') + breakLines(r) + '\nالقبول أو الرفض من صفحة الإدارة');
     if (on('logout')) for (const s of await db.prepare('SELECT * FROM employee_sessions WHERE revoked_at > ? AND work_started_at IS NOT NULL').all(now - 600000)) {
       const kind = outKind(s.revoke_reason);
       if (kind === 'gap' || await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get('out:' + s.id)) continue;

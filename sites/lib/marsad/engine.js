@@ -127,7 +127,7 @@ function setup(app) {
       db.prepare(`SELECT d.* FROM shift_decisions d JOIN employee_sessions s ON s.id = d.session_id WHERE s.issued_at < ? AND COALESCE(s.revoked_at, s.expires_at) > ? ORDER BY d.decided_at`).all(w.end, from),
       db.prepare('SELECT observed_at, waiting, longest_wait FROM live_snapshots WHERE observed_at >= ? AND observed_at < ? ORDER BY observed_at').all(w.start, w.end)]);
     const grouped = bySession(allEvents);
-    const sessions = [], spans = [], calls = [], breakEvents = [], logins = [];
+    const sessions = [], spans = [], calls = [], breakEvents = [], breakStarts = [], logins = [];
     for (const s of rows) {
       const events = grouped.get(s.id) || [], sp = spansOf(s, events);
       const firstWork = sp.find(p => WORK.has(p.state) && p.state !== 'break' && numeric(p.extension));
@@ -136,12 +136,22 @@ function setup(app) {
       calls.push(...callsOf(s, events));
       for (const e of events) {
         if (e.event_type === 'break_end' && e.duration_seconds > 0) breakEvents.push({ employeeId: s.employee_id, extension: e.extension, startedAt: iso(e.occurred_at - e.duration_seconds * 1000), endedAt: iso(e.occurred_at), running: false });
+        if (e.event_type === 'break_start' || e.event_type === 'break_observed') {
+          let x = {}; try { x = JSON.parse(e.extra || e.payload || '{}'); } catch {}
+          breakStarts.push({ employeeId: s.employee_id, at: e.occurred_at, kind: e.event_type === 'break_observed' ? 'observed' : x.breakPolicyKind === 'approved' ? 'extra' : 'regular', allowed: Number(x.breakAllowedSeconds) > 0 ? Number(x.breakAllowedSeconds) : null });
+        }
         if (e.event_type === 'session_login' && numeric(e.extension)) logins.push(e);
       }
     }
     const at = attendance(sessions.filter(s => s.issuedAt < w.end), spans, { start: w.start, operatingEnd: w.operatingEnd, end: w.end, now });
     const states = mergeBreaks(at.states, breakEvents.filter(b => Date.parse(b.endedAt) > w.start && Date.parse(b.startedAt) < w.end), w.operatingEnd);
     const totals = breakTotals(states);
+    // Which break each one was (regular, approved extra, or seen on Arabicss without asking) and what it was allowed.
+    const startsOf = new Map(); for (const b of breakStarts) (startsOf.get(b.employeeId) || startsOf.set(b.employeeId, []).get(b.employeeId)).push(b);
+    for (const s of states) if (s.state === 'break') {
+      const a = Date.parse(s.startedAt), z = Date.parse(s.endedAt), hit = (startsOf.get(s.employeeId) || []).find(b => b.at >= a - GAP_MS && b.at < z);
+      if (hit) { s.breakKind = hit.kind; s.allowedSeconds = hit.allowed; }
+    }
 
     // ---- calls of the day (by start time), plus Arabicss history matching ----
     const dayCalls = calls.filter(c => c.startedAt >= w.start && c.startedAt < w.end);
@@ -407,15 +417,17 @@ function setup(app) {
   // Break allowance for today (2 regular breaks, 30 minutes in total; the first up to 15 + 5 minutes,
   // the second gets what is left). A break seen without a permission counts at least 15 minutes;
   // a supervisor-approved extra break does not use the allowance. No regular break after 03:00.
-  app.breakPolicy = async function breakPolicy(employeeId, now = app.now()) {
+  app.breakPolicy = async (employeeId, now = app.now()) => (await app.breakLedger(employeeId, now)).policy;
+  // The same reading with the breaks one by one and the work around them (break-facts.js).
+  app.breakLedger = async function breakLedger(employeeId, now = app.now()) {
     const w = dayWindow(businessDay(now)), until = Math.min(now, w.operatingEnd);
     const [events, perms] = await Promise.all([
       // Only what is used (Karim 09-11, D1 overloaded): the bodies are read for break starts alone.
-      db.prepare(`SELECT id, event_type, occurred_at, state, CASE WHEN event_type IN ('break_start','break_observed') THEN extra END AS extra,
+      db.prepare(`SELECT id, event_type, occurred_at, state, call_id, duration_seconds, CASE WHEN event_type IN ('break_start','break_observed') THEN extra END AS extra,
         CASE WHEN event_type IN ('break_start','break_observed') THEN payload END AS payload
         FROM events WHERE employee_id = ? AND occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at, id`).all(employeeId, w.start, until),
-      db.prepare('SELECT id FROM break_permissions WHERE employee_id = ? AND request_id IS NOT NULL AND created_at >= ?').all(employeeId, w.start - 3600000)]);
-    const approved = new Set(perms.map(p => p.id));
+      db.prepare('SELECT id, request_id FROM break_permissions WHERE employee_id = ? AND request_id IS NOT NULL AND created_at >= ?').all(employeeId, w.start - 3600000)]);
+    const approved = new Map(perms.map(p => [p.id, p.request_id]));
     const periods = [];
     let open = null, lastBreakSign = null;
     // A break ends at its recorded end, or at the first sign of work after it (available, a call, a logout),
@@ -425,7 +437,8 @@ function setup(app) {
       if (e.event_type === 'break_start' || e.event_type === 'break_observed') {
         if (open) close(lastBreakSign ?? e.occurred_at);
         let p = {}; try { p = JSON.parse(e.extra || e.payload || '{}'); } catch {}
-        open = { at: e.occurred_at, estimated: e.event_type === 'break_observed', approved: p.breakPolicyKind === 'approved' || approved.has(p.breakPermissionId || p.permissionId) };
+        open = { at: e.occurred_at, estimated: e.event_type === 'break_observed', approved: p.breakPolicyKind === 'approved' || approved.has(p.breakPermissionId || p.permissionId),
+          requestId: approved.get(p.breakPermissionId || p.permissionId) || null, allowed: Number(p.breakAllowedSeconds) > 0 ? Number(p.breakAllowedSeconds) : null };   // the grace is already in it
       } else if (open && (e.event_type === 'break_end' || e.event_type === 'break_end_unknown' || ['ready', 'on_call', 'logged_in'].includes(stateOf(e)) || KNOWN_CLOSE.has(e.event_type))) close(e.occurred_at);
       else if (open && stateOf(e) === 'break') lastBreakSign = e.occurred_at;
       if (open && (e.event_type === 'break_start' || e.event_type === 'break_observed')) lastBreakSign = e.occurred_at;
@@ -437,8 +450,24 @@ function setup(app) {
     const used = regular.reduce((n, p) => n + p.seconds, 0), remaining = Math.max(0, RULES.breakBudgetSeconds - used), starts = regular.length;
     const next = starts === 0 ? Math.min(RULES.breakPeriodSeconds + RULES.breakGraceSeconds, remaining) : starts === 1 ? remaining : 0;
     const regularAvailable = now < w.operatingEnd && starts < 2 && next > 0 && !regular.some(p => p.running);
-    return { startsUsed: starts, usedSeconds: used, remainingSeconds: remaining, nextAllowedSeconds: regularAvailable ? next : 0, secondRemainingSeconds: starts <= 1 ? remaining : 0,
+    // Work on the extension between two moments: silences over 90 seconds and breaks are taken out.
+    const seen = events.filter(e => stateOf(e) && stateOf(e) !== 'logged_in' && stateOf(e) !== 'unknown'), startedAt = seen.find(e => ['ready', 'on_call'].includes(stateOf(e)))?.occurred_at ?? null;
+    const between = (from, to) => {
+      let prev = from, out = 0, calls = 0, talk = 0; const ids = new Set(), pause = periods.reduce((n, p) => n + Math.max(0, Math.min(to, p.at + p.seconds * 1000) - Math.max(from, p.at)), 0);
+      const inBreak = t => periods.some(p => t >= p.at && t < p.at + p.seconds * 1000);
+      for (const e of seen) {
+        if (e.occurred_at < from || e.occurred_at > to) continue;
+        if (e.occurred_at - prev > GAP_MS && !inBreak(prev)) out += e.occurred_at - prev;
+        prev = e.occurred_at;
+        if (e.event_type === 'agentunlinked' && e.call_id && !ids.has(canonical(e.call_id))) { ids.add(canonical(e.call_id)); calls++; talk += Number(e.duration_seconds) || 0; }
+      }
+      if (to - prev > GAP_MS && !inBreak(prev)) out += to - prev;
+      return { seconds: Math.max(0, Math.round((to - from - out - pause) / 1000)), out: Math.round(out / 1000), calls, talk: Math.round(talk) };
+    };
+    const list = periods.map((p, i) => ({ ...p, n: i + 1, kind: p.approved ? 'extra' : p.estimated ? 'observed' : 'regular' }));
+    const policy = { startsUsed: starts, usedSeconds: used, remainingSeconds: remaining, nextAllowedSeconds: regularAvailable ? next : 0, secondRemainingSeconds: starts <= 1 ? remaining : 0,
       regularAvailable, requiresApproval: !regularAvailable, graceSeconds: starts === 0 ? RULES.breakGraceSeconds : 0, estimated: regular.some(p => p.estimated), activeRegular: regular.some(p => p.running) };
+    return { policy, periods: list, work: { startedAt, between } };
   };
 
   // Is this session showing "available" right now (fresh evidence)?

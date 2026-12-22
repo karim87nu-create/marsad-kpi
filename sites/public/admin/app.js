@@ -235,37 +235,85 @@
 
   // Requests are visible in every view, with a permanent inbox in the navigation.
   const BREAK_REQUEST_STATUS = { pending: 'مستني موافقة', approved: 'موافق عليه — مستني الموظف يبدأ', starting: 'البريك بدأ', completed: 'البريك انتهى', rejected: 'مرفوض', expired: 'انتهت الصلاحية', cancelled: 'اتلغى' };
+  // Hours and minutes in words («1 س 40 د»), for reading at a glance.
+  const span = v => { if (v == null || !Number.isFinite(Number(v))) return '—'; const s = Math.max(0, Math.round(v)), hr = Math.floor(s / 3600), mi = Math.floor(s % 3600 / 60); return hr ? hr + ' س' + (mi ? ' ' + mi + ' د' : '') : mi ? mi + ' د' : s + ' ث'; };
+  const BREAK_KIND = { regular: 'عادي', extra: 'إضافي بموافقة', observed: 'من غير طلب من المرصد' };
+  const requestNotes = new Map();   // what is being typed survives the 30-second refresh
   function requestActions(r) {
-    if (r.status !== 'pending') return pill(BREAK_REQUEST_STATUS[r.status] || r.status);
+    if (r.status !== 'pending') return pill(BREAK_REQUEST_STATUS[r.status] || r.status, { rejected: 'bad', expired: 'warn', cancelled: '' }[r.status] ?? 'ok');
     if (!state.requests.canDecide) return pill('للعرض فقط — القبول للمدير والمشرف');
-    const box = h('span', { className: 'inline' });
+    const note = h('input', { placeholder: 'ملاحظة على القرار (اختياري)', ariaLabel: 'ملاحظة على القرار', maxLength: 300, value: requestNotes.get(r.id) || '' });
+    note.oninput = () => requestNotes.set(r.id, note.value);
+    const box = h('span', { className: 'inline decide' }, note);
     for (const [action, label, cls] of [['approve', 'قبول البريك', ''], ['reject', 'رفض', 'danger']]) {
       const b = h('button', { textContent: label, className: cls });
       b.onclick = async () => {
         for (const x of box.querySelectorAll('button')) x.disabled = true;
-        try { await api('/api/break-requests', { method: 'POST', body: { action, id: r.id } }); }
+        try { await api('/api/break-requests', { method: 'POST', body: { action, id: r.id, note: note.value.trim() } }); requestNotes.delete(r.id); }
         catch (e) { showError(e); }
         await refreshRequests();
       }; box.append(b);
     } return box;
   }
-  let requestsBusy = false;
+  // What the decision is taken on: which break, after how much work, what was taken, what is left, and who is left to answer.
+  function requestFacts(r) {
+    const f = r.facts; if (!f) return h('p', { className: 'muted', textContent: 'تفاصيل الطلب مش متاحة.' });
+    const on = k => (f.flags || []).includes(k), fact = (label, value, sub, tone = '') => h('div', { className: 'fact ' + tone }, h('span', { textContent: label }), h('b', { textContent: value }), sub ? h('small', { textContent: sub }) : null);
+    const past = f.breaks || [], tm = f.team || {}, q = f.requests || {}, away = tm.onBreak || [];
+    return h('div', {}, h('div', { className: 'facts' },
+      fact('البريك رقم', f.number, 'خد ' + (f.regularUsed || 0) + ' من 2 عادي' + (past.some(b => b.kind === 'extra') ? ' + ' + past.filter(b => b.kind === 'extra').length + ' إضافي' : '')),
+      fact(f.since?.afterBreak ? 'شغل من آخر بريك' : 'شغل من بداية الشيفت', f.since ? span(f.since.seconds) : '—', f.since ? f.since.calls + ' مكالمة' : 'لسه في بريك', on('soon') ? 'warn' : ''),
+      fact('شغل اليوم كله', span(f.workSeconds), (f.calls ?? 0) + ' مكالمة · كلام ' + span(f.talkSeconds) + (f.outSeconds > 60 ? ' · برّه التحويلة ' + span(f.outSeconds) : '')),
+      fact('بريك أخده النهارده', span(f.totalSeconds), 'بعد الموافقة ' + span(f.totalAfterSeconds), on('over') ? 'warn' : ''),
+      fact('فاضل من الـ 30 دقيقة', f.remainingSeconds ? span(f.remainingSeconds) : 'خلصت', 'مطلوب ' + span(f.requestedSeconds), f.remainingSeconds ? '' : 'warn'),
+      fact('متاحين بعد الموافقة', tm.readyAfter ?? '—', 'في مكالمة ' + (tm.onCall ?? 0) + ' · في بريك ' + away.length, on('team') ? 'bad' : ''),
+      fact('عملاء منتظرين', tm.waiting ?? 'غير متاح', tm.waiting ? 'أطول انتظار ' + span(tm.longestWait) : '', on('waiting') ? 'bad' : ''),
+      fact('نهاية الشيفت', f.shift ? hm(f.shift.end) : 'مفيش جدول', f.shift ? 'فاضل ' + span(f.shift.leftSeconds) + (f.shift.lateSeconds > 300 ? ' · دخل متأخر ' + span(f.shift.lateSeconds) : '') : '', on('shiftEnd') ? 'warn' : ''),
+      fact('طلباته الإضافية النهارده', q.today ?? 0, 'اتوافق ' + (q.approved ?? 0) + ' · اترفض ' + (q.rejected ?? 0) + ' · آخر 6 أيام ' + (q.week ?? 0))),
+    h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي فات: ' }), past.length ? past.map(b => b.n + ') ' + hm(b.from) + ' — ' + span(b.seconds) + ' ' + (BREAK_KIND[b.kind] || '') + (b.running ? ' (لسه فيه)' : '') + (b.allowed && b.seconds > b.allowed + 60 ? ' — زيادة ' + span(b.seconds - b.allowed) : '')).join(' · ') : 'مفيش بريكات قبله'),
+    away.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'في بريك وقتها: ' }), away.map(p => p.name + (p.since ? ' من ' + hm(p.since) : '')).join('، ')) : null);
+  }
+  const requestLine = f => !f ? '' : ['البريك رقم ' + f.number, f.since ? 'بعد شغل ' + span(f.since.seconds) + ' (' + f.since.calls + ' مكالمة)' : null, 'أخد ' + span(f.totalSeconds), 'فاضل ' + span(f.remainingSeconds), 'المتاحين بعده ' + (f.team?.readyAfter ?? '—'), f.team?.waiting ? 'منتظرين ' + f.team.waiting : null].filter(Boolean).join(' · ');
+  const requestTitle = r => r.employee + ' · تحويلة ' + (r.extension || '—') + ' · ' + r.requestedMinutes + ' دقيقة · من ' + clock(r.createdAt);
+  const requestCard = r => h('article', { className: 'request-card' }, h('div', { className: 'request-top' }, h('div', {}, h('b', { textContent: r.employee }), h('small', { textContent: 'طالب ' + r.requestedMinutes + ' دقيقة · تحويلة ' + (r.extension || '—') + ' · من ' + hm(r.createdAt) + ' · الطلب بينتهي ' + hm(r.expiresAt) })), requestActions(r)), requestFacts(r));
+  function showRequest(r) {
+    const dlg = $('contextDialog');
+    $('contextTitle').textContent = 'طلب بريك — ' + r.employee;
+    $('contextNote').textContent = r.requestedMinutes + ' دقيقة · ' + stamp(r.createdAt) + ' · ' + (BREAK_REQUEST_STATUS[r.status] || r.status) + (r.decidedBy ? ' · ' + r.decidedBy + ' ' + clock(r.decidedAt) : '') + (r.note ? ' · ' + r.note : '');
+    $('contextTable').replaceChildren(requestFacts(r)); dlg.showModal();
+  }
+  const requestColumns = [{ title: 'الموظف', get: r => r.employee }, { title: 'وقت الطلب', get: r => r.createdAt, show: r => stamp(r.createdAt), type: 'datetime' }, { title: 'المطلوب (د)', get: r => r.requestedMinutes, type: 'number' },
+    { title: 'البريك رقم', get: r => r.facts?.number ?? null, type: 'number' }, { title: 'شغل قبله', get: r => r.facts?.since?.seconds ?? null, show: r => span(r.facts?.since?.seconds), type: 'duration' }, { title: 'مكالمات قبله', get: r => r.facts?.since?.calls ?? null, type: 'number' },
+    { title: 'بريك أخده قبله', get: r => r.facts?.totalSeconds ?? null, show: r => span(r.facts?.totalSeconds), type: 'duration' }, { title: 'فاضل من الـ 30', get: r => r.facts?.remainingSeconds ?? null, show: r => span(r.facts?.remainingSeconds), type: 'duration' },
+    { title: 'متاحين وقتها', get: r => r.facts?.team?.ready ?? null, type: 'number' }, { title: 'في بريك وقتها', get: r => r.facts?.team?.onBreak?.length ?? null, type: 'number' }, { title: 'منتظرين وقتها', get: r => r.facts?.team?.waiting ?? null, type: 'number' },
+    { title: 'الحالة', get: r => BREAK_REQUEST_STATUS[r.status] || r.status, show: r => pill(BREAK_REQUEST_STATUS[r.status] || r.status, { rejected: 'bad', expired: 'warn', pending: 'info', cancelled: '' }[r.status] ?? 'ok') }, { title: 'اتخذ القرار', get: r => r.decidedBy || '—' },
+    { title: 'الرد بعد', get: r => r.decidedAt ? (ms(r.decidedAt) - ms(r.createdAt)) / 1000 : null, show: r => r.decidedAt ? span((ms(r.decidedAt) - ms(r.createdAt)) / 1000) : '—', type: 'duration' }, { title: 'ملاحظة القرار', get: r => r.note || '', cls: () => 'wrap' },
+    { title: 'اتاخد فعلًا', get: r => r.actual?.seconds ?? null, show: r => !r.actual ? '—' : r.actual.overSeconds > 60 ? pill(span(r.actual.seconds) + ' (زيادة ' + span(r.actual.overSeconds) + ')', 'bad') : span(r.actual.seconds), type: 'duration' }];
+  let requestsBusy = false, requestsAgain = false, requestRows = [];
   async function refreshRequests() {
-    if (requestsBusy || csOnly() || !canView('breaks')) return;
+    if (csOnly() || !canView('breaks')) return;
+    if (requestsBusy) { requestsAgain = true; return; }   // the page or the period changed while a reading was on its way
     requestsBusy = true;
     try {
     try { state.requests = await api('/api/break-requests'); } catch (e) { if (state.view === 'breaks') showError(e); return; }
-    const rows = state.requests.requests, pending = rows.filter(r => r.status === 'pending');
+    const pending = state.requests.requests.filter(r => r.status === 'pending');
     document.title = (pending.length ? '(' + pending.length + ') ' : '') + 'مرصد الدهان — الإدارة';
     $('reqBadge').hidden = $('reqBellN').hidden = !pending.length; $('reqBadge').textContent = $('reqBellN').textContent = pending.length; $('reqBell').classList.toggle('alert', !!pending.length);
-    $('breakRequests').replaceChildren(...(pending.length && state.view !== 'breaks' ? [h('div', { className: 'requests' }, h('h2', { textContent: 'طلبات بريك مستنية موافقة — ' + pending.length }),
-      ...pending.map(r => h('div', { className: 'row' }, h('span', { textContent: r.employee + ' · تحويلة ' + (r.extension || '—') + ' · ' + r.requestedMinutes + ' دقيقة · من ' + clock(r.createdAt) }), requestActions(r))))] : []));
-    const cnt = st => rows.filter(r => st.includes(r.status)).length;
+    // Not redrawn under someone writing a note.
+    const typing = box => box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && [...box.querySelectorAll('[data-request]')].every(x => pending.some(r => r.id === x.dataset.request)) && box.querySelectorAll('[data-request]').length === pending.length;
+    const tag = (el, r) => { el.dataset.request = r.id; return el; };
+    if (!typing($('breakRequests'))) $('breakRequests').replaceChildren(...(pending.length && state.view !== 'breaks' ? [h('div', { className: 'requests' }, h('h2', { textContent: 'طلبات بريك مستنية موافقة — ' + pending.length }),
+      ...pending.map(r => { const more = h('button', { type: 'button', className: 'ghost small', textContent: 'التفاصيل' }); more.onclick = () => showRequest(r); return tag(h('div', { className: 'row' }, h('div', {}, h('b', { textContent: requestTitle(r) }), h('small', { className: 'request-line', textContent: requestLine(r.facts) })), h('span', { className: 'inline' }, more, requestActions(r))), r); }))] : []));
+    if (!typing($('pendingRequests'))) $('pendingRequests').replaceChildren(...pending.map(r => tag(requestCard(r), r)));
+    if (state.view !== 'breaks') return;
+    let rows = state.requests.requests;
+    if (state.day !== cairoToday() || state.to !== state.day) { const asked = periodQuery(); try { rows = (await api('/api/break-requests?' + asked)).requests; } catch (e) { showError(e); return; } if (asked !== periodQuery()) return; }
+    requestRows = rows;
+    const cnt = st => rows.filter(r => st.includes(r.status)).length, waits = rows.filter(r => r.decidedAt).map(r => (ms(r.decidedAt) - ms(r.createdAt)) / 1000);
     $('requestCards').replaceChildren(kpi('مستنية موافقة', pending.length, pending.length ? 'warn' : 'good'), kpi('اتوافق عليها', cnt(['approved', 'starting', 'completed']), 'good'),
-      kpi('اترفضت', cnt(['rejected']), cnt(['rejected']) ? 'bad' : ''), kpi('انتهت أو اتلغت', cnt(['expired', 'cancelled'])), kpi('إجمالي الطلبات', rows.length, 'info'));
-    table('breakRequestHistory', [{ title: 'الموظف', get: r => r.employee }, { title: 'التحويلة', get: r => r.extension }, { title: 'المدة المطلوبة', get: r => r.requestedMinutes, show: r => r.requestedMinutes + ' دقيقة' },
-      { title: 'وقت الطلب', get: r => r.createdAt, show: r => stamp(r.createdAt) }, { title: 'الحالة', get: r => BREAK_REQUEST_STATUS[r.status] || r.status }, { title: 'القرار', get: requestActions }, { title: 'اتخذ القرار', get: r => r.decidedBy || '—' }], rows, { empty: 'مفيش طلبات بريك إضافي اليوم' });
-    } finally { requestsBusy = false; }
+      kpi('اترفضت', cnt(['rejected']), cnt(['rejected']) ? 'bad' : ''), kpi('انتهت أو اتلغت', cnt(['expired', 'cancelled'])), kpi('إجمالي الطلبات', rows.length, 'info'), kpi('متوسط وقت الرد', waits.length ? span(avg(waits)) : '—', '', waits.length ? 'أطول رد ' + span(Math.max(...waits)) : ''));
+    table('breakRequestHistory', requestColumns, rows, { empty: 'مفيش طلبات بريك إضافي في الفترة دي', onRow: showRequest });
+    } finally { requestsBusy = false; if (requestsAgain) { requestsAgain = false; refreshRequests(); } }
   }
 
   // ---------- ملخص اليوم ----------
@@ -398,6 +446,7 @@
     body.replaceChildren(parts.cards, h('article', { className: 'panel' }, h('h2', { textContent: 'خط اليوم' }), parts.line), h('div', { className: 'two' },
       h('article', { className: 'panel' }, h('h2', { textContent: 'الجلسات' }), parts.sessions), h('article', { className: 'panel' }, h('h2', { textContent: 'البريكات' }), parts.breaks)),
       h('article', { className: 'panel' }, h('h2', { textContent: 'المكالمات' }), parts.calls), h('article', { className: 'panel' }, h('h2', { textContent: 'كل الحالات خلال اليوم' }), parts.states));
+    describeBreaks(d);
     profileTables.sessions = [sessionColumns, ses]; profileTables.breaks = [breakColumns.slice(1), breaks]; profileTables.calls = [callColumns.slice(1), calls]; profileTables.states = [stateColumns, states];
     table(parts.sessions, sessionColumns.slice(1), ses);
     table(parts.breaks, breakColumns.slice(1), breaks, { empty: 'مفيش بريك' });
@@ -415,7 +464,30 @@
     { title: 'النهاية', get: s => s.endedAt || s.observedThrough, show: s => s.running ? 'شغالة' : stamp(s.endedAt || s.observedThrough), type: 'datetime' },
     { title: 'المدة في اليوم', get: s => s.daySeconds, show: s => dur(s.daySeconds), type: 'duration' }, { title: 'انتهت إزاي', get: s => s.running ? 'شغالة' : s.closureKnown ? REASON[s.reason] || s.reason : 'من غير خروج مسجل — محسوبة لحد آخر حالة' }];
   const breakColumns = [{ title: 'الموظف', get: b => name(b.employeeId) }, { title: 'من', get: b => b.startedAt, show: b => clock(b.startedAt), type: 'datetime' }, { title: 'إلى', get: b => b.endedAt, show: b => b.running ? 'لسه في بريك' : clock(b.endedAt), type: 'datetime' },
-    { title: 'المدة', get: b => b.durationSeconds, show: b => b.durationSeconds > 1200 ? pill(dur(b.durationSeconds), 'warn') : dur(b.durationSeconds), type: 'duration' }, { title: 'ملاحظة', get: b => b.outsideHours ? 'بعد 2 الفجر' : '' }];
+    { title: 'البريك رقم', get: b => b.info?.n ?? null, type: 'number' }, { title: 'النوع', get: b => BREAK_KIND[b.breakKind] || 'غير مسجل' }, { title: 'شغل قبله', get: b => b.info?.work ?? null, show: b => span(b.info?.work), type: 'duration' }, { title: 'مكالمات قبله', get: b => b.info?.calls ?? null, type: 'number' },
+    { title: 'المدة', get: b => b.durationSeconds, show: b => b.durationSeconds > 1200 ? pill(dur(b.durationSeconds), 'warn') : dur(b.durationSeconds), type: 'duration' }, { title: 'زيادة عن المسموح', get: b => b.allowedSeconds ? Math.max(0, b.durationSeconds - b.allowedSeconds) : null, show: b => !b.allowedSeconds ? '—' : b.durationSeconds > b.allowedSeconds ? pill(span(b.durationSeconds - b.allowedSeconds), 'bad') : 'لأ', type: 'duration' },
+    { title: 'إجمالي بريكاته لحد هنا', get: b => b.info?.total ?? null, show: b => span(b.info?.total), type: 'duration' }, { title: 'متاحين وقتها', get: b => b.info?.ready ?? null, type: 'number', cls: b => b.info && b.info.ready < 2 ? 'bad' : '' }, { title: 'في بريك معاه', get: b => b.info?.with || '', cls: () => 'wrap' }, { title: 'ملاحظة', get: b => b.outsideHours ? 'بعد 2 الفجر' : '' }];
+  // Each break in its place: which one of the day, the work and calls since the one before, and the team at that moment.
+  // From the day already loaded: no request to the server.
+  function describeBreaks(d) {
+    if (d._breaks) return; Object.defineProperty(d, '_breaks', { value: true });
+    const HOUR = 3600000, dayOf = t => Math.floor((t - ms(d.window.start)) / 86400000), by = (list, k) => { const m = new Map(); for (const x of list) (m.get(k(x)) || m.set(k(x), []).get(k(x))).push(x); return m; };
+    const buckets = st => { const m = new Map(); for (const s of d.states) if (s.state === st) for (let t = Math.floor(ms(s.startedAt) / HOUR); t <= Math.floor(ms(s.endedAt) / HOUR); t++) (m.get(t) || m.set(t, []).get(t)).push(s); return m; };
+    const ready = buckets('ready'), away = buckets('break'), at = (m, t, id) => new Set((m.get(Math.floor(t / HOUR)) || []).filter(s => s.employeeId !== id && ms(s.startedAt) <= t && t < ms(s.endedAt)).map(s => s.employeeId));
+    const states = by(d.states, s => s.employeeId), calls = by(d.calls || [], c => c.employeeId);
+    for (const [id, list] of states) {
+      const breaks = list.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt)), work = list.filter(s => s.state === 'ready' || s.state === 'on_call');
+      let day = null, n = 0, total = 0, from = -Infinity;
+      for (const b of breaks) {
+        const t = ms(b.startedAt), k = dayOf(t);
+        if (k !== day) { day = k; n = 0; total = 0; from = ms(d.window.start) + k * 86400000; }
+        n++; total += b.durationSeconds;
+        b.info = { n, total, work: work.reduce((x, s) => x + Math.max(0, Math.min(ms(s.endedAt), t) - Math.max(ms(s.startedAt), from)) / 1000, 0), calls: (calls.get(id) || []).filter(c => ms(c.startedAt) >= from && ms(c.startedAt) < t).length,
+          ready: at(ready, t, id).size, with: [...at(away, t, id)].map(name).join('، ') };
+        from = ms(b.endedAt);
+      }
+    }
+  }
 
   // ---------- الحضور والبريك ----------
   const att = {};
@@ -424,6 +496,7 @@
     const people = [...new Set([...d.employees.map(e => e.employeeId), ...d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId)])];
     const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => Math.min(...a.segments.map(x => x.from)) - Math.min(...b.segments.map(x => x.from)));
     C.timeline($('dayTimeline'), rows, ms(w.start), Math.max(ms(w.operatingEnd), ...rows.flatMap(r => r.segments.map(x => Math.min(x.to, ms(w.end))))), { onName: r => { state.profile = r.id; show('profile'); } });
+    describeBreaks(d);
     const breaks = d.states.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
     att.totals = d.employees.filter(e => e.breakSeconds || e.breakCount || outTotal(e)).map(e => { const mine = breaks.filter(b => b.employeeId === e.employeeId); return { name: e.name, count: e.breakCount, total: e.breakSeconds, over: e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0), allowance: 1800 * (e.daysWorked || 1), longest: Math.max(0, ...mine.map(b => b.durationSeconds)), running: e.ongoingBreakSeconds, out: outTotal(e) }; }).sort((a, b) => b.total - a.total);
     const brk = breaks.filter(b => !b.outsideHours), longest = brk.reduce((m, b) => b.durationSeconds > (m?.durationSeconds || 0) ? b : m, null);
@@ -458,11 +531,17 @@
 
   // ---------- نهاية الشيفت ----------
   const DECISION = { include: 'محسوب عليه (خرج قبل ميعاده)', exclude: 'الشيفت خلص فعلًا' };
-  const shiftColumns = [...sessionColumns, { title: 'قرار المشرف', get: s => s.decision ? DECISION[s.decision.action] + ' — ' + s.decision.note : '', show: s => s.decision ? h('span', {}, pill(DECISION[s.decision.action], s.decision.action === 'include' ? 'warn' : 'ok'), ' ' + s.decision.note + ' · ' + (s.decision.decidedBy || '')) : s.running || s.closureKnown ? '—' : pill('مستني قرار', 'info') }];
+  // For the decision: when the shift was to end, how early the session ended, its calls, and whether he came back after it.
+  const shiftGap = s => s.running || s.shiftEnd == null ? null : Math.round((s.shiftEnd - ms(s.endedAt || s.observedThrough)) / 1000);
+  const shiftColumns = [...sessionColumns, { title: 'نهاية الشيفت في الجدول', get: s => s.shiftEnd == null ? null : new Date(s.shiftEnd).toISOString(), show: s => s.shiftEnd == null ? 'مفيش جدول' : hm(s.shiftEnd), type: 'datetime' },
+    { title: 'قبل الميعاد بـ', get: s => { const g = shiftGap(s); return g == null ? null : Math.max(0, g); }, show: s => { const g = shiftGap(s); return g == null ? '—' : g > 300 ? pill(span(g), 'warn') : 'في ميعاده'; }, type: 'duration' },
+    { title: 'مكالمات الجلسة', get: s => s.callCount ?? null, type: 'number' }, { title: 'دخل تاني بعدها', get: s => s.backAt || null, show: s => s.backAt ? hm(s.backAt) : 'لأ', type: 'datetime' }, { title: 'قرار المشرف', get: s => s.decision ? DECISION[s.decision.action] + ' — ' + s.decision.note : '', show: s => s.decision ? h('span', {}, pill(DECISION[s.decision.action], s.decision.action === 'include' ? 'warn' : 'ok'), ' ' + s.decision.note + ' · ' + (s.decision.decidedBy || '')) : s.running || s.closureKnown ? '—' : pill('مستني قرار', 'info') }];
   let shiftRows = [];
   async function renderShifts() {
     const d = await dayData();
     shiftRows = d.sessions.filter(s => s.workStartedAt != null).sort((a, b) => (a.workStartedAt ?? 0) - (b.workStartedAt ?? 0));
+    const perSession = new Map(); for (const c of d.calls || []) if (c.sessionId != null) perSession.set(String(c.sessionId), (perSession.get(String(c.sessionId)) || 0) + 1);
+    for (const s of shiftRows) { s.callCount = perSession.get(String(s.id)) || 0; const back = shiftRows.find(x => x.employeeId === s.employeeId && x !== s && x.workStartedAt > s.workStartedAt); s.backAt = back ? new Date(back.workStartedAt).toISOString() : null; }
     const cols = canWrite() ? [...shiftColumns, { title: '', get: () => '', show: s => s.running ? '' : h('span', { className: 'inline' }, btn('محسوب عليه', () => decide(s, 'include')), btn('الشيفت خلص', () => decide(s, 'exclude'))) }] : shiftColumns;
     table('shiftTable', cols, shiftRows);
     const ended = shiftRows.filter(s => !s.running), open = ended.filter(s => !s.closureKnown && !s.decision);
@@ -485,7 +564,8 @@
       kpi('اتنين على تحويلة واحدة', clash, clash ? 'bad' : 'good'), kpi('تبديل على نفس التحويلة', hand.length));
   }
   async function decide(s, action) {
-    const note = prompt((action === 'include' ? 'الجلسة دي هتتحسب عليه (خرج قبل ميعاده).' : 'تأكيد إن الشيفت خلص.') + ' اكتب السبب:');
+    const gap = shiftGap(s), facts = [name(s.employeeId), s.shiftEnd == null ? 'مفيش ميعاد في الجدول' : 'ميعاد النهاية ' + hm(s.shiftEnd) + (gap > 300 ? ' — خرج قبله بـ ' + span(gap) : ' — في ميعاده'), 'آخر حالة ' + clock(s.endedAt || s.observedThrough), (s.callCount ?? 0) + ' مكالمة', s.backAt ? 'دخل تاني ' + hm(s.backAt) : 'مادخلش تاني'].join('\n');
+    const note = prompt(facts + '\n\n' + (action === 'include' ? 'الجلسة دي هتتحسب عليه (خرج قبل ميعاده).' : 'تأكيد إن الشيفت خلص.') + ' اكتب السبب:');
     if (!note || !note.trim()) return;
     try { await api('/api/shifts', { method: 'POST', body: { action, note: note.trim(), sessionId: Number(s.id), employeeId: s.employeeId, requestId: crypto.randomUUID() } }); await dayData(true); renderShifts(); } catch (e) { alert(e.message); }
   }
@@ -614,7 +694,7 @@
     $('followupCards').replaceChildren(kpi('متابعات الفترة', day.reviews.length, 'info'), kpi('جديدة', st(day.reviews, 'new'), st(day.reviews, 'new') ? 'warn' : ''), kpi('جاري المتابعة', st(day.reviews, 'in_progress')),
       kpi('اتحلت', st(day.reviews, 'resolved') + st(day.reviews, 'reviewed'), 'good'), kpi('مفتوحة من أيام تانية', open.reviews.filter(r => r.date !== state.day).length, open.reviews.some(r => r.date !== state.day) ? 'warn' : 'good'), kpi('تقارير محفوظة', saved.reports.length));
     table('reviewTable', reviewColumns(), day.reviews, { empty: 'مفيش متابعات لليوم ده' });
-    table('openReviews', reviewColumns(), open.reviews.filter(r => r.date !== state.day), { empty: 'مفيش متابعات مفتوحة' });
+    table('openReviews', [...reviewColumns(), { title: 'مفتوحة من', get: r => Math.max(0, Math.round((Date.parse(cairoToday()) - Date.parse(r.date)) / 864e5)), show: r => { const n = Math.max(0, Math.round((Date.parse(cairoToday()) - Date.parse(r.date)) / 864e5)); return pill(n + ' يوم', n > 7 ? 'bad' : n > 2 ? 'warn' : ''); }, type: 'number' }], open.reviews.filter(r => r.date !== state.day), { empty: 'مفيش متابعات مفتوحة' });
     table('savedReports', [{ title: 'وقت الحفظ', get: r => r.createdAt, show: r => stamp(r.createdAt), type: 'datetime' }, { title: 'حفظه', get: r => r.filters?.by || '—' },
       { title: '', get: () => '', show: r => btn('تنزيل Excel', () => downloadSaved(r.id)) }], saved.reports, { empty: 'مفيش تقارير محفوظة لليوم ده' });
   }
@@ -633,13 +713,31 @@
   }
 
   // ---------- حالة النظام ----------
-  const AUDIT = { transfer_item_selected: 'اختيار صنف للتحويل', transfer_auto: 'إرسال أوردر إلى Apex', transfer_claim: 'استلام أوردر', transfer_release: 'ترك أوردر', transfer_entered: 'تسجيل أوردر يدويًا', old_data_imported: 'نقل بيانات من النظام القديم', old_data_backfilled: 'إكمال بيانات ناقصة من النظام القديم', master_password_set: 'اختيار الباسورد الرئيسي', report_saved: 'حفظ تقرير اليوم',
-    review_added: 'متابعة جديدة', review_updated: 'تعديل متابعة', shift_changed: 'قرار نهاية شيفت', employee_created: 'إضافة موظف', employee_changed: 'تعديل موظف', employee_deleted: 'حذف موظف (قديم)',
-    admin_account_created: 'إضافة مستخدم إدارة', admin_account_changed: 'تعديل مستخدم إدارة', admin_account_deleted: 'حذف مستخدم إدارة (قديم)', break_request_decided: 'قرار طلب بريك',
-    calls_assigned: 'نسبة مكالمات لموظف', calls_unassigned: 'إلغاء نسبة مكالمات', message_sent: 'رسالة للموظفين', telegram_settings: 'إعدادات تليجرام', telegram_bot_linked: 'ربط بوت تليجرام', telegram_group_linked: 'ربط جروب تليجرام', collector_linked: 'ربط الموصل' };
+  const AUDIT = { transfer_item_selected: 'اختيار صنف للتحويل', transfer_auto: 'إرسال أوردر إلى Apex', transfer_claim: 'استلام أوردر', transfer_release: 'ترك أوردر', transfer_entered: 'تسجيل أوردر يدويًا', apex_writer_result: 'رد Apex على التحويل', apex_auto_cancel: 'الإلغاء التلقائي على Apex',
+    site_link: 'ربط أوردر الموقع بـ Apex', talabat_link: 'ربط أوردر طلبات بـ Apex', old_data_imported: 'نقل بيانات من النظام القديم', old_data_backfilled: 'إكمال بيانات ناقصة من النظام القديم', master_password_set: 'اختيار الباسورد الرئيسي', report_saved: 'حفظ تقرير اليوم',
+    review_added: 'متابعة جديدة', review_updated: 'تعديل متابعة', shift_changed: 'قرار نهاية شيفت', break_request_decided: 'قرار طلب بريك', calls_assigned: 'نسبة مكالمات لموظف', calls_unassigned: 'إلغاء نسبة مكالمات', cancel_owner: 'تحديد الإلغاء على مين', exception_review: 'مراجعة استثناء', exception_review_cleared: 'إلغاء مراجعة استثناء',
+    bot_approval: 'قرار على إلغاء أوردر من فرع', bot_reply: 'رد على فرع', bot_call: 'مكالمة لعميل بطلب فرع', bot_branches: 'فروع البوت', qa_score: 'تقييم مكالمة', qa_score_deleted: 'حذف تقييم مكالمة', qa_import: 'نقل شيت الجودة', cs_import: 'نقل شيت الشكاوى', cs_deleted: 'حذف شكوى أو تعليق', call_reasons_import: 'نقل أسباب المكالمات', call_reason_required: 'إلزام تسجيل سبب المكالمة',
+    employee_created: 'إضافة موظف', employee_changed: 'تعديل موظف', employee_deleted: 'حذف موظف (قديم)', admin_account_created: 'إضافة مستخدم إدارة', admin_account_changed: 'تعديل مستخدم إدارة', admin_account_deleted: 'حذف مستخدم إدارة (قديم)', roster_set: 'تعديل جدول المواعيد', roster_copy: 'نسخ جدول أسبوع', punches_imported: 'استيراد البصمة',
+    apex_name_set: 'ربط اسم Apex بموظف', apex_name_kind: 'تصنيف اسم Apex', courier_add: 'إضافة طيار', courier_edit: 'تعديل طيار', courier_alias: 'ربط اسم طيار', courier_merge: 'دمج طيارين', tune: 'تغيير إعداد تشغيل', operating_hours: 'تغيير مواعيد الشغل', transfer_rule: 'قاعدة تحويل', apex_area_rules: 'قواعد مناطق Apex', officer_values: 'تعريف الأوفيسر', learned_forgotten: 'مسح حاجة اتعلمها النظام',
+    auto_transfer_mode: 'وضع التحويل الآلي', apex_bridge_mode: 'وضع كاتب Apex', apex_writer_token: 'مفتاح كاتب Apex', orders_token_created: 'مفتاح مرصد الأوردرات', talabat_token_created: 'ربط شاشة طلبات', talabat_actions: 'إعدادات شاشة طلبات', talabat_stock: 'الأصناف الواقفة', talabat_stock_apply: 'تطبيق الأصناف الواقفة', site_stock: 'أصناف الموقع الواقفة', talabat_rating_pages: 'صفحات تقييم طلبات', firefox_rollout: 'تحديث إضافة المرصد',
+    message_sent: 'رسالة للموظفين', telegram_settings: 'إعدادات تليجرام', telegram_bot_linked: 'ربط بوت تليجرام', telegram_group_linked: 'ربط جروب تليجرام', collector_linked: 'ربط الموصل', whatsapp_config: 'إعدادات واتساب', whatsapp_web_config: 'إعدادات واتساب ويب', whatsapp_confirm_sent: 'تأكيد رسالة واتساب', whatsapp_removed: 'حذف رسالة واتساب' };
+  const AUDIT_KEY = { source: 'المصدر', ref: 'رقم الطلب', line: 'السطر', sourceItem: 'الصنف بالمصدر', itemNo: 'كود Apex', itemName: 'الصنف المختار', branch: 'الفرع', location: 'المنطقة', items: 'الأصناف والكميات', customerName: 'اسم العميل', address: 'العنوان', note: 'الملاحظات', payment: 'الدفع', status: 'القرار', decision: 'القرار', verdict: 'الحكم', owner: 'على', reason: 'السبب', outcome: 'النتيجة', title: 'الموضوع', count: 'العدد', cells: 'خانات',
+    requestedMinutes: 'المطلوب (د)', answeredAfterSeconds: 'الرد بعد', breakNumber: 'البريك رقم', workedSeconds: 'شغل قبله', breakTotalSeconds: 'بريك أخده قبله', readyThen: 'متاحين وقتها', waitingThen: 'منتظرين وقتها', before: 'قبل', after: 'بعد', name: 'الاسم', apexName: 'الاسم على Apex', alias: 'الاسم المربوط', kind: 'النوع', key: 'البند', value: 'القيمة', mode: 'الوضع', orderNo: 'أوردر Apex', shiftSerial: 'رقم الأوردر', total: 'الإجمالي', error: 'الخطأ', siteId: 'أوردر الموقع', apexNo: 'أوردر Apex', openHour: 'الفتح', closeHour: 'القفل', reset: 'رجع للأصلي', remove: 'حذف', word: 'الكلمة', from: 'من', to: 'إلى', id: 'رقم' };
+  const AUDIT_VALUE = { approve: 'موافقة', reject: 'رفض', approved: 'موافقة', rejected: 'رفض', include: 'محسوب عليه (خرج قبل ميعاده)', exclude: 'الشيفت خلص فعلًا', ok: 'مش غلط', new: 'جديدة', in_progress: 'جاري المتابعة', resolved: 'اتحلت', reviewed: 'تمت المراجعة', employee: 'الموظف', Vendor: 'الفرع', customer: 'العميل', pilot: 'الطيار', platform: 'المنصة', site: 'الموقع', talabat: 'طلبات', cash: 'كاش', paid: 'مدفوع', true: 'أيوه', false: 'لأ' };
+  const auditText = a => Object.entries(a.details || {}).filter(([k, v]) => !['actor', 'legacyId', 'requestId', 'sessionId'].includes(k) && v != null && v !== '').map(([k, v]) => (AUDIT_KEY[k] || k) + ': ' + (typeof v === 'object' ? JSON.stringify(v) : /Seconds$/.test(k) ? span(v) : a.action === 'exception_review' && v === 'error' ? 'غلط فعلًا' : AUDIT_VALUE[v] ?? v)).join(' · ');
   let auditRows = [];
-  const auditColumns = [{ title: 'الوقت', get: a => a.at, show: a => stamp(a.at), type: 'datetime' }, { title: 'التغيير', get: a => AUDIT[a.action] || a.action }, { title: 'بواسطة', get: a => a.actor || '—' }, { title: 'الموظف', get: a => a.employee || '—' },
-    { title: 'التفاصيل', get: a => Object.entries(a.details || {}).filter(([k]) => !['actor', 'legacyId'].includes(k)).map(([k, v]) => ({source:'المصدر',ref:'رقم الطلب',line:'السطر',sourceItem:'الصنف بالمصدر',itemNo:'كود Apex',itemName:'الصنف المختار',branch:'الفرع',location:'المنطقة',items:'الأصناف والكميات',customerName:'اسم العميل',address:'العنوان',note:'الملاحظات',payment:'الدفع'}[k] || k) + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v)).join(' · ').slice(0, 300), cls: () => 'wrap' }];
+  const auditColumns = [{ title: 'الوقت', get: a => a.at, show: a => stamp(a.at), type: 'datetime' }, { title: 'التغيير', get: a => AUDIT[a.action] || a.action }, { title: 'بواسطة', get: a => a.actor || '—' }, { title: 'الموظف', get: a => a.employee || '—' }, { title: 'التفاصيل', get: a => auditText(a).slice(0, 600), cls: () => 'wrap' }];
+  // The log of the chosen period, by subject: the supervisors' decisions are not lost between the transfers.
+  async function renderAudit() {
+    const asked = periodQuery() + '&group=' + $('auditGroup').value + '&q=' + encodeURIComponent($('auditSearch').value.trim());
+    const d = await api('/api/system/audit?' + asked);
+    if (asked !== periodQuery() + '&group=' + $('auditGroup').value + '&q=' + encodeURIComponent($('auditSearch').value.trim())) return;
+    auditRows = d.audit;
+    $('auditCount').textContent = auditRows.length + (d.more ? '+ (أحدث 500 بس — ضيّق الفترة أو البحث)' : '') + ' حركة';
+    table('auditTable', auditColumns, auditRows, { limit: 300, empty: 'مفيش حركات بالاختيار ده' });
+  }
+  $('auditGroup').onchange = () => renderAudit().catch(showError);
+  let auditTimer = 0; $('auditSearch').oninput = () => { clearTimeout(auditTimer); auditTimer = setTimeout(() => renderAudit().catch(showError), 500); };
   async function renderSystem() {
     const d = await api('/api/system'), now = Date.parse(d.serverNow), ago = v => v ? Math.round((now - Date.parse(v)) / 1000) : null;
     const c = d.collector, hAge = ago(c.lastHistory?.at), lAge = ago(c.lastLive);
@@ -661,8 +759,7 @@
     renderWatch('sysWatch').catch(() => {});
     renderOpsSettings().catch(e => say('hoursNote', e.message));
     renderTune().catch(e => { const b = $('tuneBox'); if (b) b.textContent = e.message; });
-    auditRows = d.audit;
-    table('auditTable', auditColumns, d.audit, { limit: 300 });
+    await renderAudit();
   }
 
   // ---------- الإدارة ----------
@@ -1126,6 +1223,7 @@
       if (kind === 'breakTotals') exportRows('البريك-لكل-موظف', att.totalColumns.slice(0, 4), att.totals);
       if (kind === 'overlaps') exportRows('بريكات-مع-بعض', att.overlapColumns, att.overlaps);
       if (kind === 'breaks') exportRows('البريكات', breakColumns, att.breaks);
+      if (kind === 'breakRequests') exportRows('طلبات-البريك', requestColumns, requestRows);
       if (kind === 'sessions') exportRows('الدخول-والخروج', sessionColumns, att.sessions);
       if (kind === 'shifts') exportRows('نهاية-الشيفت', shiftColumns, shiftRows);
       if (kind === 'reviews') exportRows('المتابعة', reviewColumns().map(c => c.title === 'الحالة' ? { ...c, show: undefined } : c), reviewRows);

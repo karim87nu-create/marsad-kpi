@@ -4,6 +4,7 @@ import * as employees from './employees.js';
 import * as sessions from './sessions.js';
 import * as dashboard from './dashboard.js';
 import * as breaks from './breaks.js';
+import * as breakFacts from './break-facts.js';
 import * as messages from './messages.js';
 import * as shifts from './shifts.js';
 import * as history from './history.js';
@@ -49,6 +50,6 @@ import * as opsSettings from './ops-settings.js';
 import * as extensionUpdates from './extension-updates.js';
 import * as migrate from './migrate.js';
 
-const MODULES = [punches, translate, opsSettings, admin, employees, sessions, dashboard, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, orders, names, couriers, learn, reviews, site, talabat, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, extensionUpdates, migrate];
+const MODULES = [punches, translate, opsSettings, admin, employees, sessions, dashboard, breakFacts, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, orders, names, couriers, learn, reviews, site, talabat, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, extensionUpdates, migrate];
 export { MODULES };
 
