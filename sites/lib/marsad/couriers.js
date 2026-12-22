@@ -28,12 +28,23 @@ function setup(app) {
     return name;
   };
 
+  // The website name of the courier an Apex name is tied to (null when not tied, stopped, or a courier of another branch).
+  app.courierSiteName = async (raw, branchNo) => {
+    const k = key(raw); if (!k) return null;
+    const c = (await read()).list.find(c => c.active !== false && (c.branch == null || c.branch === branchNo) &&
+      (key(c.name) === k || c.aliases.some(a => key(a.name) === k)));
+    return c ? c.aliases.find(a => a.source === 'site')?.name || c.name : null;
+  };
+
   // The courier names the last 7 days show: Apex (cancellations, names Karim marked «طيار») and the website's orders.
   async function seenNames() {
     const seen = new Map(), add = (name, source, n) => { name = clean(name); if (!name || /^#\d+$/.test(name)) return; const k = source + '|' + key(name), x = seen.get(k) || { name, source, orders: 0 }; x.orders += n; seen.set(k, x); };
     for (const r of await db.prepare('SELECT data FROM orders_days ORDER BY received_at DESC LIMIT 7').all()) {
       let d = null; try { d = JSON.parse(r.data); } catch {}
       for (const c of d?.cancels || []) if (c?.pilot) add(c.pilot, 'apex', 1);
+      // The pilots of the website orders: their names are the ones the branch boards must recognise.
+      const nos = new Set();
+      for (const a of [...(d?.online || []), ...(d?.lateOut || [])]) if (a?.pilot && a.kind === 'الموقع' && !nos.has(String(a.no))) { nos.add(String(a.no)); add(a.pilot, 'apex', 1); }
     }
     try { const kinds = JSON.parse((await db.prepare("SELECT value FROM settings WHERE key = 'apex_name_kinds'").get())?.value || '{}'); for (const [n, k] of Object.entries(kinds)) if (k === 'courier') add(n, 'apex', 0); } catch {}
     for (const r of await db.prepare("SELECT driver, COUNT(*) AS n FROM site_orders WHERE driver IS NOT NULL AND driver <> '' GROUP BY driver ORDER BY MAX(created_at) DESC LIMIT 60").all()) add(r.driver, 'site', Number(r.n) || 0);

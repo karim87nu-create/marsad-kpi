@@ -319,7 +319,7 @@ test('branch board mirrors the driver from a fresh, confirmed Apex website deliv
     ];
     snapshot.online.push(
       apex(707340, '31862', { pilot: 'رامى', branch: 'مدينة نصر' }),
-      apex(707339, '31864', { pilot: 'عمرو وعلي مدنتي', branch: 'مدينتي' }),
+      apex(707339, '31864', { pilot: 'عمرو وعلي مدنتي', branch: 'مدينتى' }),
       apex(707341, '31865', { pilot: 'رامي' }),
     );
     db.prepare('UPDATE orders_days SET data = ? WHERE day = ?').run(JSON.stringify(snapshot), day);
@@ -420,5 +420,26 @@ test('website central panel: an order whose address names another branch is move
     assert.deepEqual((await push([o(41001, 'التجمع الاول')])).body.assign, [], 'asked for 10 minutes at most');
     // A person moved it back after the fix: not asked again.
     assert.deepEqual((await push([o(41009, 'مدينتي B6')])).body.assign.map(a => [a.orderId, a.branchId]), [[41009, 'madinaty-craft-zone']]);
+  } finally { await t.close(); }
+});
+
+// 12-22: «noDriverMatch» — the Apex pilot name is not in the website's list; tying it on the «الطيارين» page is enough.
+test('an Apex pilot tied to a courier is loaded under his website name, only in his own branch', { timeout: 5000 }, async () => {
+  const now = cairoToUtc(2026, 12, 22, 17, 0, 0), day = '2026-12-22';
+  const t = await start({ at: now });
+  try {
+    const db = t.app.db.raw, admin = await t.admin();
+    const { token } = (await admin('POST', '/api/talabat/token')).body;
+    const order = (id, branchId) => ({ id, status: 'app-preparing', stage: 1, fulfillment: 'delivery', createdAt: (now - 600000) / 1000, branchId });
+    const apex = (no, tag, branch, pilot) => ({ no, tag, kind: 'الموقع', branch, pilot, out: new Date(now - 60000).toISOString() });
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?, ?, ?)').run(day, JSON.stringify({ online: [
+      apex(1, '34901', 'التجمع', 'مبروك التجمع'), apex(2, '34902', 'مدينتى', 'مبروك التجمع'), apex(3, '34903', 'مدينتى', 'محمود احمد مدنتي')], lateOut: [] }), now);
+    const push = async () => (await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': token }, body: { board: 'branch', dispatchFromApex: true,
+      orders: [order(34901, 'tagamoa-cloud'), order(34902, 'madinaty-craft-zone'), order(34903, 'madinaty-craft-zone')] } })).body.dispatch.map(d => d.driver);
+    assert.deepEqual(await push(), ['مبروك التجمع', 'مبروك التجمع', 'محمود احمد مدنتي'], 'nothing tied: as before');
+    assert.ok((await admin('GET', '/api/couriers')).body.unlinked.some(u => u.name === 'مبروك التجمع' && u.source === 'apex'), 'listed for linking');
+    const { id } = (await admin('POST', '/api/couriers', { name: 'مبروك سيد علي', branch: 1, alias: 'مبروك سيد علي', source: 'site' })).body;
+    await admin('PUT', '/api/couriers/alias', { alias: 'مبروك التجمع', source: 'apex', courierId: id });
+    assert.deepEqual(await push(), ['مبروك سيد علي', 'مبروك التجمع', 'محمود احمد مدنتي']);
   } finally { await t.close(); }
 });

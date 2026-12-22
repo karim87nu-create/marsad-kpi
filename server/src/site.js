@@ -126,10 +126,11 @@ function panelAddress(order) {
   return [text, ...fields.filter(([label, v]) => v && !/^[0٠۰]+$/.test(v) && !text.includes(label + ': ' + v)).map(([label, v]) => label + ': ' + v)].filter(Boolean).join(' — ');
 }
 const SITE_BRANCH_OF_APEX = { 1: 'tagamoa-cloud', 2: 'nasr-city', 3: 'madinaty-craft-zone' };
+const SITE_BRANCH_NO = Object.fromEntries(Object.entries(SITE_BRANCH_OF_APEX).map(([no, key]) => [key, Number(no)]));
 const APEX_BRANCH_LABELS = {
   'tagamoa-cloud': /^(?:فرع )?التجمع(?: |$)/,
   'nasr-city': /^(?:فرع )?مدين[ةه] نصر(?: |$)/,
-  'madinaty-craft-zone': /^(?:فرع )?مدينتي(?: |$)/,
+  'madinaty-craft-zone': /^(?:فرع )?مدينت[يى](?: |$)/,   // Apex writes «مدينتى»
 };
 // Verified against the website's driver list. An Apex name can mean something different at another branch.
 const SITE_DRIVER_NAMES = new Map([
@@ -212,7 +213,9 @@ function setup(app) {
         const out = Date.parse(a.out || departure?.out), entered = Date.parse(a.at);
         const pilot = a.out && a.pilot ? a.pilot : departure?.pilot;
         const pilotName = String(names[pilot] || pilot || '').trim();
-        const driver = SITE_DRIVER_NAMES.get(o.branchId)?.get(pilotName.replace(/\s+/g, ' ').replace(/ى/g, 'ي')) || pilotName;
+        // The «الطيارين» page: an Apex name tied to a courier is loaded under his website name (settings row cached 30 s).
+        const tied = app.courierSiteName ? await app.courierSiteName(pilot, SITE_BRANCH_NO[o.branchId]) : null;
+        const driver = tied || SITE_DRIVER_NAMES.get(o.branchId)?.get(pilotName.replace(/\s+/g, ' ').replace(/ى/g, 'ي')) || pilotName;
         const pickup = /^pickup$/i.test(String(o.fulfillment || '').trim());
         // The platform and Apex may display different wall-clock times. Validate their own chronology and the exact link.
         if (cancelled.has(String(a.no))) { block('cancelled'); continue; }
