@@ -1074,6 +1074,25 @@ SELECT OrderNo, CustNo, Want, Was, Who, Tag FROM @Fix;
 
 L "writer started (pos $WriterPos)"
 $failures = 0
+$script:dayToldJob = ''; $script:dayToldAt = [datetime]::MinValue; $script:dayLooked = ''
+# Karim 12-23 «المفروض يتسجل أول أوردر حتى لو مفيش حاجة متسجلة»: what Apex holds before the day's first order, one log line a
+# day (read-only login, numbers and dates only) — is any POS already on today's date, and are the day's serials already
+# back to 0? Until that is known the writer does not open a day by itself: a wrong day or serial would be on the receipts.
+function Look-ClosedDay {
+  $today = (Get-Date).ToString('yyyy-MM-dd')
+  if ($script:dayLooked -eq $today) { return }
+  $script:dayLooked = $today
+  $c = Open-Db 'shadow'
+  try {
+    $q = $c.CreateCommand(); $q.CommandTimeout = 10
+    $q.CommandText = "SELECT CONVERT(varchar(19), GETDATE(), 120) AS n, (SELECT COUNT(*) FROM dbo.Orders_M_Daily WITH (NOLOCK)) AS daily, IDENT_CURRENT('dbo.Orders_Serials') AS ser, IDENT_CURRENT('dbo.Orders_Checks') AS chk"
+    $rd = $q.ExecuteReader(); $line = ''
+    if ($rd.Read()) { $line = "now=$($rd['n']) daily=$($rd['daily']) serialIdent=$($rd['ser']) checkIdent=$($rd['chk'])" }; $rd.Close()
+    $q.CommandText = "SELECT num, CONVERT(varchar(10), OrderDate, 120) AS d, ShiftNo, ShiftOrderNo FROM dbo.Counter WITH (NOLOCK) WHERE OrderDate >= DATEADD(day, -2, GETDATE()) ORDER BY num"
+    $rd = $q.ExecuteReader(); $pos = @(); while ($rd.Read()) { $pos += "$($rd['num']):$($rd['d'])/$($rd['ShiftNo'])/$($rd['ShiftOrderNo'])" }; $rd.Close()
+    L ("closed day: $line | POS:date/shift/serial " + ($pos -join ' '))
+  } finally { $c.Close() }
+}
 for (;;) {
   try { Follow-Switch } catch {}
   if ('MarsadWriterGuard' -as [type]) { try { [MarsadWriterGuard]::Beat($logFile, 900000) } catch {} }
@@ -1140,12 +1159,26 @@ for (;;) {
     try { Sync-CustomerNotes } catch { L "customer notes: $($_.Exception.Message)" }
   } catch {
     $failures++
+    $why = [string]$_.Exception.Message
     L "error: $($_.Exception.Message)"
     # What the failed job carried (numbers only, no customer details), so the cause can be found from this log.
     if ($job) { try { L ("  job " + $job.source + ':' + $job.ref + ' branch=' + $job.branchNo + ' loc=' + $job.locationNo + ' areaService=' + $job.areaService + ' pay=' + $job.payment + ' disc=' + $job.restaurantDiscount + ' target=' + $job.targetTotal + ' phoneLen=' + ([string]$job.customer.phone).Length + ' items=' + (($job.items | ForEach-Object { "$($_.itemNo)x$($_.qty)@$($_.price)" }) -join ',')) } catch {} }
     # A closed business day is waited out like a lost connection: the job stays with the writer and goes in as soon as
     # the day opens (Karim 10-11), instead of coming back to the employee as failed.
     if ($job -and -not $written -and $_.Exception.Message -notmatch 'Unable to connect|timed out|remote name|business day is not open|has no open day') { try { [void](Api '/api/apex-writer/result' @{ source = $job.source; ref = $job.ref; ok = $false; error = $_.Exception.Message }) } catch {} }
+    # Karim 12-23 (#3644, #3645): the page said «بيتكتب على Apex» for half an hour while Apex had no open day. The server is
+    # told the reason (once per order, then every 10 minutes), and the customer cards are still read: a new order must not
+    # wait for its card because another order cannot be written yet. Never after a lost connection (the read would fail too).
+    if ($why -match 'business day is not open|has no open day') {
+      try { Look-ClosedDay } catch { L "closed day look: $($_.Exception.Message)" }
+      if ($job) {
+        $dk = $job.source + ':' + $job.ref
+        if ($script:dayToldJob -ne $dk -or ((Get-Date) - $script:dayToldAt).TotalMinutes -ge 10) {
+          try { [void](Api '/api/apex-writer/waiting' @{ source = $job.source; ref = $job.ref; why = 'day' }); $script:dayToldJob = $dk; $script:dayToldAt = Get-Date } catch {}
+        }
+      }
+    }
+    if ($why -notmatch 'connect|timed out|remote name|remote server|transport|connection') { try { Sync-CustomerNotes } catch { L "customer notes: $($_.Exception.Message)" } }
   } finally { if ($c) { try { $c.Close() } catch {} }; $job = $null }
   Start-Sleep -Seconds ([math]::Min(120, $PollSeconds * [math]::Max(1, $failures)))
 }

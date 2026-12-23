@@ -206,9 +206,12 @@ function plain(e) {
   for (const [re, msg] of M) if (re.test(t)) return msg || t;
   return /[\u0600-\u06ff]/.test(t) ? t : 'حصلت مشكلة على Apex — سجله بإيدك وبلغ المشرف';
 }
+// Karim 12-23: the writer said Apex has no open day (it repeats it every 10 minutes while that lasts).
+const dayClosed = () => (data?.orders || []).some(x => x.job?.state === 'auto_sending' && Number(x.job.result?.dayClosedAt) > (Date.parse(data.serverNow) || Date.now()) - 15 * 60000);
 function stateOf(o) {
   if (o.apex) return { cls: 'in', text: 'في Apex ✓ ' + (o.apex.sn ? 'رقم ' + o.apex.sn : '#' + o.apex.no) + (o.apex.user ? ' — ' + o.apex.user : '') };
   const r = o.job?.result;
+  if (!o.apex && /^auto_(?:pending|sending)$/.test(o.job?.state || '') && dayClosed()) return { cls: 'other', text: 'يوم Apex لسه ما اتفتحش — هيتسجل لوحده أول ما اليوم يبدأ، ماتسجلوش بإيدك' };
   if (o.job?.state === 'auto_pending') return { cls: 'wait', text: 'بيتبعت لـ Apex…' };
   if (o.job?.state === 'auto_sending') return { cls: 'wait', text: 'بيتكتب على Apex…' };
   if (o.job?.state === 'auto_retry_pending') return { cls: 'wait', text: o.job.result?.noteRetried ? 'المرصد هيعيد الإرسال تلقائيًا بنفس ملاحظة العميل' : 'اتصال الكاشير بالمطعم فشل — هنجرب تاني تلقائيًا' };

@@ -260,6 +260,8 @@ function siteLines(items) {
   return out;
 }
 
+// The writer said Apex has no open day, in the last 15 minutes (it repeats it every 10 while that lasts).
+const apexDayClosed = (result, now) => Number(result?.dayClosedAt) > now - 15 * 60000;
 function setup(app) {
   const { db, fail } = app;
   // Karim 11-19 «لي في فروقات بين الموقع وطلبات وبنتعامل كأن كل حاجه منهم شغل لوحده»: one reading of an order for both
@@ -318,9 +320,17 @@ function setup(app) {
   let lastStuck = 0;
   app.afterRequest(async now => {
     if (now - lastStuck < 60000) return; lastStuck = now;
-    const rows = await db.prepare("SELECT source, ref, at, payload FROM transfer_jobs WHERE state IN ('auto_pending', 'auto_sending', 'auto_retry_pending') AND at < ? AND at > ?").all(now - TUNE.transferStuckMin * 60000, now - 6 * 3600000);
+    const rows = await db.prepare("SELECT source, ref, state, at, payload, result FROM transfer_jobs WHERE state IN ('auto_pending', 'auto_sending', 'auto_retry_pending') AND at < ? AND at > ?").all(now - TUNE.transferStuckMin * 60000, now - 6 * 3600000);
     for (const j of rows) {
       const p = parseJson(j.payload, {}); if (p.db !== 'live') continue;
+      // Karim 12-23: Apex has no open day — one message for the day, and never «سجّله بإيدك» (the writer would write it again).
+      if (apexDayClosed(parseJson(j.result, null), now) || rows.some(k => k.state === 'auto_sending' && apexDayClosed(parseJson(k.result, null), now))) {
+        const c = await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get();
+        if (parseJson(c?.rules, {}).transferFailed !== false)
+          await db.prepare("INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES (?, 'transferFailed', NULL, ?, ?, NULL, 'online')").run('transfer:dayClosed:' + businessDay(now),
+            '🟠 التحويل الآلي | يوم Apex لسه ما اتفتحش\nالأوردرات مستنية وهتتسجل لوحدها أول ما اليوم يبدأ على Apex\nابدأوا اليوم على Apex بأول أوردر عادي، وماتسجلوش الأوردرات المستنية بإيدكم عشان ماتتكررش', now);
+        continue;
+      }
       await transferAlert('transfer:stuck:' + j.source + ':' + j.ref, p, j.source, j.ref, 'مستني من ' + Math.round((now - j.at) / 60000) + ' دقيقة وكاتب Apex على جهاز الكاشير مارد', now);
     }
   });
@@ -1658,6 +1668,16 @@ function setup(app) {
     return { from, to, orders: rows.length, list };
   });
 
+  // Karim 12-23: why the order in the writer's hands is not written yet (Apex has no open day). Kept on the job itself, one
+  // write per report; the order stays with the writer and goes in as soon as the day opens.
+  app.route('POST', '/api/apex-writer/waiting', async ctx => {
+    await writer(ctx);
+    const b = ctx.body, source = b.source === 'talabat' || b.source === 'site' ? b.source : null, ref = String(b.ref || '');
+    if (!source || !/^\d{1,20}$/.test(ref) || b.why !== 'day') fail(400, 'أوردر غير صحيح');
+    const r = await db.prepare("UPDATE transfer_jobs SET result = json_set(COALESCE(result, '{}'), '$.dayClosedAt', ?) WHERE source = ? AND ref = ? AND state = 'auto_sending'").run(ctx.now, source, ref);
+    return { ok: !!r.changes };
+  });
+
   app.route('POST', '/api/apex-writer/result', async ctx => {
     await writer(ctx);
     const b = ctx.body, source = b.source === 'talabat' || b.source === 'site' ? b.source : null, ref = String(b.ref || '');
@@ -1724,4 +1744,4 @@ function setup(app) {
   });
 }
 
-export { setup, talabatPayment, talabatDiscounts, sitePayment, apexBranchOf, siteLines, rolled };
+export { setup, apexDayClosed, talabatPayment, talabatDiscounts, sitePayment, apexBranchOf, siteLines, rolled };

@@ -20,7 +20,7 @@ function setup(app) {
     // Server errors of this instance in the last 10 minutes (Karim 07-11: the writer's 500s ran for days unheard).
     const errs = (app.recentErrors || []).filter(e => now - Date.parse(e.at) < 10 * 60000);
     // An automatic transfer waiting for the writer more than 5 minutes.
-    const waiting = await db.prepare("SELECT MIN(at) t, COUNT(*) n FROM transfer_jobs WHERE state IN ('auto_pending', 'auto_sending')").get();
+    const waiting = await db.prepare("SELECT MIN(at) t, COUNT(*) n FROM transfer_jobs WHERE state IN ('auto_pending', 'auto_sending') AND NOT EXISTS (SELECT 1 FROM transfer_jobs w WHERE w.state = 'auto_sending' AND json_extract(w.result, '$.dayClosedAt') > ?)").get(now - 15 * 60000);
     const backup = parseJson(await setting('backup_status'), null);
     // Karim 11-17 «كل السيناريوهات»: Apex's stopped items, the cashier PC's disk and clock, and Telegram itself.
     const stock = parseJson(await setting('apex_stock_actual'), null);

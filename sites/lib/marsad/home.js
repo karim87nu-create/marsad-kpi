@@ -44,7 +44,9 @@ function setup(app) {
     }
     // Karim 11-14 (11-12 ليلاً: the PC restarted and the writer could not log in to Apex for 2 hours while it kept talking
     // to the server, so it looked alive): orders handed to the writer and still not written after 4 minutes = the writer is stuck.
-    const stuck = t.list.filter(x => x.state === 'writing' && minsSince(Date.parse(x.since), now) >= 4);
+    const stuck = t.list.filter(x => x.state === 'writing' && !x.dayClosed && minsSince(Date.parse(x.since), now) >= 4);
+    const noDay = t.list.filter(x => x.dayClosed).length;
+    if (noDay) add('part:apexDay', 'warn', 'يوم Apex لسه ما اتفتحش: ' + noDay + ' أوردر مستنيه — ابدأوا اليوم على Apex بأول أوردر عادي، وماتسجلوش المستنيين بإيد', 'transferLive');
     if (stuck.length) {
       const m = Math.max(...stuck.map(x => minsSince(Date.parse(x.since), now)));
       add('part:writerStuck', 'bad', 'كاتب Apex مش بيسجل: ' + stuck.length + ' أوردر مستنيه من ' + m + ' دقيقة — غالباً مش قادر يدخل على Apex (اتعمل ريستارت للجهاز؟)، سجّلوهم بإيد', 'transferLive');

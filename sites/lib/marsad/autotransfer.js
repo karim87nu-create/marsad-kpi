@@ -466,7 +466,7 @@ function setup(app) {
     const jobs = new Map((await db.prepare('SELECT source, ref, state, employee_name, at, result FROM transfer_jobs WHERE day = ?').all(day)).map(j => [j.source + ':' + j.ref, j]));
     const apex = await apexEntries(day, now);
     const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
-    const list = [];
+    const list = [], dayClosed = [...jobs.values()].some(j => j.state === 'auto_sending' && Number(parseJson(j.result, null)?.dayClosedAt) > now - 15 * 60000);
     for (const o of q?.orders || []) {
       const k = o.source + ':' + o.ref, j = jobs.get(k), n = notes.get(k), res = parseJson(j?.result, null) || {};
       const x = { source: o.source, ref: String(o.ref), code: o.code || null, branch: o.branch || BRANCH_NAME[o.apexBranch] || null, at: o.at || null,
@@ -477,7 +477,7 @@ function setup(app) {
           how: auto ? 'auto' : j?.state === 'auto_done' ? 'page' : 'hand', enteredAt: e.at || (j?.state === 'auto_done' ? iso(j.at) : null), out: !!o.out });
       } else if (o.out) Object.assign(x, { state: 'out' });
       else if (j?.state === 'auto_failed') Object.assign(x, { state: 'failed', by: j.employee_name, why: res.error || 'ماتسجلش' });
-      else if (j && ['auto_pending', 'auto_sending', 'auto_retry_pending'].includes(j.state)) Object.assign(x, { state: 'writing', by: j.employee_name === 'المرصد آلي' ? 'آلي' : j.employee_name, since: iso(j.at) });
+      else if (j && ['auto_pending', 'auto_sending', 'auto_retry_pending'].includes(j.state)) Object.assign(x, { state: 'writing', by: j.employee_name === 'المرصد آلي' ? 'آلي' : j.employee_name, since: iso(j.at), dayClosed, why: dayClosed ? 'يوم Apex لسه ما اتفتحش — هيتسجل لوحده أول ما اليوم يبدأ' : null });
       else if (j?.state === 'claimed' && now - j.at < 15 * 60000) Object.assign(x, { state: 'claimed', by: j.employee_name, since: iso(j.at), why: n?.decision === 'wait' ? n.reasons : null });
       else Object.assign(x, { state: 'waiting', why: n ? (n.decision === 'wait' ? activeReasons(n.reasons).join(' · ') : n.decision === 'would' ? 'كان هيتحوّل (تجربة)' : '') : 'لسه ما اتراجعش' });
       list.push(x);
