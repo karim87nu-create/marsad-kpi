@@ -840,6 +840,7 @@ const LIST = `
 وليم welem
 وهبة wahba
 وهبي wahby
+مصباح mesbah misbah mosbah mesba misba mosba musbah mousbah
 الحاج hag haj hajj hagg
 الحاجة hagga hajja
 ميسرة maysara maysarah maisara maisarah mayssara mayssarah misara maysaraa
@@ -1553,6 +1554,8 @@ export function personName(text, learned = null) {
     .replace(/([a-z])([A-Z][a-z])/g, '$1 $2').replace(/([A-Za-z])(?=[\u0600-\u06ff])|([\u0600-\u06ff])(?=[A-Za-z])/g, '$1$2 ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   let ws = clean.split(' ');
   const full = ws.filter(w => !/^[A-Za-z]$/.test(w) && !/^\d{3,}$/.test(w)); if (full.length) ws = full;   // «Ahmed M.»: a lone letter or a phone number is not part of the name
+  // Talabat writes «Unknown» for the family name a customer left empty (#3645 came out «سمر جازي أنكنون»).
+  const real = ws.filter(w => !/^(?:unknown|undefined|null|none)$/i.test(w)); if (real.length) ws = real;
   const k = ws.map(w => /[A-Za-z]/.test(w) ? w.toLowerCase() : null);
   if (k.every(x => x === null || EMPTY.test(x)) && !/[\u0600-\u06ff]/.test(clean)) return 'عميل';
   const out = [], one = x => { const v = word(x, learned) || (/[a-z]/.test(x) ? spell(x) : x) || x; return RUDE.test(v) ? x[0].toUpperCase() + x.slice(1) : v; };

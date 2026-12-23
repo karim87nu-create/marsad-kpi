@@ -11,6 +11,7 @@ test('a customer name comes out as the name it is', async () => {
     'Nour Eldin': 'نور الدين', 'Alaa El Din': 'علاء الدين', 'Mohamed Hosam Eldin': 'محمد حسام الدين',
     'Samia': 'سامية', 'Samy': 'سامي', 'Alyaa': 'علياء', 'Aly': 'علي', 'Nehal': 'نهال', 'Nahla': 'نهلة', 'Malika': 'مليكة', 'Malek': 'مالك', 'Maria': 'ماريا', 'Hanady': 'هنادي', 'Hany': 'هاني',
     'Mohamed Maysarah': 'محمد ميسرة', 'Mohamed Mokhtar': 'محمد مختار', 'Alwy Yehia': 'علوي يحيى', 'Ahmed Fikry Shaban': 'أحمد فكري شعبان', 'Sandra //': 'ساندرا', 'El Hag Mohamed': 'الحاج محمد',
+    'Sara Mesbah': 'سارة مصباح', 'Samar Gazy Unknown': 'سمر جازي', 'Unknown': 'عميل',
     'Abo Zaid': 'أبو زيد', 'Aboelfotouh': 'أبو الفتوح', 'Menat Allah': 'منة الله', 'Shorouk': 'شروق', 'Mohmad Srah': 'محمد سارة',
     '3omar 5aled': 'عمر خالد', 'Mar3y': 'مرعي', 'Tare2': 'طارق', 'ahmedmohamed': 'أحمد محمد', 'AhmedAli': 'أحمد علي', 'Mohamed_Ali': 'محمد علي', 'Dr/ Ahmed M.': 'دكتور أحمد',
     'ahmed hassan 01012345678': 'أحمد حسن', 'Talabat Customer': 'عميل', 'User': 'عميل', 'محمد ali': 'محمد علي', 'أم أحمد': 'أم أحمد',
