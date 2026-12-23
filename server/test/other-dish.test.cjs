@@ -30,3 +30,42 @@ test('transfer page: a wrong dish learned from staff is not offered, and cannot 
     assert.equal(bad.status, 409); assert.match(bad.body.error, /طبق تاني/);
   } finally { await t.close(); }
 });
+
+// Karim 12-24 «لازم تراجع كل الشغل وكل النقط»: the whole Talabat menu through the real transfer page, with each bread and each weight.
+test('every Talabat sandwich follows the bread the customer chose, every weight its own item, every combo stays a combo', async () => {
+  const { TALABAT_PRODUCTS, APEX_NAMES } = await import('../src/menu-seed.js'), { otherDish } = await import('../src/items.js');
+  const time = Date.parse('2026-12-23T19:35:00Z'), t = await start({ at: time });
+  try {
+    const admin = await t.admin(); await t.employee(admin, { name: 'عبده', code: 'E1', pin: '1111' });
+    const session = (await t.call('POST', '/api/transfer/login', { body: { pin: '1111' } })).body.token;
+    const { token } = (await admin('POST', '/api/talabat/token')).body, store = 'الدهان، التجمع الخامس - البنفسج 9,10,11,12';
+    const names = [...new Set(TALABAT_PRODUCTS.map(x => x[1]))], cases = [];
+    for (const n of names) {
+      if (/sandwich/i.test(n)) for (const b of /roll/i.test(n) ? ['رول', null] : ['بلدي', 'رول', 'عيش بلدي', null]) cases.push([n, b, 0]);
+      else if (TALABAT_PRODUCTS.some(x => x[1] === n && /Grilled Meat|By Kilo/.test(x[2])) && !/steak/i.test(n)) for (const w of ['1 كيلو', 'نصف كيلو', 'ثلث كيلو', 'ربع كيلو']) cases.push([n, w, 300]);
+      else cases.push([n, null, 0]);
+    }
+    const id = i => String(394211378080000000n + BigInt(i));
+    for (let i = 0; i < cases.length; i += 40) {
+      const part = cases.slice(i, i + 40);
+      const r = await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes: part.map((_, k) => ({ id: id(i + k), code: String(4000 + i + k), store })),
+        orders: part.map(([n, o, p], k) => ({ id: id(i + k), store, status: 'ACCEPTED', placedAt: new Date(time).toISOString(), total: 300, detail: { subtotal: 300, items: [{ name: n, qty: 1, price: 300, options: o ? [{ name: o, price: p }] : [], modifiers: o ? [o] : [] }] } })) } });
+      assert.equal(r.status, 200);
+    }
+    t.advance(9000);
+    const orders = new Map((await t.call('GET', '/api/transfer/queue?day=2026-12-23', { headers: { 'x-transfer-session': session } })).body.orders.map(o => [o.ref, o]));
+    const wrong = [];
+    cases.forEach(([n, o, p], i) => {
+      const l = orders.get(id(i))?.items[0], nos = (l?.apex || []).map(a => a.no), nm = nos.map(x => APEX_NAMES[x]).join(' / ');
+      const bad = why => wrong.push([n, o, nm, why].join(' | '));
+      if (!nos.length) return bad('no item');
+      if (nos.some(x => otherDish(n, x))) bad('other dish');
+      if (/combo/i.test(n) !== /كومبو/.test(nm)) bad('combo');
+      if (/sandwich/i.test(n) && !/combo/i.test(n) && /بلدي/.test(o || '') && (nos.length !== 1 || /ملفوف/.test(nm))) bad('baladi');
+      if (/sandwich/i.test(n) && !/combo/i.test(n) && o === 'رول' && (nos.length !== 1 || !/ملفوف/.test(nm))) bad('roll');
+      if (p) { const want = { '1 كيلو': /^(?:كيلو|ك )/, 'نصف كيلو': /^1\/2/, 'ثلث كيلو': /^1\/3/, 'ربع كيلو': /^1\/4/ }[o]; if (nos.length !== 1 || !want.test(nm)) bad('weight'); }
+    });
+    assert.deepEqual(wrong, []);
+    assert.ok(cases.length > 200, String(cases.length));
+  } finally { await t.close(); }
+});

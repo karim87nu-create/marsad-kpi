@@ -36,8 +36,18 @@ const rolledOf = no => {
 // Karim 11-30: the word under the sandwich on Talabat is the dish's note (not an option), so the note is read too.
 // A note or option that says only the bread (رول / ملفوف / بلدي) is what the Apex item already says: it is not repeated as a comment.
 const breadOnly = (t, re) => !String(t).replace(re, '').replace(/عيش|خبز|bread|[\s:،,()-]/gi, '').length;
+// Karim 12-24 (full menu check): Talabat's sausage and liver sandwiches start from the «ملفوف» item; when the customer chose «بلدي»
+// (an option or note that says only the bread) the item is its plain twin. «سلطة بلدي» or «سجق بلدي» is not a bread.
+const BALADI = /بلد[يى]|baladi/gi;
+const plainOf = no => { rolledOf(no); return [...ROLLED].find(([, r]) => r === String(no))?.[0] || null; };
+const saysBaladi = o => [o.sizeOption, o.note, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).some(t => /بلد[يى]|baladi/i.test(t) && !ROLL_RE.test(t) && breadOnly(t, BALADI));
 function rolled(o) {
-  const pick = o.apexPick || (o.apex?.length === 1 ? o.apex[0].no : null);
+  if (saysBaladi(o) && !ROLL_RE.test([o.note, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).join(' '))) {
+    const nos = (o.apex || []).map(a => String(a.no)), from = o.apexPick || (nos.length === 1 ? nos[0] : null), to = (from && plainOf(from)) || nos.find(n => nos.includes(rolledOf(n))) || null;
+    o = { ...o, baladi: true, ...(to ? { apex: [{ no: to, name: APEX_NAMES[to] || null }], apexPick: to } : {}) };
+  }
+  const both = (o.apex || []).map(a => String(a.no)).find(n => (o.apex || []).some(a => rolledOf(a.no) === n));   // the plain and the rolled item both offered: «رول» picks the rolled one
+  const pick = o.apexPick || (o.apex?.length === 1 ? o.apex[0].no : both && ROLL_RE.test([o.note, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).join(' ')) ? both : null);
   const words = [o.name, o.nameShown, o.sizeOption, o.note, ...(o.freeOptions || []), ...(o.modifiers || [])].filter(Boolean).join(' ');
   const plainSandwich = pick && /سان?دو[يى]?تش/.test(APEX_NAMES[pick] || '') && !/كومبو|ملفوف/.test(APEX_NAMES[pick] || '');
   if (plainSandwich && !ROLL_RE.test(words) && /بلدي|baladi/i.test(words)) {   // baladi bread is the plain item: no word added
@@ -55,8 +65,9 @@ function rolled(o) {
 // earlier for this dish (or a rule) replaces the rolled item after rolled() had already taken the word away. Applied again on the
 // final item: a plain sandwich becomes its «ملفوف» twin; anything else (a combo) gets the word back as a comment.
 export function rollAfterChoice(item, line) {
-  if (!item?.rollText || line !== item || (line.apex || []).length !== 1) return;
+  if (!(item?.rollText || item?.baladi) || line !== item || (line.apex || []).length !== 1) return;
   const no = String(line.apex[0].no);
+  if (item.baladi) { const to = plainOf(no); if (to) { line.apex = [{ no: to, name: APEX_NAMES[to] || null }]; delete line.apexPick; } return; }
   if (/ملفوف/.test(APEX_NAMES[no] || '')) return;
   const to = rolledOf(no);
   if (to) { line.apex = [{ no: to, name: APEX_NAMES[to] || null }]; delete line.apexPick; return; }
