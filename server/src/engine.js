@@ -18,6 +18,7 @@ import { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, outKind } from './at
 import * as A from './arabicss.js';
 import { shiftWindow } from './perf.js';
 import { TUNE } from './tune.js';
+import { whyOfEvent, whyOfSilence } from './gap-reason.js';
 
 const GAP_MS = RULES.presenceStaleMs;
 const WORK = new Set(['ready', 'on_call', 'break']);
@@ -44,9 +45,9 @@ function spansOf(session, events) {
   for (const e of events) {
     const state = stateOf(e);
     if (!state) continue;
-    const at = e.occurred_at, last = out.at(-1);
-    if (last && last.state === state && at - last.lastEvidence < GAP_MS) last.lastEvidence = at;
-    else out.push({ sessionId: String(session.id), employeeId: session.employee_id, extension: e.extension || session.extension, state, started: at, lastEvidence: at });
+    const at = e.occurred_at, last = out.at(-1), why = state === 'unknown' ? whyOfEvent(e) : undefined;
+    if (last && last.state === state && last.why === why && at - last.lastEvidence < GAP_MS) last.lastEvidence = at;
+    else out.push({ sessionId: String(session.id), employeeId: session.employee_id, extension: e.extension || session.extension, state, started: at, lastEvidence: at, ...(why ? { why } : {}) });
   }
   return out;
 }
@@ -121,11 +122,12 @@ function setup(app) {
     const settled = now >= w.end + 12 * 3600000;
     const key = (settled ? [date, h.key, dec.m, asg.m, asg.n, rosterSig, 'settled'] : [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, rosterSig, Math.floor(now / 5000)]).join('|');
     if (cache.has(key)) return cache.get(key);
-    const [people, rows, allEvents, decisions, samples] = await Promise.all([names(),
+    const [people, rows, allEvents, decisions, samples, agentDay] = await Promise.all([names(),
       db.prepare('SELECT * FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ? ORDER BY issued_at').all(w.end, from),
       db.prepare(`SELECT * FROM events WHERE session_id IN (SELECT id FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ?) ORDER BY occurred_at, id`).all(w.end, from),
       db.prepare(`SELECT d.* FROM shift_decisions d JOIN employee_sessions s ON s.id = d.session_id WHERE s.issued_at < ? AND COALESCE(s.revoked_at, s.expires_at) > ? ORDER BY d.decided_at`).all(w.end, from),
-      db.prepare('SELECT observed_at, waiting, longest_wait FROM live_snapshots WHERE observed_at >= ? AND observed_at < ? ORDER BY observed_at').all(w.start, w.end)]);
+      db.prepare('SELECT observed_at, waiting, longest_wait FROM live_snapshots WHERE observed_at >= ? AND observed_at < ? ORDER BY observed_at').all(w.start, w.end),
+      db.prepare('SELECT data, at FROM agent_days WHERE date = ?').get(date)]);
     const grouped = bySession(allEvents);
     const sessions = [], spans = [], calls = [], breakEvents = [], breakStarts = [], logins = [];
     for (const s of rows) {
@@ -145,6 +147,8 @@ function setup(app) {
     }
     const at = attendance(sessions.filter(s => s.issuedAt < w.end), spans, { start: w.start, operatingEnd: w.operatingEnd, end: w.end, now });
     const states = mergeBreaks(at.states, breakEvents.filter(b => Date.parse(b.endedAt) > w.start && Date.parse(b.startedAt) < w.end), w.operatingEnd);
+    let agentData = null; try { agentData = agentDay ? JSON.parse(agentDay.data) : null; } catch {}
+    for (const s of states) if (s.state === 'unknown' && !s.why) s.why = whyOfSilence(s.extension, Date.parse(s.startedAt), Date.parse(s.endedAt), agentData, agentDay?.at);
     const totals = breakTotals(states);
     // Which break each one was (regular, approved extra, or seen on Arabicss without asking) and what it was allowed.
     const startsOf = new Map(); for (const b of breakStarts) (startsOf.get(b.employeeId) || startsOf.set(b.employeeId, []).get(b.employeeId)).push(b);
@@ -190,7 +194,7 @@ function setup(app) {
         answered: done.length, fromHistory: mine.filter(c => c.source === 'history').length, assignedCalls: mine.filter(c => c.source === 'manual').length, talkSeconds: done.reduce((n, c) => n + c.durationSeconds, 0),
         averageCallSeconds: done.length ? Math.round(done.reduce((n, c) => n + c.durationSeconds, 0) / done.length) : null, longCalls: done.filter(c => c.durationSeconds > RULES.callAlertSeconds).length,
         workSeconds: ready + onCall + brk, readySeconds: ready, callSeconds: onCall, breakSeconds: brk, breakCount: t.breakCount || 0,
-        ongoingBreakSeconds: t.ongoingBreakSeconds || 0, gapSeconds: out('gap'), outArabicssSeconds: out('arabicss'), outExtensionSeconds: out('extension'), outBrowserSeconds: out('browser'),
+        ongoingBreakSeconds: t.ongoingBreakSeconds || 0, gapSeconds: out('gap'), gapWhy: st.filter(s => s.state === 'unknown').reduce((o, s) => { o[s.why || 'silent'] = (o[s.why || 'silent'] || 0) + s.durationSeconds; return o; }, {}), outArabicssSeconds: out('arabicss'), outExtensionSeconds: out('extension'), outBrowserSeconds: out('browser'),
         firstLogin: ses.length ? iso(Math.min(...ses.map(s => s.workStartedAt))) : null, lastLogout: logouts.length ? iso(Math.max(...logouts)) : null };
     }).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 
@@ -249,7 +253,7 @@ function setup(app) {
   // less than 30 minutes apart form one stretch (usually one person working without signing in), ranked together.
   const span = v => { const lo = Math.min(...v), hi = Math.max(...v); return lo === hi ? lo + ' د' : lo + '–' + hi + ' د'; };
   const reasonText = ([k, v]) => ({ owner: 'كان مسجل على التحويلة دي وقتها', before: 'كان على التحويلة دي قبلها بـ ' + (v.length ? span(v) : ''), after: 'دخل التحويلة دي بعدها بـ ' + (v.length ? span(v) : ''),
-    sameDay: 'اشتغل على التحويلة دي النهارده', gap: 'كان عنده انقطاع رصد وقتها', out: 'كان برّه التحويلة في المرصد وقتها', past: 'اتنسبله ' + Math.max(0, ...v) + ' مكالمة قبل كده على التحويلة دي' })[k];
+    sameDay: 'اشتغل على التحويلة دي النهارده', gap: 'كانت حالته مش واصلة للمرصد وقتها', out: 'كان برّه التحويلة في المرصد وقتها', past: 'اتنسبله ' + Math.max(0, ...v) + ' مكالمة قبل كده على التحويلة دي' })[k];
   function suggest(list, sessions, states, calls, assigned, people) {
     const worked = sessions.filter(s => s.workStartedAt != null);
     const ids = [...new Set(worked.map(s => s.employeeId))];
@@ -403,13 +407,14 @@ function setup(app) {
       if (!open && s.shift_decision === 'exclude') { out.push({ ...base, state: 'shift_ended', reason: s.revoke_reason || null, since: iso(s.revoked_at ?? s.expires_at), lastEvidence: iso(lastAt) }); continue; }
       if (!open) { const kind = outKind(s.revoke_reason); out.push({ ...base, state: kind === 'gap' ? 'disconnected' : 'logged_out', outKind: kind, reason: s.revoke_reason || null, since: iso(s.revoked_at ?? s.expires_at), lastEvidence: iso(lastAt) }); continue; }
       if (!numeric(s.extension)) { out.push({ ...base, state: 'logged_in', since: iso(s.issued_at), lastEvidence: iso(lastAt) }); continue; }
-      if (!last || now - last.lastEvidence >= GAP_MS) { out.push({ ...base, state: 'unknown', since: iso(last ? last.lastEvidence : s.issued_at), lastEvidence: iso(lastAt) }); continue; }
+      if (!last || now - last.lastEvidence >= GAP_MS) { out.push({ ...base, state: 'unknown', why: 'silent', since: iso(last ? last.lastEvidence : s.issued_at), lastEvidence: iso(lastAt) }); continue; }
       // Since when: the start of the uninterrupted run of this state (a break or call keeps its start across short silences).
       let since = last.started;
       for (let i = sp.length - 2; i >= 0 && sp[i].state === last.state && since - sp[i].lastEvidence < GAP_MS * 20 && ['break', 'on_call'].includes(last.state); i--) since = sp[i].started;
+      if (last.state === 'unknown') for (let i = sp.length - 2; i >= 0 && sp[i].state === 'unknown' && since - sp[i].lastEvidence < GAP_MS; i--) since = sp[i].started;   // the reason may change; the time without a state goes on
       const call = last.state === 'on_call' ? callsOf(s, events).filter(c => !c.complete).at(-1) : null;
       if (call?.startedAt && call.startedAt < since) since = call.startedAt;
-      out.push({ ...base, state: last.state, since: iso(since), phone: call?.phone || '', queue: call?.queue || '', callId: call?.callId || '', lastEvidence: iso(lastAt) });
+      out.push({ ...base, state: last.state, ...(last.why ? { why: last.why } : {}), since: iso(since), phone: call?.phone || '', queue: call?.queue || '', callId: call?.callId || '', lastEvidence: iso(lastAt) });
     }
     return out;
   };

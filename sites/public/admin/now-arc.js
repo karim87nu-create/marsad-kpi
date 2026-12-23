@@ -2,7 +2,7 @@
 // مرصد الأداء — the "now" screen: the team on an arc, the queue in the middle, the last hours as a pulse bar.
 // Drawn from /api/live (every second), /api/pulse (every minute) and /api/now-layout (the seat order, shared by all admins).
 window.MarsadArc = function MarsadArc(ctx) {
-  const { api, QUEUE, OUT, hm, hms, canWrite } = ctx;
+  const { api, QUEUE, OUT, WHY = {}, hm, hms, canWrite } = ctx;
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const svg = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
@@ -128,7 +128,7 @@ window.MarsadArc = function MarsadArc(ctx) {
     else if (k === 'ready') { ring = '#4ade80'; fill = '#0c2a1a'; tone = '#86efac'; pct = 1; note = 'فاضي — مستني مكالمة'; noteTone = '#86efac'; timer = el != null ? short(el) : '—'; }
     if (k === 'call') { const over = el != null && el > CALL_S; ring = over ? '#f59e0b' : '#38bdf8'; fill = '#0a2033'; tone = over ? '#fcd34d' : '#7dd3fc'; pct = el == null ? 1 : Math.min(1, el / CALL_S); note = over ? 'مكالمة طويلة' : (p.queue ? QUEUE(p.queue) : 'في مكالمة'); noteTone = over ? '#fcd34d' : '#8c9ab3'; alarm = over; }
     if (k === 'break') { const over = el != null && el > BREAK_S; ring = over ? '#ef4444' : '#f59e0b'; fill = over ? '#2a1015' : '#271c08'; tone = over ? '#fca5a5' : '#fcd34d'; pct = el == null ? 1 : Math.min(1, el / BREAK_S); note = el == null ? 'بريك' : over ? 'عدّى الـ 15 د بـ ' + short(el - BREAK_S) : 'بريك — باقي ' + short(BREAK_S - el); noteTone = tone; alarm = over; }
-    if (k === 'gap') { ring = '#ef4444'; tone = '#fca5a5'; note = p.since ? 'انقطاع رصد من ' + hm(p.since) : 'انقطاع رصد'; noteTone = '#fca5a5'; dim = 0.75; track = '4 6'; timer = '—'; }
+    if (k === 'gap') { ring = '#ef4444'; tone = '#fca5a5'; { const why = WHY[p.why] || 'مش متصل'; note = p.since ? why + ' من ' + hm(p.since) : why; } noteTone = '#fca5a5'; dim = 0.75; track = '4 6'; timer = '—'; }
     if (k === 'idle') { note = 'سجّل ولسه مدخلش الكونسول'; dim = 0.65; track = '4 6'; timer = '—'; }
     if (k === 'out') { note = (p.outKind ? OUT[p.outKind] : 'برّه التحويلة') + (p.since ? ' من ' + hm(p.since) : ''); dim = 0.55; track = '4 6'; timer = '—'; }
     if (k === 'none') { note = 'مكانش في الشيفت'; dim = 0.35; track = '4 6'; timer = '—'; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مرصد الدهان — الإدارة</title>
 <link rel="preload" href="fonts/plex-arabic-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 </head>
 <body>
 <!-- Icons: drawn in one stroke style (after Lucide, ISC license). -->
@@ -151,7 +151,7 @@
       <div id="teamViewCards" class="cards"></div>
       <article class="panel"><h2>كارت الموظف من أرابيكس: الدخول والاشتغال وسرعة الرد والجودة</h2><p id="agentsError" class="stalebar" role="alert" hidden></p><p id="agentsNote" class="muted"></p><div id="agentsCards" class="cards"></div><div id="agentsTable"></div></article>
       <article class="panel"><h2>أداء الموظفين في اليوم <button class="ghost small" data-export="team">تصدير Excel</button></h2>
-        <div class="legend"><span><i class="s-ready"></i>متاح</span><span><i class="s-on_call"></i>في مكالمة</span><span><i class="s-break"></i>بريك</span><span><i class="s-unknown"></i>انقطاع رصد</span></div>
+        <div class="legend"><span><i class="s-ready"></i>متاح</span><span><i class="s-on_call"></i>في مكالمة</span><span><i class="s-break"></i>بريك</span><span><i class="s-unknown"></i>مش متصل</span></div>
         <div id="teamTable"></div></article>
     </section>
 
@@ -169,7 +169,7 @@
       <div class="blockh"><h2>الحضور والبريك</h2></div>
       <div id="attendanceCards" class="cards"></div>
       <article class="panel"><h2>خط اليوم لكل موظف</h2>
-        <div class="legend"><span><i class="s-ready"></i>متاح</span><span><i class="s-on_call"></i>في مكالمة</span><span><i class="s-break"></i>بريك</span><span><i class="s-unknown"></i>انقطاع رصد</span><span><i class="s-logged_in"></i>سجّل ولسه مدخلش الكونسول</span></div>
+        <div class="legend"><span><i class="s-ready"></i>متاح</span><span><i class="s-on_call"></i>في مكالمة</span><span><i class="s-break"></i>بريك</span><span><i class="s-unknown"></i>مش متصل</span><span><i class="s-logged_in"></i>سجّل ولسه مدخلش الكونسول</span></div>
         <div id="dayTimeline"></div></article>
       <div class="two">
         <article class="panel"><h2>البريك لكل موظف <button class="ghost small" data-export="breakTotals">تصدير Excel</button></h2><div id="breakTotals"></div></article>
@@ -178,7 +178,7 @@
       <article class="panel"><h2>كل البريكات <button class="ghost small" data-export="breaks">تصدير Excel</button></h2><div id="breakList"></div></article>
       <article class="panel"><h2>الدخول والخروج <button class="ghost small" data-export="sessions">تصدير Excel</button></h2><div id="sessionList"></div></article>
       <div class="blockh"><h2>نهاية الشيفت</h2></div>
-      <p class="note">الخروج المسجل بينهي الشيفت. الجلسة اللي خلصت من غير خروج مسجل (انقطاع أو قفل المتصفح) بتفضل مفتوحة الحكم: تقدر تأكد إن الشيفت خلص، أو تحسبه عليه لو خرج قبل ميعاده. القرار بيظهر في «مين كان متاح؟» للمكالمات الفائتة بعد خروجه.</p>
+      <p class="note">الخروج المسجل بينهي الشيفت. الجلسة اللي خلصت من غير خروج مسجل (الاتصال وقف أو المتصفح اتقفل) بتفضل مفتوحة الحكم: تقدر تأكد إن الشيفت خلص، أو تحسبه عليه لو خرج قبل ميعاده. القرار بيظهر في «مين كان متاح؟» للمكالمات الفائتة بعد خروجه.</p>
       <div id="shiftCards" class="cards"></div>
       <article class="panel"><h2>نهاية كل جلسة <button class="ghost small" data-export="shifts">تصدير Excel</button></h2><div id="shiftTable"></div></article>
       <article class="panel"><h2>تبديل الموظفين على نفس التحويلة</h2><div id="handoverTable"></div></article>
@@ -491,7 +491,7 @@
         <div id="tgBranchGroups"></div>
         <form id="tgSettings" class="stack" style="margin-top:10px"><label><input type="checkbox" name="enabled"> التنبيهات شغالة</label><div id="tgRules" class="stack"></div><button type="submit">حفظ</button></form>
         <p id="tgNote" class="muted" role="status"></p>
-        <p class="muted">كل تنبيه يتبعه إشعار عند انتهاء الحالة أو تغيّرها، بدون تكرار. انقطاع البيانات لا يُعتبر انتهاءً للمشكلة.</p><h3>تنبيهات النهارده</h3><div id="tgLog"></div>
+        <p class="muted">كل تنبيه يتبعه إشعار عند انتهاء الحالة أو تغيّرها، بدون تكرار. غياب البيانات لا يُعتبر انتهاءً للمشكلة.</p><h3>تنبيهات النهارده</h3><div id="tgLog"></div>
       </article>
     </section>
 
@@ -648,7 +648,7 @@
         <h3>الحالات والحضور</h3>
         <ul><li>الحالة (متاح، في مكالمة، بريك) من اللي أرابيكس عارضه للموظف، وبتفضل لحد الإشارة اللي بعدها، بحد أقصى 90 ثانية بعد آخر إشارة.</li>
         <li>الشيفت بيخلص عند الخروج المسجل. لو مفيش خروج مسجل، بيخلص عند آخر حالة حقيقية + 90 ثانية، والجهاز اللي فضل مفتوح بعد كده مش بيتحسب.</li>
-        <li><b>انقطاع الرصد</b>: وقت جوه الشيفت مفيش فيه إشارة، أو انقطاع ورجوع خلال ساعتين.</li></ul>
+        <li><b>مش متصل</b>: وقت جوه الشيفت حالته ماوصلتش فيه للمرصد، ومكتوب سببه من جهازه أو من سجل أرابيكس. الفصل والرجوع خلال ساعتين بيتحسب منه.</li></ul>
         <h3>البريك</h3><p>بريكين عاديين بإجمالي 30 دقيقة: الأول لحد 15 دقيقة + 5 دقايق سماح، والتاني بياخد الباقي من الـ 30. البريك اللي اترصد من غير إذن بيتحسب 15 دقيقة على الأقل. البريك الإضافي الموافق عليه مش داخل في الـ 30. مفيش بريك عادي بعد 2 الفجر.</p>
         <h3>الأوردرات والفروع</h3>
         <ul><li>الأوردرات بتتقري من Apex على جهاز الكاشير كل 15 ثانية (قراءة بس، من غير أي تعديل في Apex).</li>
@@ -667,7 +667,7 @@
 <script src="xlsx-read.js?v=1"></script>
 <script src="xls-read.js?v=1"></script>
 <script src="charts.js?v=4"></script>
-<script src="now-arc.js?v=7"></script>
+<script src="now-arc.js?v=8"></script>
 <script src="orders.js?v=6"></script>
 <script src="site.js?v=20"></script>
 <script src="insights.js?v=5"></script>
@@ -680,7 +680,7 @@
 <script src="cs.js?v=6"></script>
 <script src="reasons.js?v=7"></script>
 <script src="ivr.js?v=1"></script>
-  <script src="agents.js?v=28"></script>
+  <script src="agents.js?v=29"></script>
   <script src="follow.js?v=1"></script>
 <script src="exports.js?v=17"></script>
 <script src="forecast.js?v=1"></script>
@@ -691,7 +691,7 @@
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=4"></script>
 <script src="page-head.js?v=5"></script>
-<script src="app.js?v=100"></script>
+<script src="app.js?v=103"></script>
 </body>
 </html>
 

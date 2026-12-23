@@ -18,12 +18,14 @@
   const secs = v => v == null ? 'غير متاح' : Number(v).toFixed(1) + ' ث';
   const ampm = v => String(v || '').replace(/\bAM\b/i, 'ص').replace(/\bPM\b/i, 'م');
   const cairoToday = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); const d = p.year + '-' + p.month + '-' + p.day; return +p.hour < 9 ? new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : d; };
-  const REASON = { arabicss_logout: 'خرج من أرابيكس', arabicss_login_page: 'خرج من أرابيكس', extension_logout: 'خرج من التحويلة', tab_closed: 'قفل صفحة أرابيكس', browser_restarted: 'قفل المتصفح', expired_or_disconnected: 'انقطاع', work_resumed: 'دخل تاني', explicit_logout: 'خروج', session_logout: 'خروج', extension_changed: 'غيّر التحويلة', password_changed: 'اتغير الباسورد', employee_disabled: 'اتوقف من الإدارة' };
+  const REASON = { arabicss_logout: 'خرج من أرابيكس', arabicss_login_page: 'خرج من أرابيكس', extension_logout: 'خرج من التحويلة', tab_closed: 'قفل صفحة أرابيكس', browser_restarted: 'قفل المتصفح', expired_or_disconnected: 'وقفت من غير خروج مسجل', work_resumed: 'دخل تاني', explicit_logout: 'خروج', session_logout: 'خروج', extension_changed: 'غيّر التحويلة', password_changed: 'اتغير الباسورد', employee_disabled: 'اتوقف من الإدارة' };
   // Time outside the extension is explanation only (never counted): why the employee was out.
-  const OUT = { arabicss: 'خرج من أرابيكس', extension: 'خرج من التحويلة', browser: 'قفل المتصفح أو الصفحة', gap: 'انقطاع رصد' };
+  const OUT = { arabicss: 'خرج من أرابيكس', extension: 'خرج من التحويلة', browser: 'قفل المتصفح أو الصفحة', gap: 'مش متصل' };
+  // Why a state was not known (server gap-reason.js): from his page's own signal, or from Arabicss's records while his device was silent.
+  const WHY = { link: 'أرابيكس فصل عنده', page: 'شاشة أرابيكس مش مفتوحة عنده', hold: 'مكالمة على الانتظار أو بتتوصّل', stuck: 'شاشة أرابيكس عنده واقفة', arBreak: 'بريك على أرابيكس، وجهازه مابعتش إشارة', arOut: 'خارج من أرابيكس', arIn: 'داخل على أرابيكس، وجهازه مابعتش إشارة للمرصد', silent: 'جهازه مابعتش إشارة للمرصد' };
   const outTotal = x => (x.gapSeconds || 0) + (x.outArabicssSeconds || 0) + (x.outExtensionSeconds || 0) + (x.outBrowserSeconds || 0);
-  const outDetail = x => [['outArabicssSeconds', 'arabicss'], ['outExtensionSeconds', 'extension'], ['outBrowserSeconds', 'browser'], ['gapSeconds', 'gap']].filter(([k]) => x[k] > 0).map(([k, o]) => OUT[o] + ' ' + dur(x[k])).join(' · ');
-  const STATE = { ready_night: 'متاح (بعد 2 الفجر)', on_call_night: 'في مكالمة (بعد 2 الفجر)', break_night: 'بريك (بعد 2 الفجر)', unknown_night: 'انقطاع رصد (بعد 2 الفجر)', ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'انقطاع رصد', logged_in: 'سجّل ولسه مدخلش الكونسول', offline: 'برّه التحويلة', logged_out: 'خرج', out_arabicss: 'خرج من أرابيكس', out_extension: 'خرج من التحويلة', out_browser: 'قفل المتصفح', out_gap: 'انقطاع رصد', disconnected: 'انقطع الاتصال', not_started: 'مبدأش', no_session: 'لم يسجل', shift_ended: 'خلص الشيفت', post_call: 'أنهى مكالمة', break_unconfirmed: 'بريك بلا طرفين مؤكدين' };
+  const outDetail = x => [['outArabicssSeconds', 'arabicss'], ['outExtensionSeconds', 'extension'], ['outBrowserSeconds', 'browser'], ['gapSeconds', 'gap']].filter(([k]) => x[k] > 0).flatMap(([k, o]) => o === 'gap' && x.gapWhy && Object.keys(x.gapWhy).length ? Object.entries(x.gapWhy).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([w, n]) => (WHY[w] || OUT.gap) + ' ' + dur(n)) : [OUT[o] + ' ' + dur(x[k])]).join(' · ');
+  const STATE = { ready_night: 'متاح (بعد 2 الفجر)', on_call_night: 'في مكالمة (بعد 2 الفجر)', break_night: 'بريك (بعد 2 الفجر)', unknown_night: 'مش متصل (بعد 2 الفجر)', ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'مش متصل', logged_in: 'سجّل ولسه مدخلش الكونسول', offline: 'برّه التحويلة', logged_out: 'خرج', out_arabicss: 'خرج من أرابيكس', out_extension: 'خرج من التحويلة', out_browser: 'قفل المتصفح', out_gap: 'مش متصل', disconnected: 'انقطع الاتصال', not_started: 'مبدأش', no_session: 'لم يسجل', shift_ended: 'خلص الشيفت', post_call: 'أنهى مكالمة', break_unconfirmed: 'بريك بلا طرفين مؤكدين' };
   const QUEUE = q => ({ 0: 'خارج ساعات العمل', 1: 'طلب أوردر', 2: 'متابعة أوردر', 3: 'شكاوى' })[String(q || '').slice(-1)] || 'غير معروف';
   const MISSED = { counted: 'محتسبة', short_exempt: 'قصيرة ≤10 ث — للتوضيح', after_hours: 'خارج ساعات العمل', unknown_wait: 'انتظار غير معروف', unknown_queue: 'نوع طلب غير معروف' };
   const ROLE = { admin: 'مدير', supervisor: 'مشرف', viewer: 'مشاهدة فقط', cs: 'خدمة العملاء' };
@@ -157,7 +159,7 @@
   const USERS = window.MarsadUsers({ api, h, $, table, pill, kpi, btn: (...a) => btn(...a), askPasswords: (...a) => askPasswords(...a), loadEmployees: () => loadEmployees(), state, say: (...a) => say(...a), who: () => who });
   const QA = window.MarsadQa({ api, h, $, table, pill, kpi, state, canWrite: () => canWrite(), isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
-  const AGENTS = window.MarsadAgents({ api, $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
+  const AGENTS = window.MarsadAgents({ api, dayData: () => dayData(), stateLabel: s => stateLabel(s), $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
   const FOLLOW = window.MarsadFollow({ api, $, table, kpi, state, pill });
   const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
   const CS = window.MarsadCs({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
@@ -190,17 +192,17 @@
     const count = s => people.filter(p => p.s === s).length;
     const q = state.queue, qAge = q ? (now - Date.parse(q.observedAt)) / 1000 : null, qFresh = q && qAge < 30;
     const waiting = qFresh ? q.waiting : [], uncertain = qFresh ? q.uncertain || [] : [];
-    if (!arc && window.MarsadArc) { arc = window.MarsadArc({ api, QUEUE, OUT, hm: hmNow, hms, canWrite, waitNow }); $('nowArc').replaceChildren(arc.root); }
+    if (!arc && window.MarsadArc) { arc = window.MarsadArc({ api, QUEUE, OUT, WHY, hm: hmNow, hms, canWrite, waitNow }); $('nowArc').replaceChildren(arc.root); }
     if (arc) arc.update(d, now, qAge);
     const longestWait = waiting.reduce((m, r) => Math.max(m, waitNow(r, qAge, now) || 0), 0);
     $('nowCards').replaceChildren(kpi('متاحين', count('ready'), count('ready') ? 'ready' : 'bad'), kpi('في مكالمة', count('on_call'), 'on_call'), kpi('في بريك', count('break'), 'break'),
-      kpi('انقطاع رصد', count('unknown'), count('unknown') ? 'unknown' : ''), kpi('سجّلوا ولسه مدخلوش الكونسول', count('logged_in')),
+      kpi('مش متصلين', count('unknown'), count('unknown') ? 'unknown' : '', [...new Set(people.filter(p => p.s === 'unknown').map(p => WHY[p.why] || 'الجلسة وقفت من غير خروج'))].join(' · ')), kpi('سجّلوا ولسه مدخلوش الكونسول', count('logged_in')),
       kpi('عملاء منتظرين', qFresh ? waiting.length : 'غير متاح', !qFresh ? '' : waiting.length && !count('ready') ? 'bad' : waiting.length ? 'warn' : 'good', qFresh && waiting.length ? 'أطول انتظار ' + dur(longestWait) : ''));
     const order = ['on_call', 'break', 'ready', 'unknown', 'logged_in', 'logged_out', 'shift_ended', 'no_session'];
     const groups = order.map(s => [s, people.filter(p => p.s === s).sort((a, b) => (b.elapsed || 0) - (a.elapsed || 0))]).filter(([, list]) => list.length);
     // People who are not working right now only take one line each group.
     // Same people in the same states: only the running timers change, so only they are redrawn (keeps hover and selection).
-    const staffKey = JSON.stringify(groups.map(([s, list]) => [s, list.map(p => [p.employeeId, p.name, p.extension, p.phone, p.queue, p.outKind, p.since, p.state, p.lastEvidence,
+    const staffKey = JSON.stringify(groups.map(([s, list]) => [s, list.map(p => [p.employeeId, p.name, p.extension, p.phone, p.queue, p.outKind, p.why, p.since, p.state, p.lastEvidence,
       (s === 'break' && p.elapsed > 900) || (s === 'on_call' && p.elapsed > 240)])]));
     if (staffKey === state.staffKey && $('staffNow').firstChild) { for (const t of $('staffNow').querySelectorAll('time[data-since]')) t.textContent = dur((now - Number(t.dataset.since)) / 1000); }
     else if (!groups.length) $('staffNow').replaceChildren(h('p', { className: 'muted', textContent: 'مفيش موظفين مسجلين في المرصد دلوقتي' }));
@@ -211,7 +213,7 @@
         return h('div', { className: 'tile ' + s + (over ? ' over' : ''), title: 'آخر إشارة ' + stamp(p.lastEvidence) + (s === 'unknown' ? (p.state === 'disconnected' ? ' · جلسة انقطعت من غير خروج مسجل' : ' · الإشارة متوقفة والجلسة لم تُغلق') : '') },
           ['on_call', 'break'].includes(s) && p.elapsed != null ? (t => { t.dataset.since = String(Date.parse(p.since)); return t; })(h('time', { textContent: dur(p.elapsed) })) : null,
           h('strong', { textContent: p.name }),
-          h('small', { textContent: [p.extension && 'تحويلة ' + p.extension, s === 'on_call' && p.phone, s === 'on_call' && p.queue && QUEUE(p.queue)].filter(Boolean).join(' · ') || ' ' }));
+          h('small', { textContent: [p.extension && 'تحويلة ' + p.extension, s === 'on_call' && p.phone, s === 'on_call' && p.queue && QUEUE(p.queue), s === 'unknown' && ((WHY[p.why] || 'الجلسة وقفت من غير خروج') + (p.since ? ' من ' + hm(p.since) : ''))].filter(Boolean).join(' · ') || ' ' }));
       })))));
     state.staffKey = staffKey;
     $('queueAge').textContent = q ? (qFresh ? 'تحديث منذ ' + Math.round(qAge) + ' ث' : 'آخر بيانات ' + clock(q.observedAt) + ' — قديمة') : 'الموصل مش شغال';
@@ -452,7 +454,7 @@
   }
 
   // ---------- ملف الموظف ----------
-  const stateLabel = s => ['offline', 'unknown'].includes(s.state) && s.outKind ? OUT[s.outKind] : STATE[s.state] || s.state;
+  const stateLabel = s => ['offline', 'unknown'].includes(s.state) && s.outKind ? (s.outKind === 'gap' && WHY[s.why]) || OUT[s.outKind] : STATE[s.state] || s.state;
   const segmentsOf = (d, id) => d.states.filter(s => s.employeeId === id).map(s => ({ from: ms(s.startedAt), to: ms(s.endedAt), state: s.state === 'offline' ? 'unknown' : s.state, label: stateLabel(s) }));
   const profileTables = {};
   async function renderProfile() {

@@ -68,9 +68,9 @@ test('telegram: link the bot and the group, then each alert is sent once', async
     assert.match(sent.at(-1), /رجع للشغل/);
     const live = t.app.live;
     t.app.live = async () => [{ employeeId: e.id, name: 'Ahmed', extension: '101', state: 'unknown', since: new Date(t.clock.now - 240000).toISOString() }];
-    await t.app.telegramTick(); assert.match(sent.at(-1), /انقطاع رصد/);
+    await t.app.telegramTick(); assert.match(sent.at(-1), /مش متصل/);
     const before = sent.length; await t.app.telegramTick(); assert.equal(sent.length, before);
-    t.app.live = live; await t.app.telegramTick(); assert.match(sent.at(-1), /رجع الرصد/);
+    t.app.live = live; await t.app.telegramTick(); assert.match(sent.at(-1), /رجع متصل/);
     const snap = t.app.latestLive;
     t.app.live = async () => [];
     t.app.latestLive = async () => ({ observed_at: t.clock.now, rows: JSON.stringify([Array.from({length:11}, (_,i) => i === 10 ? 'waiting' : '')]) });

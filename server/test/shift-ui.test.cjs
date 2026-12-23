@@ -9,7 +9,7 @@ test('one monitoring-gap group; ending a stale shift from admin removes that emp
  w.MARSAD_API=t.base;w.fetch=(u,o)=>fetch(u,{...o,signal:undefined});w.sessionStorage.setItem('marsadAdminToken',await t.login());w.prompt=()=> 'Shift finished';w.alert=x=>{throw Error(x)};w.crypto.randomUUID=()=>crypto.randomUUID();
  for(const f of ['charts.js','xlsx.js','orders.js','site.js','insights.js','kpi.js','bot.js','roster.js','users.js','imports.js','qa.js','cs.js','reasons.js','ivr.js','agents.js','follow.js','exports.js','xlsx-read.js','forecast.js','arabicss-data.js','transfer-live.js','home.js','daily.js','trend.js','performance.js','app.js'])w.eval(fs.readFileSync(path.join(root,f),'utf8'));
  const until=async f=>{for(let i=0;i<300;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI did not finish: '+w.document.getElementById('error').textContent+' sync='+w.document.getElementById('sync').textContent+' staff='+w.document.getElementById('staffNow').textContent)};
- const gaps=()=>[...w.document.querySelectorAll('#staffNow h3')].filter(x=>x.textContent.startsWith('انقطاع رصد'));
+ const gaps=()=>[...w.document.querySelectorAll('#staffNow h3')].filter(x=>x.textContent.startsWith('مش متصل'));
  await until(()=>gaps().length===1);assert.match(gaps()[0].textContent,/2/);assert.equal(w.document.querySelectorAll('#staffNow .tile').length,2);
  w.document.querySelector('[data-view="breaks"]').click();await until(()=>[...w.document.querySelectorAll('#shiftTable tr')].some(r=>r.textContent.includes('First')&&r.querySelector('button')));
  const row=[...w.document.querySelectorAll('#shiftTable tbody tr')].find(r=>r.textContent.includes('First'));[...row.querySelectorAll('button')].find(b=>b.textContent==='الشيفت خلص').click();

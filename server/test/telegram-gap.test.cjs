@@ -15,7 +15,7 @@ test('gap: one outage, one recovery, no repeats from moving timestamps or old qu
  for(let i=0;i<3;i++)await t.app.db.prepare('INSERT INTO telegram_log (key,kind,employee_id,text,created_at,sent_at,message_id) VALUES (?,?,?,?,?,?,?)').run('gap:'+e.id+':'+new Date(t.clock.now-10000000-i*1000).toISOString(),'gap',e.id,'old duplicate',t.clock.now,i===0?t.clock.now:null,i===0?999:null);
  await t.app.telegramTick();assert.equal(sent.length,1);
  p.state='ready';await t.app.telegramTick();assert.equal(sent.length,1,'stale ready is not recovery');
- t.advance(1000);p.lastEvidence=p.since=new Date(t.clock.now).toISOString();await t.app.telegramTick();assert.equal(sent.length,2);assert.match(sent[1].text,/رجع الرصد/);assert.equal(sent[1].reply_parameters.message_id,1);
+ t.advance(1000);p.lastEvidence=p.since=new Date(t.clock.now).toISOString();await t.app.telegramTick();assert.equal(sent.length,2);assert.match(sent[1].text,/رجع متصل/);assert.equal(sent[1].reply_parameters.message_id,1);
  await t.app.telegramTick();assert.equal(sent.length,2);
  t.advance(200000);p.state='unknown';await t.app.telegramTick();assert.equal(sent.length,3,'new outage after recovery');
  }finally{await t.close();fake.close();}

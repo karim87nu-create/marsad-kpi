@@ -509,6 +509,7 @@ a.arc-cap{text-decoration:none;color:inherit}
 .lost-row.is-refused{border-inline-start-color:#f87171}.lost-row.is-after{border-inline-start-color:#64748b}
 .lost-row summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;list-style:none}
 .lost-row summary::-webkit-details-marker{display:none}
+.lost-rings{display:flex;flex-wrap:wrap;gap:6px}.ring-chip{border:1px solid var(--line,#1d2b47);border-inline-start:3px solid #64748b;border-radius:6px;padding:2px 8px;line-height:1.6}.ring-bad{border-inline-start-color:#f87171}.ring-warn{border-inline-start-color:#fbbf24}.ring-info{border-inline-start-color:#38bdf8}.ring-ok{border-inline-start-color:#4ade80}
 .lost-time{min-width:64px}.lost-wait{min-width:88px}.lost-who{flex:1 1 220px}
 .lost-body{padding:4px 16px 14px}
 .lost-steps{list-style:none;margin:6px 0 10px;padding:0;position:relative}

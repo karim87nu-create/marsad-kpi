@@ -5,7 +5,7 @@
 //    Arabicss login page, extension changed, tab closed, admin action). When it is not known
 //    (browser closed, PC off, connection lost, session left open), it ends at the last proof of
 //    real state (available / on a call / on break) + 90 seconds — what comes after is not counted.
-// 3. «انقطاع رصد» is only a gap inside the shift: no evidence for more than 90 seconds while the
+// 3. A gap (its real reason is in gap-reason.js) is only time inside the shift: no evidence for more than 90 seconds while the
 //    session is still going, or a lost connection followed by a new login within 2 hours.
 // 4. Totals count operating hours only (09:00 → 03:00). Rows after 03:00 are kept and marked.
 // 5. Time outside the extension is never counted in any total: it is shown for explanation only, split into
@@ -64,7 +64,7 @@ function attendance(sessions, spans, { start, operatingEnd, end, now }) {
       const linked = next && next.state === p.state && ['break', 'on_call'].includes(p.state);
       const b = Math.min(next ? (linked ? next.started : Math.min(next.started, p.lastEvidence + GAP_MS)) : p.lastEvidence + GAP_MS, close);
       if (a > cursor) push(s, 'unknown', cursor, a, { outKind: 'gap' });
-      if (b > a && p.state !== 'logged_in') push(s, p.state === 'post_call' ? 'ready' : p.state, a, b);
+      if (b > a && p.state !== 'logged_in') push(s, p.state === 'post_call' ? 'ready' : p.state, a, b, p.state === 'unknown' ? { outKind: 'gap', ...(p.why ? { why: p.why } : {}) } : {});
       cursor = Math.max(cursor, b);
     }
     if (running && cursor < now) push(s, 'unknown', cursor, now, { outKind: 'gap' });

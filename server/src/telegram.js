@@ -7,6 +7,7 @@ import { platformAlertText } from './order-identifiers.js';
 import * as A from './arabicss.js';
 import { sha256Bytes, randomBytes, b64, fromB64 } from './security.js';
 import { factsText } from './break-facts.js';
+import { WHY_AR } from './gap-reason.js';
 // The facts kept with a break request when it was made (nothing is worked out again here).
 const breakLines = r => { try { const t = factsText(JSON.parse(r.facts || '{}').request); return t ? '\n' + t : ''; } catch { return ''; } };
 
@@ -25,7 +26,7 @@ const RULE_LIST = {
   breakRequest: 'طلب بريك إضافي مستني موافقة',
   notBound: 'سجّل الباسورد ومدخلش التحويلة من دقيقتين',
   logout: 'خروج موظف: من التحويلة / من أرابيكس / قفل المتصفح (مع ملخص يومه)',
-  gap: 'انقطاع رصد أكتر من 3 دقايق أثناء الشيفت',
+  gap: 'موظف مش متصل أكتر من 3 دقايق أثناء الشيفت (بالسبب)',
   source: 'وقف أو رجوع قراءة الانتظار المباشر',
   ordersLate: 'الأوردرات: أوردر ماخرجش من الفرع بعد 30 / 45 دقيقة',
   ordersCancel: 'الأوردرات: إلغاء أوردر',
@@ -205,7 +206,7 @@ function setup(app) {
     const inState = st => live.filter(p => p.state === st);
     const names = (list, n = 4) => list.slice(0, n).map(p => p.name).join('، ') + (list.length > n ? ' +' + (list.length - n) : '');
     const footer = () => '\n\n⏳ منتظرين: ' + (snapFresh ? queueRows.length : 'قراءة الانتظار مش متاحة')
-      + '\n👥 متاح ' + inState('ready').length + ' · مكالمة ' + inState('on_call').length + ' · بريك ' + inState('break').length + ' · انقطاع رصد ' + (inState('unknown').length + inState('disconnected').length)
+      + '\n👥 متاح ' + inState('ready').length + ' · مكالمة ' + inState('on_call').length + ' · بريك ' + inState('break').length + ' · مش متصل ' + (inState('unknown').length + inState('disconnected').length)
       + (inState('ready').length ? '\n🟢 المتاحين: ' + names(inState('ready')) : '');
     const add0 = add;
     // Same caller: the last 9 digits (the queue and the console may write the number with or without the leading 0 / country code).
@@ -222,7 +223,7 @@ function setup(app) {
       set: (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('tg_gone:' + k, String(v)),
     };
     // How the team stood while one customer waited: who was available during the wait, and everyone's state when they came in.
-    const STATE_AR = { ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'انقطاع رصد', disconnected: 'انقطع', out_extension: 'برّه التحويلة', out_arabicss: 'برّه أرابيكس', out_browser: 'قافل المتصفح', logged_in: 'لسه مدخلش التحويلة', not_started: 'لسه مبدأش' };
+    const STATE_AR = { ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'مش متصل', disconnected: 'انقطع', out_extension: 'برّه التحويلة', out_arabicss: 'برّه أرابيكس', out_browser: 'قافل المتصفح', logged_in: 'لسه مدخلش التحويلة', not_started: 'لسه مبدأش' };
     async function teamDuring(entry, exit) {
       const list = await app.waitContext(entry, Math.max(exit, entry + 1000), now).catch(() => null);
       if (!list) return '';
@@ -289,7 +290,7 @@ function setup(app) {
             Date.parse(person.lastEvidence) >= old.created_at && Date.parse(person.lastEvidence) <= now && now - Date.parse(person.lastEvidence) < RULES.presenceStaleMs) {
           silent = !old.message_id || !!old.error || closedGaps.has(old.employee_id);
           if (!silent) closedGaps.add(old.employee_id);
-          text = '✅ ' + name(old.employee_id) + ' رجع الرصد — ' + clock(now) + (Number.isFinite(from) ? ' — الانقطاع استمر ' + fmt((now - from) / 1000) : '') + ' — حالته دلوقتي ' + statusLabel[current];
+          text = '✅ ' + name(old.employee_id) + ' رجع متصل — ' + clock(now) + (Number.isFinite(from) ? ' — فضل مش متصل ' + fmt((now - from) / 1000) : '') + ' — حالته دلوقتي ' + statusLabel[current];
         }
       } else if (old.kind === 'breakRequest') {
         const req = await db.prepare('SELECT * FROM break_requests WHERE id = ?').get(old.key.slice(4));
@@ -377,7 +378,7 @@ function setup(app) {
       // One outstanding incident per employee, independent of the sliding p.since value.
       const activeGap = p.state === 'unknown' && on('gap') && since(p) > 180 && await db.prepare("SELECT 1 FROM telegram_log l WHERE l.kind = 'gap' AND l.employee_id = ? AND NOT EXISTS (SELECT 1 FROM telegram_log r WHERE r.key = 'resolved:' || l.key) LIMIT 1").get(p.employeeId);
       if (p.state === 'unknown' && on('gap') && since(p) > 180 && !activeGap)
-        addNew('gap:' + p.employeeId + ':' + p.since, 'gap', p.employeeId, '📡 انقطاع رصد: ' + p.name + ' مفيش إشارة من جهازه من ' + clock(Date.parse(p.since)) + ' (' + fmt(since(p)) + ') — تحويلة ' + p.extension);
+        addNew('gap:' + p.employeeId + ':' + p.since, 'gap', p.employeeId, '📡 مش متصل: ' + p.name + ' — ' + (WHY_AR[p.why] || WHY_AR.silent) + ' من ' + clock(Date.parse(p.since)) + ' (' + fmt(since(p)) + ') — تحويلة ' + p.extension);
     }
     if (on('breakRequest')) for (const r of await db.prepare("SELECT r.*, e.name FROM break_requests r JOIN employees e ON e.id = r.employee_id WHERE r.status = 'pending' AND r.created_at > ?").all(now - 1800000))
       addNew('req:' + r.id, 'breakRequest', r.employee_id, '🙋 ' + r.name + ' طالب بريك إضافي ' + r.requested_minutes + ' دقيقة' + (r.reason ? ' — ' + r.reason : '') + breakLines(r) + '\nالقبول أو الرفض من صفحة الإدارة');
@@ -437,7 +438,7 @@ function setup(app) {
         if (await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get(key)) continue;
         const ctx = await app.missedContext(today, m.index, now).catch(() => null);
         const readyDuring = ctx ? ctx.employees.filter(e => e.readyDuringWait) : [];
-        const label = { ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'انقطاع رصد', disconnected: 'انقطع', out_extension: 'برّه التحويلة', out_arabicss: 'برّه أرابيكس', out_browser: 'قافل المتصفح', logged_in: 'لسه مدخلش التحويلة' };
+        const label = { ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'مش متصل', disconnected: 'انقطع', out_extension: 'برّه التحويلة', out_arabicss: 'برّه أرابيكس', out_browser: 'قافل المتصفح', logged_in: 'لسه مدخلش التحويلة' };
         const atEntry = ctx ? ctx.employees.filter(e => !['not_started', 'shift_ended'].includes(e.atEntry)).map(e => e.name + ' (' + (label[e.atEntry] || e.atEntry) + ')') : [];
         const waitAlert = await db.prepare("SELECT key FROM telegram_log WHERE kind = 'waitSla' AND created_at >= ? AND created_at <= ? ORDER BY id DESC").all(rec.startMs - 120000, rec.startMs + 900000)
           .then(list => list.find(x => samePhone(x.key.split(':')[1], m.phone)));

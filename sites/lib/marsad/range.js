@@ -16,6 +16,7 @@ export function setup(app) {
       if (!out) { out = { employeeId: e.employeeId, name: e.name, firstLogin: null, lastLogout: null, overBreakDays: 0, daysWorked: 0, ...Object.fromEntries(fields.map(k => [k, 0])) }; employees.set(e.employeeId, out); }
       out.daysWorked++; if (e.breakSeconds > 1800) out.overBreakDays++;
       for (const k of fields) out[k] += e[k] || 0;
+      for (const [k, v] of Object.entries(e.gapWhy || {})) (out.gapWhy ||= {})[k] = (out.gapWhy[k] || 0) + v;
       if (e.firstLogin && (!out.firstLogin || e.firstLogin < out.firstLogin)) out.firstLogin = e.firstLogin;
       if (e.lastLogout && (!out.lastLogout || e.lastLogout > out.lastLogout)) out.lastLogout = e.lastLogout;
     }
