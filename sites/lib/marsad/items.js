@@ -3,7 +3,7 @@
 //  2) the starting list below (the dishes seen on 25-10-2026, weights told apart by price),
 //  3) word by word translation of the dish name,
 // always with the same quantity and a price that fits (Talabat shows the price with tax: about 1.13 × Apex).
-import { MENU_SEED } from './menu-seed.js';
+import { MENU_SEED, APEX_NAMES } from './menu-seed.js';
 const SEED0 = {
   'stuffed pigeon with rice - piece': ['0107006'], 'grilled half chicken meal offer': ['0116003'], 'half grilled chicken on charcoal': ['0107001'],
   'pepsi can': ['0202001'], '7 up can': ['0202002'], 'miranda cans': ['0202003'], 'orzo soup': ['0102001'], 'lentil soup': ['0102006'], 'vegetable soup': ['0102008'],
@@ -130,10 +130,21 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
 }
 
 // The Apex item numbers a Talabat dish name is known to be (learned from sure links, or the starting list).
+// Karim 12-24 (#3848: «ساندويتش طرب كومبو» was written as كفتة كومبو): the starting list was learned from past entries, wrong ones
+// too. An Apex item whose own name says another dish than the order's name is never offered, from the list or from what was learned.
+const DISH = [[/كفت[هة]|kofta/, 'kofta'], [/طرب|\btara?b\b/, 'tarb'], [/كباب|kebab/, 'kebab'], [/سجق|sausage/, 'sausage'], [/شيش|طاوو[قك]|shish|tawook/, 'shish'], [/كبد[هة]|liver/, 'liver'], [/حواوش|hawawshi/, 'hawawshi'],
+  [/باني[هة]|\bpane\b/, 'pane'], [/صدور|breast/, 'breast'], [/ريش|\bribs?\b/, 'ribs'], [/نيف[هة]|\bnefa\b/, 'nefa'], [/استيك|steak/, 'steak'], [/موز[هة]|shank/, 'shank'], [/حمام|pigeon/, 'pigeon'], [/سمان|quail/, 'quail'], [/كوارع|kaware|knuckle|trotters/, 'kaware'],
+  [/(?:^|\s)فت[هة]|fatt/, 'fatta'], [/زباد|yogurt/, 'yogurt'], [/طحين|tahini|sesame/, 'tahini'], [/تومي[هة]|garlic/, 'garlic'], [/ملوخي|molokhia/, 'molokhia'], [/بامي[هة]|okra/, 'okra'], [/مسقع|moussaka/, 'moussaka'], [/بيبس|pepsi/, 'pepsi'], [/سفن|7\s?up/, '7up'], [/ميرند|miranda|mirinda/, 'mirinda'],
+  [/ميكس|\bmix/, 'mix']];
+const dishes = s => { const t = String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/[ًٌٍَُِّْ]/g, ''); return new Set(DISH.filter(([re]) => re.test(t)).map(([, k]) => k)); };
+function otherDish(name, no) {
+  const a = dishes(name), b = dishes(APEX_NAMES[String(no).trim()]);
+  return a.size > 0 && b.size > 0 && ![...a].some(x => b.has(x));
+}
 function knownNos(name, learned = new Map()) {
   const rice = riceItemNo(name);
   if (rice) return [rice];
-  return [...new Set([...(learned.get(key(name))?.keys() || []), ...(SEED[key(name)] || SEED_VARIANTS.get(variantKey(name)) || [])].map(x => String(x).trim()))];
+  return [...new Set([...(learned.get(key(name))?.keys() || []), ...(SEED[key(name)] || SEED_VARIANTS.get(variantKey(name)) || [])].map(x => String(x).trim()))].filter(no => !otherDish(name, no));
 }
-export { compareItems, wordScore, knownNos, SEED, WORDS, key as itemKey };
+export { otherDish, compareItems, wordScore, knownNos, SEED, WORDS, key as itemKey };
 

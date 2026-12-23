@@ -17,7 +17,7 @@ import { parseJson } from './order-match.js';
 import { deliveryPhone, deliveryLabel, deliveryCustomerName, withDeliveryPlaces, formatDeliveryAddress, compactDeliveryComment, deliveryNotes, apexText, splitDeliveryComment, applyChoiceWords } from './delivery-fields.js';
 import { parseApexCustomerNote, normArabic, guessApexItem, usefulCardNotes } from './apex-customer-notes.js';
 import { areaGroups, areaKey, areaInAddress, areaForBranch, PICKUP_AREAS } from './apex-areas.js';
-import { knownNos, itemKey, riceItemNo } from './items.js';
+import { knownNos, itemKey, riceItemNo, otherDish } from './items.js';
 import { APEX_NAMES, APEX_PRICES } from './menu-seed.js';
 import { APEX_SECTIONS } from './apex-sections.js';
 import { siteApexItems, wheelPrizeLabel } from './site-items.js';
@@ -931,6 +931,11 @@ function setup(app) {
           line.choiceKey = sha256(JSON.stringify([order.source, kind, parent, line.name, item.sizeOption || '']));
           const choices = [...(manual.get(line.choiceKey)?.keys() || [])].filter(no => apexName.has(no));
           if (choices.length) line.apex = choices.map(no => ({ no, name: apexName.get(no) }));
+          // Karim 12-24 (#3848 طرب written as كفتة): an item that is another dish than the line's name is dropped, wherever it was learned.
+          if (line.apex?.length) {
+            line.apex = line.apex.filter(x => !otherDish(line.name + ' ' + (line.nameShown || ''), x.no));
+            if (line.apexPick && !line.apex.some(x => x.no === line.apexPick)) delete line.apexPick;
+          }
           // Karim 11-16: a dish he confirmed (transfer-rules.js).
           // Karim 11-16 «اكيد الي قلته هو الي يمشي»: it comes before what staff chose or what was learned.
           { const no = itemRule(kind === 'item' ? item : { name: line.name }, order.source); if (no && apexName.has(no)) { line.apex = [{ no, name: apexName.get(no) }]; line.byRule = true; delete line.apexPick; } }
@@ -1070,6 +1075,7 @@ function setup(app) {
     if (!APEX_NAMES[itemNo]) fail(400, 'اختار صنف موجود على Apex');
     const rice = riceItemNo(line.name) || riceItemNo(line.nameShown);
     if (rice && itemNo !== rice) fail(409, 'اختار نفس نوع الأرز اللي العميل طلبه');
+    if (otherDish(line.name + ' ' + (line.nameShown || ''), itemNo)) fail(409, 'العميل طلب «' + (line.nameShown || line.name) + '» والصنف اللي اخترته «' + APEX_NAMES[itemNo] + '» طبق تاني. اختار نفس الطبق، ولو اتبدّل بالاتفاق مع العميل سجّل الأوردر بإيدك');
     const evidence = source + ':' + ref + ':' + b.line;
     await db.batch([
       db.prepare("DELETE FROM learned WHERE kind = 'transfer-item-choice' AND a = ? AND ref = ?").bind(line.choiceKey, evidence),

@@ -268,7 +268,7 @@ export const MENU_SEED = {
 "0109015"
 ],
 "lamb shank": [
-"0108010"
+"0105001"
 ],
 "large mixed grill platter": [
 "0109020"
@@ -427,6 +427,7 @@ export const MENU_SEED = {
 "0106025"
 ],
 "pepsi": [
+"0202001",
 "0202004"
 ],
 "pepsi can": [
@@ -445,10 +446,11 @@ export const MENU_SEED = {
 "0106005"
 ],
 "plain fattah": [
-"0115013"
+"0103006"
 ],
 "plain fatteh": [
-"0115013"
+"0103006",
+"0105006"
 ],
 "plain rice": [
 "0103007"
@@ -535,7 +537,7 @@ export const MENU_SEED = {
 "0101001"
 ],
 "tarab sandwich combo": [
-"0104003"
+"0104024"
 ],
 "tarb": [
 "0108005",
@@ -607,7 +609,7 @@ export const MENU_SEED = {
 "0103007"
 ],
 "yogurt salad": [
-"0101001"
+"0101010"
 ]
 };
 // أسماء أصناف Apex (Items، قراءة فقط 31-10-2026): رقم الصنف → الاسم، علشان الموظف يختار بالاسم مش بالرقم.
