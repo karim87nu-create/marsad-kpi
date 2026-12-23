@@ -262,7 +262,7 @@ function decideCore(o, x, fixBranch) {
   // choice needs a person: a paid order's gift instead of the discount (or keeping it for the next order), free items.
   else if (card.status === 'found') {
     const dirs = card.directives || [], money = dirs.filter(d => d.kind === 'percent' || d.kind === 'amount');
-    if (card.unrecognized || money.length > 1) why.push('ملاحظة بطاقة العميل مش واضحة');
+    if (card.unrecognized || money.length > 1) why.push('ملاحظة بطاقة العميل محتاجة موظف يقراها — المرصد مش قادر يحسبها');
     else if (dirs.some(d => d.kind === 'item')) why.push('بطاقة العميل فيها أصناف هدية — الموظف يختارها');
     else if (money.length && pay === 'paid') why.push('مدفوع وعلى الكارت خصم — العميل يختار هدية أو يتأجل للأوردر الجاي');
   }

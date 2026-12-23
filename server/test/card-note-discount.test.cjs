@@ -64,7 +64,7 @@ test('card note discount: cash takes it on Apex; paid needs a gift item worth ab
 
     // Two discounts on one card: not guessed — sent after «تواصلت مع العميل», with no discount taken.
     r = await as('POST', '/api/transfer/job', job(orders[3], 'cash', { ...card(orders[3]), approved: true }));
-    assert.equal(r.status, 409); assert.match(r.body.error, /قريتها/);
+    assert.equal(r.status, 409); assert.match(r.body.error, /مالوش حاجة على الأوردر ده/);
     r = await as('POST', '/api/transfer/job', job(orders[3], 'cash', { ...card(orders[3]), resolution: 'contacted' }));
     assert.equal(r.status, 200, JSON.stringify(r.body));
     p = (await payload(orders[3])).apexCustomerBenefit;

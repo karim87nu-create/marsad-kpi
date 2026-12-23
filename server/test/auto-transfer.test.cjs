@@ -76,8 +76,8 @@ test('auto transfer: decides only on certain orders and says why not', () => {
   assert.equal(cashDisc.ok, true, cashDisc.why.join()); assert.equal(cashDisc.body.apexNote.approved, true);
   assert.match(why({ payment: 'paid', ...cardOf([{ kind: 'percent', value: 10 }]) }), /يختار هدية أو يتأجل/);
   assert.match(why(cardOf([{ kind: 'item', name: 'رز' }])), /أصناف هدية/);
-  assert.match(why(cardOf([{ kind: 'percent', value: 10 }, { kind: 'amount', value: 20 }])), /مش واضحة/);
-  assert.match(why(cardOf([], { unrecognized: true })), /مش واضحة/);
+  assert.match(why(cardOf([{ kind: 'percent', value: 10 }, { kind: 'amount', value: 20 }])), /مش قادر يحسبها/);
+  assert.match(why(cardOf([], { unrecognized: true })), /مش قادر يحسبها/);
   assert.match(why({ apexCustomerNote: { status: 'none', checkedAt: new Date(NOW - 15 * 60000).toISOString() } }), /قراءة بطاقة العميل/);
   assert.equal(decide(base({ apexCustomerNote: { status: 'found', checkedAt: new Date(NOW - 60000).toISOString(), directives: [], text: 'عميل قديم', custNo: '7' } }), X).ok, true, 'a card with nothing to give');
   // 11-12 (ChatGPT, Karim): price differences no longer stop the transfer; the delivery one is noted as a warning.
@@ -161,7 +161,7 @@ test('auto transfer: trial only records, on sends as «المرصد آلي», a 
     assert.equal(r.mode, 'trial');
     const log = () => Object.fromEntries(t.app.db.raw.prepare('SELECT ref, decision, reasons FROM auto_transfer_log').all().map(x => [x.ref, x]));
     assert.equal(log()[ids[0]].decision, 'would', JSON.stringify(log()));
-    assert.match(log()[ids[1]].reasons, /مش واضحة/);
+    assert.match(log()[ids[1]].reasons, /مش قادر يحسبها/);
     assert.equal(log()[ids[3]].decision, 'would', 'cash + one clear card discount');
     assert.match(log()[ids[2]].reasons, /لسه ما اتعلمتش/);
     assert.equal(t.app.db.raw.prepare('SELECT COUNT(*) n FROM transfer_jobs WHERE state LIKE ?').get('auto_%').n, 0);
@@ -197,7 +197,7 @@ test('auto transfer: trial only records, on sends as «المرصد آلي», a 
     const live = (await admin("GET", "/api/transfer/live")).body, lv = id => live.list.find(x => x.ref === id);
     assert.equal(lv(ids[0]).state, 'apex'); assert.equal(lv(ids[0]).how, 'auto'); assert.equal(lv(ids[0]).by, 'آلي'); assert.equal(lv(ids[0]).apexNo, 701631);
     assert.equal(lv(ids[2]).state, 'claimed'); assert.equal(lv(ids[3]).state, 'writing');
-    assert.equal(lv(ids[1]).state, 'waiting'); assert.match(lv(ids[1]).why, /مش واضحة/);
+    assert.equal(lv(ids[1]).state, 'waiting'); assert.match(lv(ids[1]).why, /مش قادر يحسبها/);
     assert.equal(live.autoMode, 'on');
     // Karim 11-14: the home page and the day's report.
     const home = (await admin('GET', '/api/home')).body;
@@ -219,7 +219,7 @@ test('auto transfer: trial only records, on sends as «المرصد آلي», a 
     const alerts = t.app.db.raw.prepare("SELECT key, text, target FROM telegram_log WHERE kind = 'autoWaiting'").all();
     assert.equal(alerts.length, 1, JSON.stringify(alerts));
     assert.equal(alerts[0].key, 'autoWait:talabat:' + ids[1]); assert.equal(alerts[0].target, 'online');
-    assert.match(alerts[0].text, /مش واضحة/);
+    assert.match(alerts[0].text, /مش قادر يحسبها/);
     assert.equal(t.app.db.raw.prepare('SELECT COUNT(*) n FROM transfer_jobs WHERE ref = ? AND state = ?').get(ids[2], 'claimed').n, 1, 'the claim stays');
     // جروب المتابعة: what needs him once, and the day's report after 2:15 ص.
     t.app.db.raw.prepare("INSERT INTO settings (key, value) VALUES ('telegram_manager_chat_id', '-100')").run();

@@ -1147,7 +1147,7 @@ function setup(app) {
       const isAcknowledged = sameCard && (clientCard.approved === true || resolution === 'contacted');
       const money = verifiedCardNote.directives.filter(x => x.kind === 'percent' || x.kind === 'amount');
       const unclear = verifiedCardNote.unrecognized || money.length > 1;
-      if (unclear && !(sameCard && resolution === 'contacted')) fail(409, 'ملاحظة بطاقة العميل مش واضحة — اقراها وعلّم على «قريتها»');
+      if (unclear && !(sameCard && resolution === 'contacted')) fail(409, 'المرصد مش قادر يحسب ملاحظة بطاقة العميل: لو العميل ليه خصم سجّل الأوردر بإيدك، ولو مالوش علّم على «مالوش حاجة على الأوردر ده»');
       if (verifiedCardNote.requiresReview && !isAcknowledged) fail(409, 'لازم تأكيد خصم وأصناف بطاقة العميل قبل تنفيذ الأوردر');
       const itemsBase = clean.reduce((sum, x) => sum + (x.free ? 0 : (Number(APEX_PRICES[x.itemNo]) || 0) * x.qty), 0);
       const discountWorth = money.length === 1 ? Math.round((money[0].kind === 'percent' ? itemsBase * money[0].value / 100 : money[0].value) * 100) / 100 : 0;
