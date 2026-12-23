@@ -107,6 +107,40 @@ function setup(app) {
   const names = async () => new Map((await db.prepare('SELECT id, name, employee_code, active, deleted_at FROM employees').all()).map(e => [e.id, e]));
   // Events of many sessions in one query, grouped by session.
   const bySession = rows => { const m = new Map(); for (const e of rows) { if (!m.has(e.session_id)) m.set(e.session_id, []); m.get(e.session_id).push(e); } return m; };
+  // Karim 12-24 (full review; 503 at 17:00–19:30): the open day was worked out from every signal of the day (27,000 rows) on each refresh,
+  // and the live view from the last 4 hours (9,000 rows) every 5 seconds. Signals are only ever added, so this copy keeps the ones of
+  // the sessions it needs and reads only what is newer. A settled day is not kept here (its result is cached by day()).
+  // Every request does its own reads (one that is cut off must not hold the others); what it read is added in one step, never twice.
+  const kept = { maxId: null, sessions: new Map() };
+  const inOrder = (a, b) => a.occurred_at - b.occurred_at || a.id - b.id;
+  async function openEvents(ids) {
+    const at = Date.now(), out = new Map();
+    if (kept.maxId == null) { const m = (await db.prepare('SELECT MAX(id) m FROM events').get())?.m || 0; kept.maxId ??= m; }
+    else if (kept.sessions.size) {
+      const fresh = await db.prepare('SELECT * FROM events WHERE id > ? ORDER BY id').all(kept.maxId), unsorted = new Set();
+      for (const e of fresh) {
+        kept.maxId = Math.max(kept.maxId, e.id);
+        const s = kept.sessions.get(e.session_id); if (!s || e.id <= s.lastId) continue;
+        if (s.rows.length && inOrder(s.rows.at(-1), e) > 0) unsorted.add(s);
+        s.rows.push(e); s.lastId = e.id;
+      }
+      for (const s of unsorted) s.rows.sort(inOrder);
+    }
+    const missing = ids.filter(id => !kept.sessions.has(id));
+    for (let i = 0; i < missing.length; i += 40) {
+      const part = missing.slice(i, i + 40), known = kept.maxId;
+      const got = bySession(await db.prepare('SELECT * FROM events WHERE session_id IN (' + part.map(() => '?').join(',') + ') ORDER BY occurred_at, id').all(...part));
+      for (const id of part) {
+        const rows = got.get(id) || [];
+        // Another request moved past newer signals meanwhile: this list may miss them later, so it serves this answer only.
+        if (kept.maxId === known && !kept.sessions.has(id)) kept.sessions.set(id, { rows, lastId: rows.reduce((m, e) => Math.max(m, e.id), 0), used: at });
+        else if (!kept.sessions.has(id)) out.set(id, rows);
+      }
+    }
+    for (const id of ids) { const s = kept.sessions.get(id); if (s) { s.used = at; out.set(id, s.rows.slice()); } }
+    for (const [id, s] of kept.sessions) if (at - s.used > 30 * 60000) kept.sessions.delete(id);
+    return out;
+  }
   const sessionRow = s => ({ id: String(s.id), employeeId: s.employee_id, extension: s.extension, issuedAt: s.issued_at, lastSeen: s.last_seen, expiresAt: s.expires_at,
     revokedAt: s.revoked_at ?? null, reason: s.revoke_reason || null, workStartedAt: s.work_started_at ?? null });
 
@@ -122,13 +156,13 @@ function setup(app) {
     const settled = now >= w.end + 12 * 3600000;
     const key = (settled ? [date, h.key, dec.m, asg.m, asg.n, rosterSig, 'settled'] : [date, ev.m, ses.m, ses.n, h.key, dec.m, asg.m, asg.n, rosterSig, Math.floor(now / 5000)]).join('|');
     if (cache.has(key)) return cache.get(key);
-    const [people, rows, allEvents, decisions, samples, agentDay] = await Promise.all([names(),
+    const [people, rows, settledEvents, decisions, samples, agentDay] = await Promise.all([names(),
       db.prepare('SELECT * FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ? ORDER BY issued_at').all(w.end, from),
-      db.prepare(`SELECT * FROM events WHERE session_id IN (SELECT id FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ?) ORDER BY occurred_at, id`).all(w.end, from),
+      !settled ? null : db.prepare(`SELECT * FROM events WHERE session_id IN (SELECT id FROM employee_sessions WHERE issued_at < ? AND COALESCE(revoked_at, expires_at) > ?) ORDER BY occurred_at, id`).all(w.end, from),
       db.prepare(`SELECT d.* FROM shift_decisions d JOIN employee_sessions s ON s.id = d.session_id WHERE s.issued_at < ? AND COALESCE(s.revoked_at, s.expires_at) > ? ORDER BY d.decided_at`).all(w.end, from),
       db.prepare('SELECT observed_at, waiting, longest_wait FROM live_snapshots WHERE observed_at >= ? AND observed_at < ? ORDER BY observed_at').all(w.start, w.end),
       db.prepare('SELECT data, at FROM agent_days WHERE date = ?').get(date)]);
-    const grouped = bySession(allEvents);
+    const grouped = settled ? bySession(settledEvents) : await openEvents(rows.map(s => s.id));
     const sessions = [], spans = [], calls = [], breakEvents = [], breakStarts = [], logins = [];
     for (const s of rows) {
       const events = grouped.get(s.id) || [], sp = spansOf(s, events);
@@ -388,13 +422,9 @@ function setup(app) {
     const today = businessDay(now), w = dayWindow(today);
     const latestSql = 'SELECT s.*, (SELECT d.action FROM shift_decisions d WHERE d.session_id = s.id ORDER BY d.id DESC LIMIT 1) AS shift_decision FROM employees e JOIN employee_sessions s ON s.id = (SELECT id FROM employee_sessions x WHERE x.employee_id = e.id ORDER BY issued_at DESC, id DESC LIMIT 1)';
     const [people, latest] = await Promise.all([names(), db.prepare(latestSql).all()]);
-    // Recent events of today's latest sessions, through the (session_id, occurred_at) index, 40 sessions per query.
+    // Recent events of today's latest sessions (kept in this copy, only the new ones are read).
     const wanted = latest.filter(s => (s.revoked_at ?? s.expires_at) >= w.start), from = new Map(wanted.map(s => [s.id, Math.max(s.issued_at, now - LIVE_WINDOW_MS)]));
-    const chunks = [];
-    for (let i = 0; i < wanted.length; i += 40) chunks.push(wanted.slice(i, i + 40));
-    const recentRows = (await Promise.all(chunks.map(part => db.prepare('SELECT * FROM events WHERE session_id IN (' + part.map(() => '?').join(',') + ') AND occurred_at >= ? ORDER BY occurred_at, id')
-      .all(...part.map(s => s.id), Math.min(...part.map(s => from.get(s.id))))))).flat().filter(e => e.occurred_at >= from.get(e.session_id));
-    const recent = bySession(recentRows);
+    const recent = new Map([...await openEvents(wanted.map(s => s.id))].map(([id, list]) => [id, list.filter(e => e.occurred_at >= from.get(id))]));
     const out = [];
     for (const [id, e] of people) {
       if (!e.active || e.deleted_at) continue;
