@@ -3,7 +3,1006 @@ import { NAMES } from './arabic-names.js';
 // out «عبد الرهمان», «Nour Eldin» «نور علاء الدين», «Samia» «سامي»). Names only: addresses and notes stay in translate.js.
 // The order: what staff taught → this list → the older list → a name put together (عبد/ال/أبو/الدين/الله) → a spelling with
 // letters left out → two names stuck together → spelled out. A close spelling never turns into another person's name.
+// The first part is Karim 12-24 («شوف أسماء العملاء آخر 4 أيام»): read against 20,600 real customer names, it wins over the lines after it.
 const LIST = `
+عطا atta ata
+رحمن rahman rhman rahmn
+لطيف latif latef lateef
+عبدالعال abdelal abdulal
+عبدالله abdulloh abdalluh abduallah abdallh
+عبدالسلام abdesalam
+عبدالرحمن andulrahman abdorahman abdelhrman
+عبدالحميد absulhamid adbelhamid
+عبدالجبار absuljabbar abduljabbar abdeljabbar abdelgabbar
+عبدالحكيم abdelhk
+عبداللطيف ablatef
+ماريو mario
+ميدو mido medo mido7
+خاطر khater khatir
+مهران mahran
+سري serry serri seri sery
+عمارة omara emarah
+الألفي elalfy
+ألفي alfy alfi
+جادو gado
+مادونا madonna madona
+ماريان marianne
+كوكي koky koki
+العوضي elawady alawady
+كاريمان kariman karimaan
+وئام weam wiam weaam
+صليب salib saleeb saliib
+سعيد saed saaid
+نوفل nofal noufal nawfal
+بسملة basmala basmalla
+راضي rady radi raady
+نونا nona nonna
+محمد mahmd mohd mahmed mahamed mhamed mwhamed mohammmad muhammmad mahamat mohhamed mmohamed
+حبيبة habeba habeeba habebaa
+نايف naif naiif nayef nayf
+أنصاري ansary ansari
+الأنصاري alansary alansari elansary
+إلياس elias
+وعد waed
+مدني madany madani medani
+ماضي mady maady
+كارين karen karin
+مروان marawan
+باشا basha pasha
+والي wally waly wali
+آلاء aalaa aalaaa
+روني rony ronny
+هيكل heikal haikal hekal hikal
+بغدادي baghdady baghdadi boghdady boghdadi bughdadi
+بكير bakir bakeer bakier
+بيبو bebo bibo
+فخر fakhr
+نونو nono nounou
+فواز fawaz fawwaz
+أنور anwer
+بدران badran
+إيثار ethar ithar
+برسوم barsoum barsom
+شلتوت shaltout
+مقصود maksoud maqsoud maksod
+ستار sattar
+إميل emil emile emeel
+بودي body boody boudy
+عارف aref arif
+روكا roka
+لولا lola lula
+جو joe joo jo
+زيان zayan
+جوجو jojo gogo jogo
+مورا mora
+باكينام pakinam bakinam
+شبراوي shabrawy shabrawi
+بشرى boshra boushra bushra bushraa
+لولي loly loli lolly
+ميلاد melad milad meelad miled
+مومو momo
+صديق siddig siddik siddiq seddik sedik seddiq saddik saddiq sedeeq sadeeq
+حسين hussen hosen
+ماجد magued majed maged
+رولا rola
+ناجح nageh nagih
+سفيان sofian sofyan soufian sufian sofyane
+عرابي orabi oraby aoraby
+دهب dahab
+خان khan
+لولو lolo lulu
+دودو dodo dudu
+إيريني ereny eriny ireny irini erini
+مي maii maie maay may mai
+وجيه wageh wajih wageeh wagieh wagih
+موريس maurice moris mories
+باهي bahi bahey bahy baahy
+ميمو mimo memo
+جيسي jessy jessie jassy
+باقي baky baki
+ضرغام dorgham dergham durgham dargham
+فدوى fadwa
+جبالي gebaly gabaly gebali jabali
+موها moha
+نافع nafea nafie nafeaa nafe3
+عبادي abady abadi
+مندو mando
+سجى saja saga sagaa
+الأزهري elazhary alazhary elazhari
+أزهري azhary azhari
+إيناس enass
+نينا nina
+جنى gana
+أندي andy
+برنس prince prins princ
+البرنس elprinc elprince
+صواف sawaf sawwaf
+ميري mery merry
+جاويش gawish gaweesh gaweish
+قناوي kenawy qenawy kenawi qenawi kinawy
+مشعل mashaal mashal meshaal meshal mishaal
+مصلح mosleh moslih musleh
+همسة hamsa hams
+بيشو besho bisho
+شامل shamel
+ياسين yassen yasen yasein yassein
+بشير basher
+عرفان erfan irfan
+الدكروري eldakroury eldakruryy eldakrory
+دكروري dakroury dakrory dakrouri
+مهاب muhab mohaab
+إمبابي embaby imbaby embabi
+شوشو shosho
+شادن shaden shadin
+هدير hader
+العلماء elolama
+نبي nabi naby
+هيدرا hedra hidra
+عدي oday odai odayy udai uday
+فرج farg faraj
+صبان sabban
+نيرفانا nervana nirvana nerfana
+بشاي bishay beshay beshai
+سلافة solafa sulafa
+زيدان zidane zidan zedan ziedan zeidan
+فريد fared faryd
+طعيمة toema toaima toeima taima tuaima tooema
+شاهين shahine shaheen shahien
+وليد waled walied
+بشارة beshara bishara bechara bshara
+هجرس hagras hagrass
+إيمان imane
+مطر mattar matar
+جيجي gigi
+نوار nawar nawwar
+مهرة mohra muhra mahra
+مارتن martin
+الأشقر elashkar elashqar alashkar
+أشقر ashkar ashqar
+غفار ghaffar ghafar
+توكل tawakol tawakkol tawakul
+سعفان saafan safan
+سدرة sedra sidra
+نيمو nemo
+نودي nody noudy
+غزاوي ghazzawy ghazawy ghazzawi
+مهيتاب mahetab mahitab mahytab mahetap
+بشار bashar
+فرحة farha farhaa
+ساجدة sagda sajda sajida
+شحات shahat
+الشحات elshahat alshahat
+عهد ahd
+تيري terry
+كوكو koko
+منسي mansy mansi
+بكار bakkar bakar
+بلتاجي beltagy beltagi
+باكر baker
+عايش ayesh aaesh
+جريس grace
+عودة ouda oda auda awda
+عويضة eweda ewedah oweda ewide ewaida
+رازق razek
+نجدي nagdy nagdi
+إدريس idris idriss edris idrissa
+كبش kabesh kabsh
+حسونة hassouna hassona hasouna hassuna
+زكري zekry zikry zekri
+غالب ghaleb ghalib
+هانم hanem
+غنيم ghonem ghoneim ghonaim ghoneem ghonim ghunaim ghoniem
+جودت gawdat
+هويدا howaida huwaida hewaida hwaida howayda
+شدوى shadwa
+بيبرس babers bebars baybars bibars
+جايدا jayda jaida
+مقلد maklad makled meklad mokled miklad
+جود joud jood
+مفتاح moftah muftah meftah
+حلاوة halawa
+أبو\u00a0العيش aboueleish aboeleish abouelesh
+بسيسو bseiso bsiso besiso
+مودي mody moudy moody
+عبدالمجيد abdulmajeed abdelmegid abdelmegeed
+نزار nezar nizar
+أرميا armia ermia
+غندور ghandour ghandoor
+سمسم smsm semsem simsim
+ديدا dida
+عبودة aboda abouda
+عبودي abodi aboudy aboudi abody
+شريف shiref shrif shrief shereif
+جورج georges george gorge
+ريمان reman riman
+مرجان morgan
+بشر besher
+مجيد mageed majeed
+واحد wahed
+شامة shama
+طايل tayel tayil
+محمود mahmoued mahmoudd
+توتي toty toti
+رودي rody
+سند sanad
+عنبر anber anbar
+شرابي sharaby sharabi
+وهاب wahab wahhab
+شهدان shahdan
+عليوة elewa eliwa oliwa eleiwa
+زهني zohny zehny
+شيري shiry shery sherry cherry cheri
+توتو toto
+نجيب nageb nagiub naguib nagib nageeb negib nageib naguieb najib
+تمراز temraz timraz
+غصون ghoson ghosoun ghusoon ghosson ghusun
+بنيامين benyamin benjamin beniamin benyameen
+العمدة elomda
+عمدة omda
+سرايا saraya
+هليل heliel hilail helail heleil hlel
+سعدني saadny saadany saadani sadany saadni
+السعدني elsaadany alsaadany alsadany elsadany elsaadny elsaadani
+هندام hindam hendam
+هباني habbani habani
+وحش wahsh
+كاي kay
+ويلي willy
+واكد waked wakid
+مخاليف makhalif
+عاصي assi assy asy asi
+العاصي elassi alassi
+مزروع mazrou mazrouh mazroua mazroue
+حتحوت hathout hathoot hat7out
+حكيم hakem
+يكن yakan
+معتصم mutasim motasem moutasem moatasem mutassim muatasim
+صقر saker saqer sakr sakkr
+أبو\u00a0عقيل aboakil
+عقيل okiel okeel akeel aqeel oqail ogail
+قطامي kotamy
+روما roma
+بجوري bagoury bagouri bagory
+مهتدي mohtady mohtadi
+نبهان nabhan
+سونيا sonya sonia
+ميخا mikha mekha
+رافائيل rafael raphael rafaeel
+هويدي howaidy hewedy hewedi howedy hewidy
+جبرة gabra
+هندي hindy hindi hendy
+كرماني karamany
+ندى nda
+مخلوف makhlouf makhlof
+صبح sobh
+خوري khoury khouri khory
+فاخوري fakhoury
+نورين nourine
+ميخائيل mikhail mekhaeil mekhail mikhaiel
+سنبل sonbol sonbl sunbul
+فتحي fathe fathey fatehy fathii
+جليل galil
+زعفراني zaafarany zafarany zaafarani
+صوابي sawaby
+مصطفى mostsfa mostafaaa mosatafa mostapha mustafaa moustapha
+زردق zordok zordoq
+عجلان aglan ajlan
+إسطفانوس estafanous stefanous estefanos
+دعاء douaa duaa doaaa
+ريمون remond remon raymond raimon
+كركور korkor karkour korkour
+جاهين jahien gahin gaheen jahin
+زيتون zaitoun zaytoon zeitoun zaytoun zayton
+فاخر fakher
+متى matta
+رحاب rihab
+نسرين nissren nesren nisren nessreen nisreen nesreen nesrine nesrin
+القللي elkolaly elkolally
+قللي kolaly
+واصف wassif wasef wasif wassef
+خالد kahled khaledd khald
+روشان roshan
+عراقي eraky eraki iraqi iraki
+منة menaa
+بندق bondok bondoq bonduk
+معلوف maalouf
+أبو\u00a0جبل abogabal abougabal
+شانتال chantal
+أنسي onsy
+رواني rewany
+زيكو ziko
+مادو mado
+رفعت reffat refaat rifat
+دحروج dahroug dahrog dahroog
+صيام seyam siam siyam siyaam
+غنيمي ghoneimy ghonaimy ghonimy ghoneimi
+تيفا tefa
+لؤي loay louay luay loai
+كيلي kelly
+ميا mia
+دراز draz deraz
+بهجة bahja bahga
+أديب adeeb adib
+هنداوي hindawi hendawy hindawy hendawi
+نينو neno
+بيروت bayrout
+كيرو kero kiro
+بابكر babiker babikir babikr
+سهيل sohil sohail suhail soheil
+سليمان sulemann solaiman soulayman solimaan
+سماك samak
+غلاب ghallab
+بابلي bably
+خليفة khalefa khalifa khaleefa
+شمعة shamma shammaa
+جباس gabbas
+نوران nourane
+فريج frieg freig
+يسر yousr
+واصل wassel wasel
+بريك breik breek
+نسان nassan
+كيرا kira
+مطاوع metawea metawie metawei metawaa metwaa
+شوربجي shourbagui shorbagy shorbagi shourbagy
+أبو\u00a0عوف abououf aboaouf abouaouf
+دقاق dakkak
+هوبا hooba
+شلش shalash
+أغا agha
+العزيزي elazizi elazizy
+عزيزي azizi
+راجية ragia ragya
+سويدان swidan sweedan swedan suwaidan swidaan
+تمساح temsah temsa7
+درويش darwesh darwish darweesh darweish darwiish
+نير nayer nayyer
+حميدة hemeda hemida hmeda hameda hemeida
+سوزي suzy suzi
+ميار miar
+يسى yassa
+نسيم nassem nassim
+فرغل farghal
+ماجو mago
+أول auwal
+طلبة toleba tolba
+طراف tarraf taraf
+أنطوني antony anthony
+ماجي magui magy maggy
+عباسي abbassi abbasi abassi
+ناش nash
+دوسري dossary dosary dosari
+كينج king
+كامل kamil kaamel kamel
+كميل kameel
+شيرازي sherazy shirazi
+برناوي barnawi
+دهماني dahmani
+دمراوي damarawi
+مارثا martha
+إيزيس izis isis
+منذر munzer monzer monther munther
+لمار lamar
+كومي komy komi
+ميادة maiada maiyada mayada mayadah
+إكرامي ekramy
+رونا rona
+رباح rabah
+سعادة seada saada
+نائل nael
+أرسلان arslan aslan
+جنيدي genedy geneidy guenedi goneidy gneidy
+خطوة khatwa
+تيمور taymour teymour taimour
+سكري sokary sokkary sukkary
+الجبل elgabal
+دغيم degheim
+زويل zowail zewail
+وفدي wafdy
+مبروك mabrok mabrouk mabrook
+منصور mansor
+جبارة gobara gebara gabara
+نجار ngar
+غويبة ghoweiba ghowaiba
+كيمو kemo kimo
+داهر daher
+كمال kmal kamaal
+دبور dabbour dabour
+عيسى eissa issa essa isa eisa esa
+أحمد ahmeed ahamd ahmedd ahemd ahmmed ahmee amed ahme aahmed
+أمينو aminu
+صفوان safwan
+عمر omr omer umar omaar 3omr
+أولجا olga
+ريس rayes rayyes
+رواش rawash
+عائشة ayesha aisha aysha aicha aesha
+سلمي selmy
+زيني zeiny zainy zeini zieny zaini
+شعث shaath
+نوشي noshy
+دعبس deabes deebes daabes daabisse
+أناستاسي anastassi
+كارلو carlo
+نواف nawaf nawwaf naouaf
+زهدي zohdy zohdi
+تسبيح tasbeeh tasbih tasbeh
+ممدوح mmdoh mamdoh mamdooh mamdouhh
+حشيش hashish
+أكرم akrm
+رايا raya
+حسنين hassanen hasanen
+أسمر asmar
+الأسمر elasmar alasmar
+أشرقت ashrakat ashrkat ashrakt ashraqat ashraket
+زعرور zaarour
+ناني nany nani
+لويس louis lewis
+فارس farse fares
+شاهي shahy shahey
+غنيمة ghonima ghoneima ghanima
+إيلاريا elaria ilaria
+رفقة refka rofqa refqa
+ليان layan lyan
+مسلم mosalam mosallam mesallam mousalam
+شرارة sharara
+خضر khadr khoder khedr khidr khodr
+إسراء isra essra esraaa
+كنزي kinzy kenzy kenzi kinzi
+جبران gobran gibran
+سكر soker sokar sukkar
+وديع wadea wadie wadee3 wadeea wadiaa
+ناتاليا natalia
+حراس harras
+معن maan
+دام dam
+عماد amd emaad amad
+وفيق wefik
+حسن hassn hassen hassann hsn hasn
+علوان elwan olwan
+صهيب sohip sohaib soheeb suhaib sohayb
+خضير khodeir khodair khudair khodier
+طهطاوي tahtawy tahtawi
+سمنودي samanoudy
+صفتي safty safti
+قطبي kotby
+سبكي sobky sobki
+مسلمي mesallamy mosallamy mesalamy
+مقدم mokadem mokadam moqadem mokaddem
+مهندس mohandes mohands
+شعشاعي shaashaey
+تهامي tohamy tohami tuhami
+طويل taweel tawil tawel tawiel
+أمين amien amen
+سلاب sallab
+جنايني ganainy ganayny genainy ganaini
+حصري hosary husary hosari
+رزاز razzaz
+رصاص rasas rassas
+سمري semary samary
+سحيمي sehemy sehaimy sohaimy
+ضبع dabaa dabea eldabe3
+الضبع eldabaa eldabaah
+منعم monaem moneam menam moneim monam moniem monem
+ماحي mahy
+مراسي marasy
+مرسي morsy morsi moursy mursi moursi mursy
+بحيري behery beheiry behairy behiry behiri behary bihery behehry
+حضري hadary hadry
+شحري shahry
+معداوي maadawy maadawi
+سيد sayd sied
+السيد elsayd alsayd elsayid elsaiyed
+شاعر shaer shaar
+الشاعر elshaer alshaer elshaar
+الشعاري elshaari
+شعشوع shaashoua
+جعلي gaaly gaali
+الجعلي elgaaly elgaali
+الهبا elhabbaa
+حدبة hadba
+الديري eldeery
+طيار tayar tayyar
+كحلاوي kahlawy kahlawi
+حملاوي hamalawy hamlawy
+فاهم faahem
+فحل fahl
+موجي mogy mougy mogie mougi
+قهوجي kahwagy kahwagi ahwagy qahwagi
+قليوبي kaliouby kalioubi kalyoubi qalyoubi kaliuby
+صايغ sayegh saigh sayigh saygh
+أفوكاتو avokato avocato
+كشلان kashlan
+كشري koshary
+زواهري zawahry zawahri zawahiri
+رومي roumy
+الدريوي eldreawy
+بارودي baroudy baroudi
+بترولي betroly
+بطراوي batrawy batrawi
+بقطر boktor boctor bokter
+بطل batal
+سنوسي senousy senoussi sanousi
+سقاف sakkaf
+دندراوي dandarawy dandrawy
+عبسي abssy absy absi
+عبثاني obthany
+العبثاني alobthany
+عيسوي essawy eissawy esawy essawi issawi
+الشيخة elshikha
+شامخ shamekh shamikh
+شباسي shabassy
+طبال tabbal
+شوري shoury shory
+شورى shora shoura
+سبيع sebea sebaa
+سباعي sebaie sebaay
+سمرة samra
+شمري shammary shammari
+حمدان hamdan hamadan
+حماد hammad
+حمدين hamadien hamdien
+همداني hamadany
+حلمي helmi hilmy
+حموري hamory hamoury
+حالم halem
+هالة halla hala
+حشاد hashad hashhad
+أصيل aseel asil
+أبو\u00a0دنيا abodonia aboudonia abudonia
+أبو\u00a0كيلة abokila aboukila
+أبو\u00a0شعيشع abousheisha
+أبو\u00a0الغيط abulgheit aboelgheit abouelgheit aboulgheit
+أبو\u00a0مسلم aboumoslem abomoslem aboumosallam abomosalam
+أبو\u00a0حسين abuhussein abohussein
+أبو\u00a0سن abusin abosen
+أبو\u00a0الفتوح aboufotouh abofotoh
+غيط gheit
+جبري gabry gabri gapry
+مجدي magdii magdy majdi
+مجد majd
+مرعي mariee maree marey maraay mariey
+مرزوق marzok marzouk marzouq
+محروس mahroues mahrous mahrouss
+متري metry mitri
+مطرة matra
+مهابة mahaba
+مرمي marmy
+مرشدي morshidi
+مهدي mehdi mehdy
+مكاوي mekkawy mekawy mekkawi
+مستكاوي mestekawy mistikawy
+مالح maleh
+الملاح elmallah almallah elmalah
+ملاح mallah
+موهوب mawhoub
+نافدي nafdi
+نحلاوي nahlawy
+نسر nesr
+نصير nosseir nosair nossair nosier noseir noser nosser nusair nossier
+نمير nomair nomeir numair
+نمرسي nomrosy nomrossy
+نعماني nomany nomani noamany
+نعمان noaman nouman numan noman
+نشار nashar nashaar
+نويشي newishy neweshy
+نواصرة nawasra
+نعمة neama nema naama neima
+نعيم naeem naim naiem
+نجاح nagah najah
+فلسطيني flsteny falasteny palestiny falastini
+فخري fakhri fakhry
+فايق faek fayek faeq faiq fayeq
+فيصل faisal feisal faysal fisal
+فودة fouda foda fodah foudah
+فوزي fwzy fawzi fouzy
+فضل fadl
+فلاح fallah
+فراج farrag
+فرحات farahat farhat
+فرحانة farhana
+فرحاني farhani
+فاطمة fatmaa fatema fatima
+فيتوري faytouri
+قاسم kassem qasim qassem kasem kasim
+قداح kaddah kadah
+قبضة qabda kabda
+قوجي kougy
+قوي kawi
+كارم karem
+كريم kariem kareim kreem kareeem
+الكريم elkarem elkarim elkareem
+كنعان caynaan kanaan canaan kenaan
+كعب kaab
+كتامي katamy
+كاتب kateb katib
+كرملاوي karmalawy
+كرموز karmoose karmouz karmooz
+كشتي keshty
+كروز cruz
+كاميليا camellia kamelia camelia
+كاميل cammile camille kamille
+كريستينا chirstina christina cristina kristina
+كندة kenda
+كوثر kawther kawthar kauthar
+لميس lamees lamis lameis
+لوجين lujaina logina logyn logine loujain lojain lojayn
+لينا lena leena
+ليلي lily lilly lili
+ليندا linda
+لوتس lotus
+لطفي lotfe lotfi lotfy loutfy lutfi loutfi
+لمعي lamey lamei lamie
+مقبل mokbel mokbil mukbil
+مديح madeeh
+مروة marwaa marwah
+ميساء maysa maissa mayssa maysaa
+ميرام miram
+مرام maram
+مازن mazzen
+محي mohy mohi mohey mohie
+مهند mohanad mohaned mohanned mohannad muhannad mohand
+مختار mokhtar mohktar mukhtar moktar mokhtaar
+مرتضى mortada murtada mortadha
+موسى mousa moussa musa mosa moosa
+معوض moawad moawwad mowad moawed
+معاذ moaz moaaz muaz moaath muath mouaz
+معز moez moeiz
+منتهى montaha muntaha
+منير mounir moneer monir munir mouner monier mounier
+مؤمن moamen momen moemen moumen mo2men
+منى monaa mouna
+موني moony
+مهيب mohib mohieb
+موفق mowafak mowaffak
+هبة heba habaa
+هشام hisham hesham hishan hicham heshaam
+خميس khamis khamees khames
+هنيدي heneidy hneidy
+هنيش hnish hneish
+هواري hawwary
+هراوي herrawy herrawi harrawy
+الهراوي elherrawy
+هايدي haidy haidi heidi haydi haidee hydi
+هيثم haitham haytham haissam haithem hitham haisam
+حازم hazem hazim
+حاتم hatem hatim
+حامد hamed
+حميد hameed hamid
+حسناء hassnaa
+حسب hasab hassab
+حسبو hasabo
+حجازي hegazy hegazi higazy higazi hejazi hijazi hegazii
+حجاج haggag hagag hajjaj
+حجاوي heggawi heggawy
+هدهود hodhod hadhoud
+هويس hewis
+داليا dalia dalya dahlia daliaa
+درديري dardery dardiry
+دياب diab diaab dyab deyab
+دولت dawlat
+ديمة deema dema
+ديما dima
+ضياء diaa dia deyaa diya
+ضياء\u00a0الدين diaaeldin diaeldin diaaeldeen
+رنيم ranim raneem
+رفيق rafiik rafik rafeek rafiq
+ربيع rabei rabie rabea rabee
+رشيدي rashidy rashidi
+رحيمي rahimi
+رؤوف raoof
+رزق rizk rzk rizq rezk rezq
+رقية ruqia
+رجاء ragaa ragaaa
+رضا redaa
+رضوى radwa radwaa
+ريحان rihan rehan rayhan
+ريهام riham reehaam
+رهف rahaf
+رسلان raslan
+رباب rabab
+رفيدة rofaidah
+ريان rayyan
+روضة roda rawda
+رودينا rodina rodyna rodayna rodaina rodeina
+روجينا rojina rogina rojeena
+رخاوي rakhawy
+سالي sally saly
+سميرة samera
+سمير sameer
+سامر samer saamer
+سجاد sagad
+سماحي samahy
+سراج serag siraj sirag seraj
+سرور sorour soror srour surour seror
+سعودي seoudy saoudy
+سليم sleem slim sliem
+سوهاجي sohagy
+سنهوري sanhoury
+سويلم sweilam swilam swelam swilem
+السجاعي elsegaey
+سحراوي sehrawy sahrawy
+سيف seif sayf saif seef
+سيوفي sayoufy siofy
+سلامون salamon
+شاكر shaker shakir
+شبانة shabana shaabana
+شبيني chebiny shebiny shebini
+شبيك shabaik shobaik shobeik
+شربيني sherbeny sherbeeny sherbini
+شحاتة shehata shihata shhata shehataa shehatah
+شعبان shabaan shaaban shaban shaabaan
+شعلان shalan shaalan shalaan
+شعراوي sharawy shaarawy sharawi shaarawi
+شلبي shalaby shalby shalabi chalabi chalaby shalbi
+شمس shams
+شناوي shenawy shennawy shenawi
+شنب shanab
+شوقي shawky shawki shawkii shawqy shoky shouky
+شوبكي shobky shobaky shobaki shoubaky
+شوبري shobary shobry shoubary
+الشوبري elshobary elshobry elshoubary
+شويخ shewikh
+شويمي shwemy
+شيال shayal shayyal
+شهاوي shahawi
+شيمي shemy
+شيماء shaimaa shimaa shaymaa shaima shima shimaaa
+شهيرة shahira
+شذى shaza shatha
+شريهان sherihan sherehan
+صبري sabry sabri sapry sapri
+صدقي sedky sedki sidky sidki
+صلاح salah salaah
+صديقي siddiqi siddiqui
+صنديد sandid
+صاوي sawy
+ضاحي dahy dahi dahey
+طارق tarek tarik tareq tariq tareek tarec
+طوخي tookhy
+طنطاوي tantawy tantawi
+طه taha
+طاحون tahoun tahon
+طولان toulan
+عادل adel adil aadel
+عاشور ashour ashor
+عبد abd
+عبيد ebeid ebid obaid obeid ubaid
+عبادة ebada obada
+عبلة abla
+عبير abeer abir
+عثمان osman othman ottman usman uthman
+عجيزة ageeza agiza
+عدلي adly adli
+عرفات arafat
+عرفة arafa arafah
+عزب ezzab azab
+العزبي elezaby elezabi elazaby elezzaby
+عزبي ezaby ezabi
+عسكر askar
+عساكر assaker asaker
+عصار assar
+عطية attia atiya atia ateya attiya ataya attaya
+عبدربه abdrabou abdrabo abdraboh abdrabbo
+عقاد akkad akad akaad aqqad
+عقبة okba
+عكاشة okasha
+علام allam alam
+عمار ammar amar
+عمروسي amroussy
+عمري amri omari omary amry emary
+العمري elemary alemary elomary alomary elamry alamri
+عنتر antar anter
+عنزي enezi anazi enzi
+عوف auf aouf
+عيد eid eed
+عياد ayad ayyad
+عيوشي ayoushy
+غازي ghazy ghazi
+غزال ghazal 8azal
+غنام ghannam ghanam
+غانم ghanem ghanim
+غيطاني ghitany ghitani ghetany
+الغيطي elghity
+غفران ghofran gufran ghufran
+غريب ghareeb gharib ghareib
+فتوح fatooh fatouh fatoh
+فتاح fattah fatah
+طلعت talaat talat tallat talaaat
+طوبيا tobia
+يعقوب yacoub yakoub yaqoub yaacoub yakhoub yaqub jacob yaaqoub
+يارا yara yarah
+ياسمين yasmin yasmine yasmeen yasmen jasmine jasmin yassmin yassmine yassmeen
+يمنى youmna yomna yumna yomnaa
+يوسف youssef yousef yussuf yousif youssif ucef youcef yosef yousuf youssouf youssuf
+يونس younis yonis younes younus yones youniss
+يحيى yehia yahia yahya yehya yahiya yihia
+يسري yousry yosry yossry
+جمعة gomaa gomaaa goma gumaa jumaa
+جمال jamel gamal jamal gamall
+جمال\u00a0الدين gamaleldin gamaleldeen
+جبريل gebril gibril gabriel jibril gobreal gobrial
+جابر gaber jaber
+جبر gabr gabre
+جلال galal jalal
+جميلة gamila jamila jameela gameela jamilla
+جمانة jomana gomana joumana jumana jomanah
+جودة gouda goda gooda jouda guda
+جورجي georgy
+جيلان jilan jailan gilan jaylan gelan jillan
+جيهان gehan jehan gihan jihan
+جهاد gehad jehad jihad gihad
+جرجس gerges girgis guirguis gerguis girges gergis
+حواش hawwash hawash
+وهدان wahdan
+وهبة wahba
+وهبي wahby wahbi
+وطفة watfa
+وردة warda
+وارث wareth warth
+وصال wesal
+وسام wesam wessam wisam wissam
+عويس eweis owais ewis ewais oweis
+عوني awny awni ouny
+عشوش ashoush
+عيشة eisha
+ابتسام ebtesam ebtsam ibtisam ibtesam
+إقبال ekbal iqbal ikbal
+إبراهيم ebraheem ibraheem ebrahem ibrahem ebrahim ibrahim ibrahiem ibraheim ebrahiem brahim ibrahime ibrahimm
+إسماعيل esmail ismail ismaeil esmaeil esmaiel ismaiel ismael esmaeel ismaeel
+إسحاق ishak eshak ishaq isaac eshaq
+أليس alice
+ألفت olfat
+ألبير alber albier
+ألبرتو alberto
+أشرف ashraf ashrf ashtaf
+أسيوطي assiouty asyouti assiuty
+أيوب ayoub ayoob
+أيمن aimen
+أنيس anis anees
+أنس anas
+أدهم adham
+أريج areeg
+آدم adam
+آسر aser aaser asser
+أباظة abaza
+أباصيري abasiry abasery abassiry
+الأباصيري elabasiry elabasery elabassiry
+أبانوب abanoub abanob
+أسامة osama ossama usama oussama osamaa osamah osam
+أفرايم afram ephraim
+زغلول zaghloul zaghlol zaghloool
+زغبور zoghbor zoghbour
+زكا zaka
+زهراء zahraa
+زهران zahran
+زهرة zahra
+زهيري zohery
+زعتر zaatar
+زاخر zakher
+زخاري zakhary zakhari
+زناتي zanaty zanati zanaaty
+زهار zahar zahhar
+الزهار elzahar elzahhar
+الزهبي elzahby
+الذهبي elzahaby elzahabi eldahaby
+زارع zarea zare3 zaree zarie
+زهراني zahrani zahrany
+ثابت thabet thabit sabet sabit thabett
+ثناء thanaa thana
+ثريا soraya thoraya sorayya souraya
+باسل basel bassel basil basl
+باهر baher
+بدير bedeir bedair bedeer bidair
+بدر badr bader
+بدور bodour bodor
+بدوي badawi badawy badwy bedawy
+بديعة badia
+براء baraa
+برعي borai borei boraii boraey boraie
+البرعي elboraii elborai elboraey elboraie
+برهام borham burham
+برهومة barhoma
+بسمة basma bassma basmaa basmah
+بسيوني basyouni basiouny bassiouny bassiouni bassuony basiony basuony basyony bassyouni
+بسوسي basoussy
+بيومي bayoumi bayoumy bayomy baioumy
+بولا bola boula
+بول paul
+بولس boules boulos poules
+بيتر peter beter
+بيشوي bishoy beshoy bishoi beshoi
+بكر bakr
+بكري bakry bakri
+بنداري bendari bondary
+بهاء bahaa baha bahaaa
+بهجت bahgat bahget
+بوسي bosy boosy posy possy pousy bousy
+بوب bob
+بيري pery bery perry
+باري barry berry
+بيرنادت beenadette bernadette
+تامر tamer tamir
+تغريد taghreed taghrid
+تاج tag
+تيسير tayseer taissier taysir taiseer tyseer
+تهاني tahany tahani
+توفيق tawfik tawfeek tawfek tawfiq tawfeeq toufik towfik
+توماس tomas thomas
+تونسي tonsy tonsi tunsi
+تيجاني tigani tijani
+حبشي habashy habashi
+هاجر hagar hager hajar
+إسكندر iskandar eskander iskander eskandar
+إبتهال ebtehal ibtehal
+آية ayaa ayaaa
+رائد read
+علي alii
+فلورا flora
+فيكتور victor viktor vector
+كارلوس carlos
+كيرلس kerolos kerollos kyrollos kirollos kerols kyrillos kirolos
+كلارا clara
+مارتيرا martera
+مريهان mariehan
+مرفت merfat mervet
+مادلين madlin madline madeline madleen madlene
+مجدولين magdoleen magdolin magdoline magdalene
+ماهيتاب mahetabb
+نانسي nancy nansy
+نيللي nelly nelli
+ميشيل michel mishel michelle
+مايكل michael micheal maikel mikel
+ميرا mira mera meera
+ميرنا mirna merna myrna mirnaa
+نورا nouraa
+ناردين nardine nardeen nardin
+عز ez
+باز bazz
+مفلح mofleh mofleh2
+السجاني elsegany
+حافظ hafz
+آثار athar
+ماريا meria
+سحار sahhar
+طحاوي tahawy tahawi
+نووي nawawy nawawi
+نبوي nabawy nabawi
+هاشمي hashemy hashmy hashimi hashemi
+هديل hadel hadeal
+هدوى hadwa
+هاروني haroony harouny
+إلهامي elhamy elhami
+هنا hannah
+أميرة emera emira
+جندي jundi jondi
+تالا tala
+سمر sammar
+مرح marah
+زارا zara
+نصر nassr nsr
+تيماء taimaa
+مان man
+صايم sayem
+ساجد saged sajed
+صبا saba
+كارو caro
+حارس hares haris
+زكي zake
+هيمان hayman
+هندوسة handosa
+أسوار aswar
+ساهر saher
+أمان aman
+عابد abed
+بسبوسة basbosa
+مشيرة moushira moshira
+حسيني hosaneey
+جيار gayar
+مغازي moghazy moghazi mughazy
+مخيمر mekhimer mekheimer mokhaimer
+مهرز mehrez
+شامي alshami2
 محمد mohamed mohammed mohammad muhammad mohamad mohamd mohmed mohmd mhmd muhamed mohamedd mohammd
 أحمد ahmed ahmad ahmd ahmet ahamed
 محمود mahmoud mahmud mahmood mahmod
@@ -1434,17 +2433,17 @@ const PERSON = own({});
 for (const line of LIST.split('\n')) { const [ar, ...en] = line.trim().split(' '); if (ar) for (const e of en) if (!/2$/.test(e)) PERSON[e] ??= ar.replace(/\u00a0/g, ' '); }
 // The names of God after «عبد».
 const ABD = own({});
-for (const line of `رحمن rahman rahmn rhman rahmaan rhaman rahmen\nرحيم rahim raheem rehim rehem\nفتاح fattah fatah fatta fatth\nكريم karim kareem krim\nعزيز aziz azeez\nحميد hamid hameed hamed\nمنعم moneim monem moniem monaem meneim moneam menem monim
-سلام salam salaam\nلطيف latif lateef latief atif ateef\nدايم dayem daiem\nغني ghani ghany\nهادي hady hadi\nناصر nasser naser\nوهاب wahab wahhab\nرازق razek razik raziq razeq\nرزاق razzak razak razzaq\nمقصود maksoud maqsoud maksod\nحليم halim haleem\nمجيد majid mageed magid meguid megeed magied megid
+for (const line of `رحمن rahman rahmn rhman rahmaan rhaman rahmen\nرحيم rahim raheem rehim rehem rheem rahiem\nفتاح fattah fatah fatta fatth\nكريم karim kareem krim kariem karem karam2\nجبار jabbar gabbar jabar gabar\nموجود mawgoud mawgod maugoud mawjoud\nراضي rady radi\nوارث wareth warth waris\nكافي kafy kafi\nفضيل fodeil\nحسيب hasib haseeb\nعزيز aziz azeez\nحميد hamid hameed hamed hmed hamied hammed\nمنعم menam moneam menaem monaim mnaem moneim monem moniem monaem meneim moneam menem monim
+سلام salam salaam\nلطيف latef latif lateef latief atif ateef\nدايم dayem daiem\nغني ghani ghany\nهادي hady hadi\nناصر nasser naser\nوهاب wahab wahhab\nرازق razek razik raziq razeq\nرزاق razzak razak razzaq\nمقصود maksoud maqsoud maksod\nحليم halim haleem\nمجيد majeed mgeed majid mageed magid meguid megeed magied megid
 قادر kader qader kadir qadir\nجواد gawad gwad jawad\nعليم alim aleem\nستار sattar satar\nمحسن mohsen muhsin\nعال aal al2 aall\nعاطي aty ati aaty atty\nباقي baky baki baqi\nباسط basset baset basit bassit\nتواب tawab tawwab\nرؤوف raouf rauf raoof\nمالك malek malik\nخالق khalek khaliq khalik khaleq
-حكيم hakim hakeem\nصمد samad\nعظيم azim azeem\nجليل galil jalil galeel\nواحد wahed wahid\nإله ilah elah\nمولى mawla moula\nمعطي mooty moaty moati moty\nمطلب mottaleb motaleb muttalib motalib\nحي hay hai hayy\nنور nour noor\nصبور saboor sabour sabor\nشافي shafy shafi\nونيس wanis\nفضيل fadil fadeel\nعزيم aziem2\nنبي naby nabi nabii
-غفار ghaffar ghafar\nقوي kawy qawi\nمتعال motaal motal\nمؤمن momen moemen\nحفيظ hafiz hafeez hafez\nرسول rasoul rasol\nمعبود maaboud\nسميع samie samea samee sami\nظاهر zaher\nبديع badie badea\nودود wadoud\nصادق sadek\nمعز moez\nغفور ghafour\nبصير baseer basir\nحق hak haq hakk\nجابر gaber jaber\nشكور shakour\nلاه lah`.split('\n')) {
+حكيم hakim hakeem hakem\nصمد samad\nعظيم azim azeem\nجليل galil jalil galeel\nواحد wahed wahid\nإله ilah elah\nمولى mawla moula\nمعطي mooty moaty moati moty\nمطلب mottaleb motaleb muttalib motalib\nحي hay hai hayy\nنور nour noor\nصبور saboor sabour sabor\nشافي shafy shafi\nونيس wanis\nفضيل fadil fadeel\nعزيم aziem2\nنبي naby nabi nabii
+غفار ghaffar ghafar\nقوي kawy qawi\nمتعال motaal motal\nمؤمن momen moemen\nحفيظ hafiz hafeez hafez\nرسول rasoul rasol\nمعبود maaboud\nسميع samie samea samee sami\nظاهر zaher\nبديع badie badea\nودود wadoud\nصادق sadek\nمعز moez moeiz moaez mooez\nغفور ghafour\nبصير baseer basir\nحق hak haq hakk\nجابر gaber jaber\nشكور shakour\nلاه lah`.split('\n')) {
   const [ar, ...en] = line.split(' '); for (const e of en) if (!/2$/.test(e)) ABD[e] ??= ar; }
-const abd = x => /^all?ah?$/.test(x) ? 'عبدالله' : ABD[x] ? 'عبدال' + ABD[x] : null;
-const DIN = /^(?:[ae]l|ul|ed|ud|e|u)?-?d(?:i|ee|ei|ie|y)n$/, bare = v => v.replace(/^ال(?!له)/, '');
+const abd = x => /^all?[aou]h?$/.test(x) ? 'عبدالله' : ABD[x] ? 'عبدال' + ABD[x] : null;
+const DIN = /^(?:[ae]l|ul|ed|ud|e|u)?-?d(?:i|ee|ei|ie|y)ne?$|^[ae]ldene?$/, bare = v => v.replace(/^ال(?!له)/, '');
 // A word that would read as an insult in Arabic is never printed on a receipt: the customer's own spelling stays.
 const RUDE = /^(?:ال)?(?:زنا|زنى|زناه|زاني|زانية|نيك|ناك|منيك|كس|كوس|كسم|خرا|خراء|خول|عرص|طيز|زب|زبي|بز|بزاز|شرموط|شرموطة|قحبة|لبوة|متناك|عاهرة|كلب|كلبة|حمار|خنزير|قذر|وسخ)$/;
-const EMPTY = /^(?:unknown|na|none|null|guest|customer|client|user|talabat|test|undefined|name|no)$/;
+const EMPTY = /^(?:unknown|na|none|null|guest|customer|client|user|talabat|test|undefined|name|no|order|orders)$/;
 
 // ---- a spelling with letters left out («Mohmad», «Srah», «Abdulrhman») ----
 // A word is its consonants and what stands between them. The consonants are the same as the known name's, the first and
@@ -1479,6 +2478,8 @@ const TWO = own({ sh: 'ش', kh: 'خ', gh: 'غ', th: 'ث', dh: 'ض', ch: 'ش', ph
 const ONE = own({ b: 'ب', t: 'ت', g: 'ج', j: 'ج', h: 'ه', d: 'د', r: 'ر', z: 'ز', s: 'س', f: 'ف', q: 'ق', k: 'ك', l: 'ل', m: 'م', n: 'ن', w: 'و', y: 'ي', v: 'ف', p: 'ب', c: 'ك', x: 'كس',
   2: 'أ', 3: 'ع', 5: 'خ', 6: 'ط', 7: 'ح', 8: 'غ', 9: 'ق' });
 function spell(w) {
+  const awy = /^(.{2,})aw[iy]$/.exec(w); if (awy) return spell(awy[1] + (/b$/.test(awy[1]) ? 'd' : 'b')).slice(0, -1) + 'اوي';
+  if (/^ha.{3,}/.test(w)) return 'ح' + spell('a' + w.slice(2)).replace(/^أ/, '');
   w = w.replace(/(.a)h$/, '$1');
   const eya = /^(.{2,}?)[ei]?ya+h?$/.exec(w); if (eya && /[^aeiou]$/.test(eya[1])) return spell(eya[1]) + 'ية';
   const parts = w.replace(/c(?=[eiy])/g, 's').match(/sh|kh|gh|th|dh|ch|ph|ck|ou|oo|ow(?![aeiou])|ee|ie|ei|ey|ai|ay|aa|au|aw(?![aeiou])|[a-z0-9]/g) || [];
@@ -1522,6 +2523,8 @@ function known(k, learned) {
 }
 function word(k, learned, depth = 0) {
   const hit = known(k, learned); if (hit) return hit;
+  const bareKey = k.replace(/^\d{2,}|\d{2,}$/g, '');   // «Emad23», «nabil64»: numbers at the edge are not letters of the name
+  if (bareKey !== k && /^[a-z]{2,}/.test(bareKey)) return word(bareKey, learned, depth) || spell(bareKey);
   if (/\d/.test(k)) {   // Franco: a digit is an Arabic letter, and the name found must have that letter
     if (!/[a-z]{2}/.test(k) || !/[2356789]/.test(k)) return null;
     const need = [['3', /ع/], ['7', /ح/], ['5', /خ/], ['2', /[ءأإآؤئق]/], ['8', /[غق]/], ['9', /[قص]/], ['6', /ط/]].filter(([d]) => k.includes(d));
@@ -1533,8 +2536,8 @@ function word(k, learned, depth = 0) {
 }
 function built(k, learned, depth) {
   if (depth > 2) return null;
-  let m = /^abd(?:[aeiou]?l)?(.{2,})$/.exec(k); if (m) { const v = abd(m[1]) || (/^abd[aeu]l/.test(k) && person(m[1]) && 'عبدال' + bare(person(m[1]))); if (v) return v; }
-  m = /^(.{2,}?)(?:[aeu]l|ed|ud|e)d(?:i|ee|ei|ie)n$/.exec(k); if (m) { const v = known(m[1], learned) || near(m[1]); if (v) return bare(v) + ' الدين'; }
+  let m = /^abd(?:[aeiou]?l)?(.{2,})$/.exec(k); if (m && /^abd[aeiou]?ll/.test(k) && !abd(m[1])) m = /^abd[aeiou]?ll(.{2,})$/.exec(k) || m; if (m) { const v = abd(m[1]) || (/^abd[aeu]l/.test(k) && person(m[1]) && 'عبدال' + bare(person(m[1]))); if (v) return v; }
+  m = /^(.{2,}?)(?:(?:[aeu]l|ed|ud|e)d(?:i|ee|ei|ie)ne?|[ae]ldene?)$/.exec(k); if (m) { const v = known(m[1], learned) || near(m[1]); if (v) return bare(v) + ' الدين'; }
   m = /^(.{3,}?)(?:at|t)?(?:all?ah?|ullah)$/.exec(k); if (m && /all?ah$|ullah$/.test(k)) { const v = known(m[1], learned); if (v) return bare(v) + ' الله'; }
   m = /^ab(?:o|u|ou)(?:[ae]?l(?=[^aeiou]))(.{3,})$/.exec(k); if (m) { const v = word(m[1], learned, depth + 1); if (v) return 'أبو ال' + bare(v); }
   m = /^ab(?:o|u|ou)([^aeioul].{2,})$/.exec(k); if (m) { const v = word(m[1], learned, depth + 1); if (v) return 'أبو ' + v; }
@@ -1547,15 +2550,17 @@ function glued(k, learned, depth) {   // «ahmedmohamed»: only two names both o
   return cuts.length ? cuts.sort((x, y) => y[0] - x[0])[0][1] : null;
 }
 
+// «DrHeba», «AhmedAli» are two words; «IbRaHiM ElNaGaR» and «AsEm» are one written with odd capitals.
+const apart = w => { const p = w.split(/(?<=[a-z])(?=[A-Z][a-z])/); return p.length > 1 && p.every(x => x.length > 2 || /^(?:dr|el|al|om)$/i.test(x)) ? p.join(' ') : w; };
 export function personName(text, learned = null) {
   const source = String(text || '');
   if (!/[A-Za-z]/.test(source)) return source;
-  const clean = source.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’`´]s\b/gi, '').replace(/['’`´]/g, '')
-    .replace(/([a-z])([A-Z][a-z])/g, '$1 $2').replace(/([A-Za-z])(?=[\u0600-\u06ff])|([\u0600-\u06ff])(?=[A-Za-z])/g, '$1$2 ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const clean = source.replace(/@\S+/g, ' ').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/['’`´]s\b/gi, '').replace(/['’`´]/g, '')
+    .replace(/[A-Za-z]+/g, apart).replace(/([A-Za-z])(?=[\u0600-\u06ff])|([\u0600-\u06ff])(?=[A-Za-z])/g, '$1$2 ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   let ws = clean.split(' ');
-  const full = ws.filter(w => !/^[A-Za-z]$/.test(w) && !/^\d{3,}$/.test(w)); if (full.length) ws = full;   // «Ahmed M.»: a lone letter or a phone number is not part of the name
+  const full = ws.filter(w => !/^[A-Za-z]$/.test(w) && !/^\d+$/.test(w)); if (full.length) ws = full;   // «Ahmed M.»: a lone letter or a phone number is not part of the name
   // Talabat writes «Unknown» for the family name a customer left empty (#3645 came out «سمر جازي أنكنون»).
-  const real = ws.filter(w => !/^(?:unknown|undefined|null|none)$/i.test(w)); if (real.length) ws = real;
+  const real = ws.filter(w => !/^(?:unknown|undefined|null|none|mobile|phone|com|gmail|hotmail|yahoo|icloud|outlook)$/i.test(w)); if (real.length) ws = real;
   const k = ws.map(w => /[A-Za-z]/.test(w) ? w.toLowerCase() : null);
   if (k.every(x => x === null || EMPTY.test(x)) && !/[\u0600-\u06ff]/.test(clean)) return 'عميل';
   const out = [], one = x => { const v = word(x, learned) || (/[a-z]/.test(x) ? spell(x) : x) || x; return RUDE.test(v) ? x[0].toUpperCase() + x.slice(1) : v; };

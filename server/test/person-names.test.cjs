@@ -40,3 +40,16 @@ test('a correction is learned only when it is the same name; another person\'s n
     assert.equal(await ar('Dina'), 'دينا'); assert.equal(await ar('Dina Ali'), 'دينا علي');
   } finally { await t.close(); }
 });
+
+// Karim 12-24 «شوف أسماء العملاء آخر 4 أيام»: real names of 19–22 December that came out wrong.
+test('12-24: the names of the last days come out as they are said', async () => {
+  const { personName } = await import('../src/person-names.js');
+  const cases = {
+    'Ahmed Fathe': 'أحمد فتحي', 'Abdulmajeed Mofleh': 'عبدالمجيد مفلح', 'Ahmed Elsayd': 'أحمد السيد', 'Habeba unknown': 'حبيبة', 'Asmaa Khater': 'أسماء خاطر', 'Mohamed Mosleh': 'محمد مصلح',
+    'Ahmed Elshaer': 'أحمد الشاعر', 'Tarek Elawady': 'طارق العوضي', 'Mohamed Oraby': 'محمد عرابي', 'Mohamed Kenawy': 'محمد قناوي', 'Mohamed Elbadrawy': 'محمد البدراوي', 'Amira ElHamalawy': 'أميرة الحملاوي', 'Islam Salakawy': 'إسلام سلكاوي',
+    'Mohamed  Nour Eldine': 'محمد نور الدين', 'Yehia Ezelden': 'يحيى عز الدين', 'Noor Abdellmoeiz': 'نور عبدالمعز', 'Doaa Abdellwahab': 'دعاء عبدالوهاب', 'Gogo abdellatef': 'جوجو عبداللطيف', 'Mohamed Abdelmawgod': 'محمد عبدالموجود',
+    'Ebrahim23 Emad': 'إبراهيم عماد', 'mostafa nabil64': 'مصطفى نبيل', 'Duaa 19': 'دعاء', 'DR IbRaHiM ElNaGaR': 'دكتور إبراهيم النجار', 'AsEm Mostafa': 'عاصم مصطفى', 'DrHeba Mustafa': 'دكتور هبة مصطفى', 'AhmedAli': 'أحمد علي',
+    'Talabat Order': 'عميل', 'meriam_assem@yahoo.com unknown': 'مريم عاصم', 'أحمد Aboueleish': 'أحمد أبو العيش', 'Samer Ali': 'سامر علي', 'Samar Ali': 'سمر علي', 'Karam Elhamy': 'كرم إلهامي',
+  };
+  for (const [en, ar] of Object.entries(cases)) assert.equal(personName(en), ar, en);
+});
