@@ -317,7 +317,7 @@
       a?.staff ? fact('شغل اللي سجله اليوم ده', (a.staff.orders ?? '—') + ' أوردر', 'أخطاء محتملة ' + (a.staff.issues ?? 0) + ' · إلغاءات ' + (a.staff.cancels ?? 0)) : null,
       a?.closures ? fact('الفرع اتقفل على طلبات حواليه', a.closures + ' مرة', '', 'warn') : null].filter(Boolean);
     $('contextTable').replaceChildren(h('div', { className: 'facts' }, ...facts),
-      d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
+      d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.asked?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي العميل طلبه على طلبات: ' }), d.asked.map(i => (i.qty || 1) + '× ' + i.name + (i.missing ? ' ⚠️ مش على Apex' : '')).join('، ')) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: d.asked?.length ? 'اللي اتسجل على Apex: ' : 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
       h('ol', { className: 'order-line' }, ...d.events.map(e => h('li', { className: e.tone || '' }, h('time', { textContent: (e.at.slice(0, 10) === d.events[0].at.slice(0, 10) ? '' : new Date(e.at).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric' }) + ' ') + hms(e.at) }), h('span', { textContent: e.text }), e.by ? h('small', { textContent: e.by }) : null))));
   }
   const requestColumns = [{ title: 'الموظف', get: r => r.employee }, { title: 'وقت الطلب', get: r => r.createdAt, show: r => stamp(r.createdAt), type: 'datetime' }, { title: 'المطلوب (د)', get: r => r.requestedMinutes, type: 'number' },
@@ -1055,7 +1055,7 @@
   async function renderWatch(box) {
     if (!isAdmin()) return $(box).replaceChildren(h('p', { className: 'muted', textContent: 'للمدير بس' }));
     const w = await api('/api/system/watch');
-    const ago = m => m == null ? 'أبدًا' : m < 2 ? 'دلوقتي' : m < 90 ? 'من ' + m + ' دقيقة' : m < 2880 ? 'من ' + Math.round(m / 60) + ' ساعة' : 'من ' + Math.round(m / 1440) + ' يوم';
+    const ago = m => m == null ? '—' : m < 2 ? 'دلوقتي' : m < 90 ? 'من ' + m + ' دقيقة' : m < 2880 ? 'من ' + Math.round(m / 60) + ' ساعة' : 'من ' + Math.round(m / 1440) + ' يوم';
     table(box, [{ title: 'الجزء', get: p => p.name }, { title: 'الحالة', get: p => p.ok ? 1 : 0, show: p => pill(p.ok ? 'شغال' : p.last ? 'واقف' : 'ماشتغلش لسه', p.ok ? 'ok' : 'bad') },
       { title: 'آخر شغل', get: p => p.minutes, show: p => ago(p.minutes), type: 'number' }, { title: 'لو واقف', get: p => p.ok ? '' : (p.error ? p.error + ' — ' : '') + p.fix }], w.parts);
     // سجل الأخطاء (Karim 09-11: in the Marsad only, not on Telegram) — newest first.

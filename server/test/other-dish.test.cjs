@@ -69,3 +69,17 @@ test('every Talabat sandwich follows the bread the customer chose, every weight 
     assert.ok(cases.length > 200, String(cases.length));
   } finally { await t.close(); }
 });
+
+// The daily false «صنف مختلف» (real orders of 12-23: #946, #939, #931, #927, #945) and the real one (#3848).
+test('the comparison of a Talabat order with Apex goes by the same confirmed rules, and still names a wrong dish', async () => {
+  const { compareItems } = await import('../src/items.js');
+  const T = (name, qty = 1, modifiers = []) => ({ name, qty, modifiers, modifierRead: true, modifierComplete: true }), A = (no, name, qty = 1) => ({ no, name, qty });
+  const ok = (t, a) => assert.equal(compareItems(t, a).ok, true, JSON.stringify(compareItems(t, a)));
+  ok([T('عرض وجبة كفته'), T('Pepsi Can')], [A('0116001', 'عرض وجبه كفتة طلبات'), A('0202001', 'بيبسى')]);
+  ok([T('عرض الحواوشى'), T('White Rice', 2)], [A('111', 'عرض حواوشي طلبات'), A('0103007', 'ارز سادة', 2)]);
+  ok([T('Stuffed Pigeon with Rice - Piece', 2, ['2× محشي مشكل']), T('Mixed Stuffed Vegetables')], [A('0107006', 'فرد حمام محشى', 2), A('0103004', 'محاشى مشكل', 2), A('0103004', 'محاشى مشكل')]);
+  ok([T('Spaghetti Bolognese with minced meat', 1, ['بيبسي علب'])], [A('0103015', 'اسباجتي بلونيز'), A('0202001', 'بيبسى')]);
+  ok([T('Small Mixed Grill Offer')], [A('0116002', 'عرض وجبة ميكس جريل صغير طلبات')]);
+  const r = compareItems([T('Tarab Sandwich Combo', 2), T('Kebab Sandwich', 2, ['رول'])], [A('0104003', 'ساندوتش كفتة كومبو', 2), A('0104011', 'ساندوتش كباب ملفوف', 2)]);
+  assert.equal(r.ok, false); assert.deepEqual(r.missingOnApex, ['2× Tarab Sandwich Combo']); assert.deepEqual(r.extraOnApex, ['2× ساندوتش كفتة كومبو']); assert.equal(r.uncertain, false);
+});

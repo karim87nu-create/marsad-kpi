@@ -513,7 +513,7 @@ export const MENU_SEED = {
 "0109019"
 ],
 "small mixed grill offer": [
-"0109019"
+"0116002"
 ],
 "small mixed grill plate": [
 "0109019"

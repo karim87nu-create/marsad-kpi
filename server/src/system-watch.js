@@ -48,7 +48,7 @@ function setup(app) {
       })),
       { id: 'monitor', name: 'مرصد Apex على جهاز الكاشير (أوردرات الفروع)', last: app.ordersSeen ? await app.ordersSeen() : await num('orders_last_push'), after: 10, target: 'online', only: !!await setting('orders_token_hash'),
         fix: 'اتأكد إن جهاز الكاشير شغال ومتوصل بالنت' },
-      { id: 'errors', name: 'السيرفر', bad: errs.length >= 5, since: errs.length ? Date.parse(errs[errs.length - 1].at) : null, target: 'online',
+      { id: 'errors', name: 'السيرفر', quietMs: 10 * 60000, bad: errs.length >= 5, since: errs.length ? Date.parse(errs[errs.length - 1].at) : null, target: 'online',
         text: () => '🛠️ السيرفر بيرجع أخطاء: ' + errs.length + ' خطأ في آخر 10 دقايق\nآخر خطأ: ' + errs[0].path + ' — ' + errs[0].error,
         back: 'السيرفر رجع من غير أخطاء', fix: 'لو الأخطاء مستمرة اطلب نشر آخر نسخة، وأنا هقرا /api/health/errors' },
       { id: 'autoTransfer', name: 'التحويل التلقائي لـ Apex', bad: !!waiting?.t && now - waiting.t > 5 * 60000, since: waiting?.t || null, target: 'online',
@@ -104,7 +104,7 @@ function setup(app) {
     if (now - lastCheck < CHECK_MS) return;
     lastCheck = now;
     const state = parseJson(await setting('system_watch'), {});
-    const writes = [], logged = [];
+    const writes = [], logged = []; let touched = false;
     // Karim 09-11: system errors are not sent on Telegram — they are written in the Marsad (الإدارة ← التشغيل التلقائي).
     const note = (key, text) => logged.push({ key, at: now, text });
     const send = (key, text, target, replyTo) => writes.push(db.prepare('INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, reply_to, sent_at, target, branch) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -114,8 +114,13 @@ function setup(app) {
       if (!down && bad && (p.always || isOperating(now))) {
         const since = p.text ? p.since : p.last, key = 'system:' + p.id + ':' + since;
         note(key, (p.text ? p.text() : '🛠️ ' + p.name + ' واقف من ' + clock(p.last) + ' (' + Math.round((now - p.last) / 60000) + ' دقيقة)' + (p.error ? '\nالخطأ: ' + p.error : '')) + '\n' + p.fix, p.target);
-        state[p.id] = { key, since };
+        state[p.id] = { key, since, at: now, ...(p.quietMs ? { badAt: now } : {}) };
+      } else if (down && bad && p.quietMs) {
+        if (now - Number(down.badAt || 0) > 60000) { down.badAt = now; touched = true; }
       } else if (down && !bad) {
+        // Karim 12-24: each copy of the server counts its own errors, so «errors / back» was written every minute for half an hour
+        // (12-23, 19:02–19:31). «Back» is said once, when no copy has seen them for 10 minutes.
+        if (p.quietMs && now - Number(down.badAt || down.at || 0) < p.quietMs) continue;
         note('resolved:' + down.key, '✅ ' + (p.back ? p.back + ' الساعة ' + clock(now) : p.name + ' رجع اشتغل الساعة ' + clock(p.last)));
         delete state[p.id];
       }
@@ -136,7 +141,7 @@ function setup(app) {
       const log = [...logged.filter(x => !seen.has(x.key)).reverse(), ...old].slice(0, 200);
       writes.push(db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind('system_log', JSON.stringify(log)));
     }
-    if (writes.length || logged.length) {
+    if (writes.length || logged.length || touched) {
       writes.push(db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind('system_watch', JSON.stringify(state)));
       await db.batch(writes);
     }

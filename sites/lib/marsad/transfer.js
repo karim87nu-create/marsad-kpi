@@ -951,6 +951,9 @@ function setup(app) {
           // Karim 11-16 «اكيد الي قلته هو الي يمشي»: it comes before what staff chose or what was learned.
           { const no = itemRule(kind === 'item' ? item : { name: line.name }, order.source); if (no && apexName.has(no)) { line.apex = [{ no, name: apexName.get(no) }]; line.byRule = true; delete line.apexPick; } }
           if (choices.length || line.byRule) rollAfterChoice(item, line);
+          // Apex has one ميرندا: another flavour goes to the branch as the line's comment (#3863 «ميرندا تفاح علب» waited for a person).
+          const flavour = line.apex?.length === 1 && line.apex[0].no === '0202003' && /تفاح|apple/i.test(line.name + ' ' + (line.nameShown || '')) ? 'تفاح' : null;
+          if (flavour && line === item && !(item.freeOptions || []).some(t => /تفاح|apple/i.test(t))) item.freeOptions = [...(item.freeOptions || []), flavour];
           if (kind === 'addon' && (choices.length || line.byRule)) {
             line.qty = addonCount({ qty: line.sourceQty, price: line.price, qtyBasis: line.qtyBasis }, Number(item.qty) || 1, line.apex);
           }
@@ -1629,7 +1632,7 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.from || '')) ? ctx.query.from : to;
-    const rows = await db.prepare("SELECT source, ref, day, state, employee_name, payment, at, payload, result FROM transfer_jobs WHERE day BETWEEN ? AND ? AND state IN ('auto_done', 'auto_failed', 'auto_preview') ORDER BY at DESC LIMIT 500").all(from, to);
+    const rows = await db.prepare("SELECT source, ref, day, state, employee_name, payment, at, payload, result FROM transfer_jobs WHERE day BETWEEN ? AND ? AND (state IN ('auto_failed', 'auto_preview') OR (state = 'auto_done' AND (COALESCE(json_extract(result, '$.short'), 0) > 1 OR json_extract(result, '$.error') IS NOT NULL OR COALESCE(json_extract(result, '$.gap'), 0) > 1 + COALESCE(json_extract(result, '$.service'), 0) * 1.14))) ORDER BY at DESC LIMIT 2000").all(from, to);   // 12-24: the last 500 orders were read first, so a day's early differences never showed
     const list = rows.map(r => {
       const p = parseJson(r.payload, {}), x = parseJson(r.result, {}) || {};
       const delivery = x.service != null ? Math.round(x.service * 1.14 * 100) / 100 : 0;

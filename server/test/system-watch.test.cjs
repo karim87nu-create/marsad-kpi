@@ -140,3 +140,32 @@ test('a branch closing on Talabat: a message with the reason and until when, a r
     assert.equal(r.list.length, 1); assert.equal(r.list[0].minutes, 40); assert.equal(r.list[0].reason, 'TOO_BUSY_KITCHEN');
   } finally { await t.close(); }
 });
+
+// Karim 12-24 (12-23, 19:02–19:31: «errors / back» every minute, because each copy of the server saw only its own errors).
+test('system watch: server errors are written once, and «back» only after 10 quiet minutes', async () => {
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 19, 0, 0) });
+  try {
+    const admin = await t.admin(), errs = t.app.recentErrors;
+    const log = () => { const r = t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'system_log'").get(); return (r ? JSON.parse(r.value) : []).filter(x => /السيرفر/.test(x.text) && !/^system:morning/.test(x.key)).length; };
+    const bad = () => { for (let i = 0; i < 6; i++) errs.unshift({ at: new Date(t.clock.now).toISOString(), path: 'POST /x', error: 'D1' }); };
+    const tick = async () => { t.advance(125000); await admin('GET', '/api/system/watch'); await new Promise(r => setTimeout(r, 20)); };
+    for (let i = 0; i < 8; i++) { if (i % 2 === 0) bad(); else errs.length = 0; await tick(); }   // one copy with errors, one without, in turn
+    assert.equal(log(), 1, 'one line while it lasts');
+    errs.length = 0; for (let i = 0; i < 3; i++) await tick();
+    assert.equal(log(), 1, 'not yet quiet for 10 minutes');
+    for (let i = 0; i < 4; i++) await tick();
+    assert.equal(log(), 2, 'back, once');
+  } finally { await t.close(); }
+});
+
+test('price differences: a difference early in a busy day is listed after hundreds of later orders', async () => {
+  const day = '2026-12-23', t = await start({ at: cairoToUtc(2026, 12, 23, 23, 0, 0) });
+  try {
+    const admin = await t.admin(), ins = t.app.db.raw.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, payload, result) VALUES ('talabat',?,?,'auto_done','المرصد آلي',?,'{}',?)");
+    ins.run('394000000000000001', day, cairoToUtc(2026, 12, 23, 10, 0, 0), JSON.stringify({ ok: true, short: 34.2, target: 704, total: 669.8 }));
+    ins.run('394000000000000002', day, cairoToUtc(2026, 12, 23, 10, 5, 0), JSON.stringify({ ok: true, gap: 70, service: 34.5, target: 704, total: 704 }));
+    for (let i = 0; i < 700; i++) ins.run(String(394000000000001000 + i * 100), day, cairoToUtc(2026, 12, 23, 12, 0, 0) + i, JSON.stringify({ ok: true, gap: 30, service: 34.5, short: 0 }));
+    const list = (await admin('GET', '/api/transfer/price-diffs?from=' + day + '&to=' + day)).body.list;
+    assert.deepEqual(list.map(x => x.ref).sort(), ['394000000000000001', '394000000000000002']);
+  } finally { await t.close(); }
+});

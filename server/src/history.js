@@ -1,4 +1,4 @@
-import { RULES, businessDay, dayWindow, validDate, addDays, iso } from './time.js';
+import { RULES, businessDay, dayWindow, validDate, addDays, iso, cairoToUtc, parseDate } from './time.js';
 import { sha256, randomToken } from './security.js';
 import * as A from './arabicss.js';
 import { advanceWaitState, unpackWaitState, waitsForDay } from './queue-wait.js';
@@ -407,15 +407,20 @@ function setup(app) {
     return { ...out, receivedAt: got ? iso(got.at) : null, serverNow: iso(ctx.now) };
   });
 
+  const midnightAfter = day => cairoToUtc(...parseDate(addDays(day, 1)), 0);
   // The day's calls: Arabicss's own list against what Marsad recorded. A gap means calls missing from the collector.
   app.route('GET', '/api/recon-day', async ctx => {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
     // The business day = the calls from 09:00 of its date + the calls before 09:00 of the next date (once that date has been read).
-    const a = await db.prepare('SELECT pm, at FROM arabicss_day_counts WHERE day = ?').get(day), n = await db.prepare('SELECT am FROM arabicss_day_counts WHERE day = ?').get(addDays(day, 1));
+    const a = await db.prepare('SELECT pm, at FROM arabicss_day_counts WHERE day = ?').get(day), n = await db.prepare('SELECT am, at FROM arabicss_day_counts WHERE day = ?').get(addDays(day, 1));
     if (!a || (!n && day < businessDay(ctx.now))) return { day, known: false };
-    const arabicss = a.pm + (n ? n.am : 0), h = await dayHistory(day, ctx.now), marsad = h.records.length, diff = arabicss - marsad;
+    const h = await dayHistory(day, ctx.now), midnight = midnightAfter(day);
+    // Karim 12-24 («763 ↔ 780» at 00:57): after midnight Arabicss's next date is not read before 09:00, and each count is as old as its
+    // reading, while Marsad's log goes on. Only the calls that had started when each part was counted are set against it.
+    const arabicss = a.pm + (n ? n.am : 0), started = r => r.startMs ?? r.endMs;
+    const marsad = h.records.filter(r => { const t = started(r); return t == null || (t < midnight ? t <= a.at : !!n && t <= n.at); }).length, diff = arabicss - marsad;
     return { day, known: true, arabicss, marsad, diff, ok: Math.abs(diff) <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(a.at), serverNow: iso(ctx.now) };
   });
 

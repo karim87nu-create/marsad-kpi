@@ -4,6 +4,7 @@
 //  3) word by word translation of the dish name,
 // always with the same quantity and a price that fits (Talabat shows the price with tax: about 1.13 × Apex).
 import { MENU_SEED, APEX_NAMES } from './menu-seed.js';
+import { itemRule } from './transfer-rules.js';
 const SEED0 = {
   'stuffed pigeon with rice - piece': ['0107006'], 'grilled half chicken meal offer': ['0116003'], 'half grilled chicken on charcoal': ['0107001'],
   'pepsi can': ['0202001'], '7 up can': ['0202002'], 'miranda cans': ['0202003'], 'orzo soup': ['0102001'], 'lentil soup': ['0102006'], 'vegetable soup': ['0102008'],
@@ -71,7 +72,11 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
   // An empty line (null) in either list is skipped, never a crash of the whole day.
   const T = (talabat || []).filter(x => x && typeof x === 'object').map((x, i) => ({ ...x, i, unit: x.price && x.qty ? x.price / x.qty : null })), A = (apex || []).filter(x => x && typeof x === 'object').map((x, i) => ({ ...x, i }));
   const usedA = new Set(), pairs = [];
-  const known = t => knownNos(t.name, learned);
+  // Karim 12-24 (full review): the comparison knew only the lists, not the confirmed rules the transfer itself goes by, so «عرض وجبة كفته»,
+  // «عرض الحواوشي» and a «محشي مشكل» add-on were marked «صنف مختلف» every day and hid the real ones (#3848).
+  const knownOf = new Map(T.map(t => [t, [...new Set([...knownNos(t.name, learned), itemRule(t, 'talabat')].filter(Boolean))]]));
+  const known = t => knownOf.get(t);
+  const plain = s => key(ar(s).replace(/(^|\s)طلبات(?=\s|$)/g, ' ').replace(/(^|\s)ال(?=\S{3})/g, '$1'));
   // Names and quantities identify dishes; menu prices drift a little, so only a price far off
   // the usual Talabat/Apex ratio (wrong weight or size, e.g. 1/4 vs 1/2 kilo) blocks a match.
   const priceFar = (t, a) => !!(t.unit && a.price) && Math.abs(t.unit / a.price - ratio) / ratio > 0.25;
@@ -85,7 +90,7 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
       const k = known(t).includes(String(a.no).trim());
       // Talabat can expose Arabic labels too. Match identical normalized names
       // directly, while keeping the same quantity and price checks as other paths.
-      const sameName = key(ar(t.name)) === key(ar(a.name)) && key(ar(t.name));
+      const sameName = plain(t.name) === plain(a.name) && plain(t.name);
       const s = priceFar(t, a) ? 0 : sameName ? 2 : pass === 'known' ? (k ? 2 : 0) : wordScore(t.name, a.name);
       if (s > bestScore) { best = a; bestScore = s; tied = false; }
       else if (s > 0 && s === bestScore && String(a.no) !== String(best?.no)) tied = true;
@@ -109,7 +114,7 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
         // Karim 31-10: the count Talabat shows is for all the dishes together (it is divided over them), so Apex's add-on
         // row has that same count. A line without a count (older readings) keeps the dish's count.
         const shown = Number(parts?.[1] || parts?.[3]), modifierName = (parts?.[2] || String(modifier)).trim(), modifierQty = shown || Number(t.qty) || 1;
-        const riceNo = riceItemNo(modifierName);
+        const riceNo = riceItemNo(modifierName) || itemRule({ name: modifierName }, 'talabat');
         const a = A.find(x => !usedA.has(x.i) && Math.abs((x.qty || 1) - modifierQty) <= 0.01 &&
           (riceNo ? String(x.no).trim() === riceNo : key(ar(x.name)) === key(ar(modifierName))));
         if (a) usedA.add(a.i);

@@ -76,3 +76,26 @@ test('12-12: the Arabicss pages screen reads a kept page back and says when ther
     assert.equal((await t.call('GET', '/api/arabicss-page?day=2026-12-12&view=inbound')).status, 401);
   } finally { await t.close(); }
 });
+
+// Karim 12-24: at 00:57 the day page said «أرابيكس 763 ومرصد 780» — the calls after midnight, which Arabicss's list is not read for before 09:00.
+test('12-24: calls newer than Arabicss\'s own reading are not counted as a difference', async () => {
+  const { cairoToUtc } = require('../src/time.js');
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 23, 50, 0) });
+  try {
+    const admin = await t.admin(), token = (await admin('POST', '/api/history', { action: 'token' })).body.token;
+    const push = body => t.call('POST', '/api/history', { headers: { 'x-history-token': token }, body });
+    const HEADER = ['Queue', 'Agent', 'Call Date', 'Start Time', 'End Time', 'Duration', 'Wait Time', 'Caller ID', 'Status', 'Trunk'];
+    const row = (d, h, i) => ['7671', '4347', d, h + ':' + String(i % 60).padStart(2, '0') + ':05', h + ':' + String(i % 60).padStart(2, '0') + ':45', '00:00:40', '00:00:03', '0100000' + (1000 + i), 'Answered', 'T'];
+    const eve = Array.from({ length: 12 }, (_, i) => row('2026-12-23', '20', i)), night = Array.from({ length: 17 }, (_, i) => row('2026-12-24', '00', i));
+    assert.equal((await push({ rows: [HEADER, ...eve], expectedCount: 12, reportDate: '2026-12-23' })).body.ok, true);
+    await push({ action: 'trace_missing', date: '2026-12-23', ids: eve.map((_, i) => 'u' + i), am: 0, pm: 12 });
+    const recon = async () => (await admin('GET', '/api/recon-day?day=2026-12-23')).body;
+    assert.deepEqual([(await recon()).marsad, (await recon()).ok], [12, true]);
+    t.advance(67 * 60000);
+    assert.equal((await push({ rows: [HEADER, ...night], expectedCount: 17, reportDate: '2026-12-24' })).body.ok, true);
+    assert.deepEqual([(await recon()).arabicss, (await recon()).marsad, (await recon()).ok], [12, 12, true], 'the night calls wait for their own reading');
+    t.advance(10 * 3600000);
+    await push({ action: 'trace_missing', date: '2026-12-24', ids: Array.from({ length: 30 }, (_, i) => 'n' + i), am: 25, pm: 5 });
+    const r = await recon(); assert.deepEqual([r.arabicss, r.marsad, r.diff, r.ok], [37, 29, 8, false], 'a real gap is still said');
+  } finally { await t.close(); }
+});

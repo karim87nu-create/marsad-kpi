@@ -38,3 +38,19 @@ test('the order file: one line of time from Apex, the website, the bot, customer
     assert.equal((await t.call('GET', '/api/orders/file?source=apex&ref=9001')).status, 401);
   } finally { await t.close(); }
 });
+
+// Karim 12-24 (#3848): what the customer asked for stands next to what was entered, and a dish Apex has nothing of is marked.
+test('the order file shows the Talabat dishes beside the Apex ones', async () => {
+  const day = '2026-12-23', at = cairoToUtc(2026, 12, 23, 21, 35, 0), t = await start({ at: at + 3600000 });
+  try {
+    const admin = await t.admin(), db = t.app.db.raw;
+    db.prepare("INSERT INTO talabat_orders (id, day, code, store, status, items, placed_at, received_at, first_seen, updated_at, total) VALUES ('394211378080392704',?,'3848','الدهان، التجمع الخامس','DELIVERED',?,?,?,?,?,782)")
+      .run(day, JSON.stringify([{ name: 'Tarab Sandwich Combo', nameShown: 'ساندويتش طرب كومبو', qty: 2 }, { name: 'Kebab Sandwich', nameShown: 'ساندوتش كباب', qty: 2 }]), at, at, at, at);
+    db.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, result) VALUES ('talabat','394211378080392704',?,'auto_done','المرصد آلي',?,'{\"orderNo\":7029245,\"shiftSerial\":826}')").run(day, at);
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ online: [{ no: 7029245, sn: 826, branch: 'التجمع', kind: 'طلبات', at: new Date(at).toISOString(), user: 'MARSAD', amount: 782, tag: '3848',
+      items: [{ no: '0104003', name: 'ساندوتش كفتة كومبو', qty: 2 }, { no: '0104011', name: 'ساندوتش كباب ملفوف', qty: 2 }] }] }), at);
+    const f = (await admin('GET', '/api/orders/file?day=' + day + '&source=talabat&ref=394211378080392704')).body;
+    assert.equal(f.items.length, 2);
+    assert.deepEqual(f.asked, [{ qty: 2, name: 'ساندويتش طرب كومبو', missing: true }, { qty: 2, name: 'ساندوتش كباب' }]);
+  } finally { await t.close(); }
+});

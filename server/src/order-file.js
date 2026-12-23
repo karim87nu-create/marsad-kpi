@@ -7,6 +7,7 @@ import { dispatchActorLabel } from './order-identifiers.js';
 import { REASONS } from './reviews.js';
 import { OWNERS } from './cancels.js';
 import { TUNE } from './tune.js';
+import { otherDish } from './items.js';
 
 const MIN = 60000, NEAR = 30 * MIN, TRIP = 10 * MIN;
 const PLATFORM_OWNER = { Customer: 'العميل', Vendor: 'المطعم', Platform: 'طلبات', Transport: 'التوصيل', Rider: 'الطيار' };
@@ -101,6 +102,8 @@ function setup(app) {
     return {
       day, source, ref, apexNo: apex?.no || null, sn: apex?.sn ?? null, platform, platformRef, code: T?.code || null, kind: apex?.kind || (platform === 'talabat' ? 'طلبات' : 'الموقع'), branch: apex?.branch || S?.branch || T?.store || null,
       customer: apex?.customer?.name || null, area: detail?.loc || apex?.customer?.area || null, amount: apex?.amount ?? T?.subtotal ?? S?.total ?? null, note: detail?.note || null, sched: iso(at(apex?.sched) || at(S?.scheduled_at)), enteredBy, pilot: await pilotName(apex?.pilot) || S?.driver || null,
+      // Karim 12-24 (#3848): what the customer asked for on Talabat, next to what is on Apex; a dish Apex has nothing of is named.
+      asked: apex?.items?.length ? (parseJson(T?.items, []) || []).filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.nameShown || i.name, ...(apex.items.every(a => otherDish(i.name + ' ' + (i.nameShown || ''), a?.no)) ? { missing: true } : {}) })) : [],
       items: (apex?.items?.length ? apex.items : parseJson(T?.items, []) || []).filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.name })),
       // How long each step took.
       steps: { toApex: accepted && apex?.enteredAt ? mins(accepted, apex.enteredAt) : null, toApexSec: accepted && apex?.enteredAt ? Math.max(0, Math.round((apex.enteredAt - (at(T?.received_at || T?.placed_at) || accepted)) / 1000)) : null, inBranch: apex?.wait ?? mins(apex?.enteredAt, apex?.outAt) ?? (apex?.open ? mins(apex.enteredAt, ctx.now) : null), stillIn: !!apex?.open, withPilot: apex?.outAt && end && end > apex.outAt ? mins(apex.outAt, end) : null, cancelled: !!(apex?.cancel || T?.cancelled_at) },

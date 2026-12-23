@@ -34,6 +34,7 @@ test('transfer rules: confirmed areas and dishes', async () => {
   assert.equal(itemRule({ name: 'بطاطس محمرة' }), '0103005');
   assert.equal(itemRule({ name: 'سفن آب' }), '0202002');
   assert.equal(itemRule({ name: 'ميرندا برتقال علب' }), '0202003');
+  assert.equal(itemRule({ name: 'ميرندا تفاح علب' }), '0202003');
   assert.equal(itemRule({ name: 'سلطة خضراء' }), '0101002');
   assert.equal(itemRule({ name: 'Kebab Sandwich', freeOptions: ['ملفوف'] }), '0104011');
   assert.equal(itemRule({ name: 'Kebab Sandwich', freeOptions: ['بلدي'] }), '0104010');
