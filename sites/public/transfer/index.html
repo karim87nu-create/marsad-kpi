@@ -216,6 +216,7 @@ function stateOf(o) {
   if (o.job?.state === 'auto_sending') return { cls: 'wait', text: 'بيتكتب على Apex…' };
   if (o.job?.state === 'auto_retry_pending') return { cls: 'wait', text: o.job.result?.noteRetried ? 'المرصد هيعيد الإرسال تلقائيًا بنفس ملاحظة العميل' : 'اتصال الكاشير بالمطعم فشل — هنجرب تاني تلقائيًا' };
   if (o.job?.state === 'auto_done') return { cls: 'in', text: 'اتسجل على Apex ✓' + (r?.db === 'test' ? ' (تجربة)' : '') + ' رقم ' + (r?.shiftSerial ?? r?.orderNo ?? '') + (r?.error ? ' — ' + plain(r.error) : '') };
+  if (o.job?.state === 'auto_failed' && /متسجل بإيد على Apex/.test(r?.error || '')) return { cls: 'in', text: (/الأوردر متسجل بإيد على Apex برقم \d+/.exec(r.error) || ['الأوردر متسجل بإيد على Apex'])[0] + ' ✓ — المرصد ماكررهوش' };
   if (o.job?.state === 'auto_failed' && r?.cardRefresh) return { cls: 'wait', text: 'البطاقة اتغيّرت — مستني قراءة جديدة عشان يكمل آلي' };
   if (o.job?.state === 'auto_failed') return { cls: 'other', text: 'ماتسجلش: ' + plain(r?.error) + ' — صلّحها وابعته تاني، أو سجله بإيدك' };
   if (o.job?.state === 'auto_preview') return { cls: r?.ok ? 'wait' : 'other', text: 'تجربة بس، ماتسجلش (كان هيطلع ' + money(r?.total) + ')' + (r?.error ? ' — ' + plain(r.error) : '') + ' — سجله بإيدك' };

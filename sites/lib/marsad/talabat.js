@@ -255,7 +255,13 @@ function setup(app) {
     else await alertWork;
     // WhatsApp (when on): the customers' numbers for the welcome and the survey; «phones» tells the screen to read them.
     await app.whatsapp?.take(accepted, now);
-    return { ok: true, want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
+    // This screen's live page shows a branch whose new orders it does not receive: the extension opens the page again (3.1.99).
+    let reload = false;
+    if (sc && isOperating(now)) {
+      const shows = new Set([...(Array.isArray(ctx.body?.availability) ? ctx.body.availability : []).map(a => storeName(a?.name)), ...(Array.isArray(ctx.body?.codes) ? ctx.body.codes : []).map(c => storeName(c?.store))].filter(Boolean));
+      if (shows.size) reload = (await frozenNow(now).catch(() => [])).some(f => shows.has(f.branch));
+    }
+    return { ok: true, ...(reload ? { reload } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
   }, { limit: 1024 * 1024 });
 
   // ---- Talabat order ↔ Apex order ----
@@ -401,7 +407,7 @@ function setup(app) {
     // once, and again when it is back.
     const stalled = app.talabatScreensStalled ? await app.talabatScreensStalled(now).catch(() => []) : [];
     for (const x of stalled) out.push({ key: 'talabat:screen:' + x.id + ':' + x.since, kind: 'talabatScreen', target: 'online',
-      text: '🛵 طلبات | ⚠️ شاشة لايف طلبات' + (x.branch ? ' بتاعة ' + x.branch : '') + ' واقفة من ' + clock(x.since) + ' (' + x.minutes + ' دقيقة)\nأوردرات ' + (x.branch || 'الفرع ده') + ' الجديدة مش هتظهر في صفحة التحويل — تابعوها على طلبات وسجلوها بإيد\nشوفوا الجهاز ده: نايم؟ فايرفوكس اتقفل؟ طلبات خرّج الحساب؟' });
+      text: '🛵 طلبات | ⚠️ شاشة لايف طلبات' + (x.branch ? ' بتاعة ' + x.branch : '') + (x.frozen ? ' فاتحة بس مش بتستقبل أوردرات من ' : ' واقفة من ') + clock(x.since) + ' (' + x.minutes + ' دقيقة)' + (x.frozen ? '\nدوسوا F5 على صفحة Live Orders بتاعة الفرع' : '') + '\nأوردرات ' + (x.branch || 'الفرع ده') + ' الجديدة مش هتظهر في صفحة التحويل — تابعوها على طلبات وسجلوها بإيد\nشوفوا الجهاز ده: نايم؟ فايرفوكس اتقفل؟ طلبات خرّج الحساب؟' });
     const still = new Set(stalled.map(x => 'talabat:screen:' + x.id + ':' + x.since));
     for (const r of await db.prepare("SELECT l.key FROM telegram_log l WHERE l.key LIKE 'talabat:screen:%' AND l.created_at >= ? AND NOT EXISTS (SELECT 1 FROM telegram_log x WHERE x.key = 'resolved:' || l.key)").all(now - 12 * 3600000))
       if (!still.has(r.key) && now - Number(parseJson(await setting('talabat_screens'), {})[r.key.split(':')[2]]?.at || 0) < 4 * 60000) out.push({ key: 'resolved:' + r.key, kind: 'talabatScreen', target: 'online', replyTo: r.key, text: '🛵 طلبات | ✅ شاشة اللايف رجعت تبعت الساعة ' + clock(now) });
@@ -489,6 +495,20 @@ function setup(app) {
   // was sending in the last 90 minutes and is silent 4 minutes or more is named, with the branch of the last order it read.
   // Karim 12-02 (Madinaty «واقفة من ١٢ دقيقة» while its orders kept coming): a screen that was restarted sends under a NEW id, and the
   // old id stayed named for 90 minutes. A silent screen is not named when another screen sent in the last 4 minutes with orders of the same branch.
+  const frozenBranches = async now => {
+    const rows = await db.prepare(`SELECT store, MIN(placed_at) AS since FROM talabat_orders WHERE day = ? AND code IS NULL AND store IS NOT NULL AND placed_at BETWEEN ? AND ?
+      AND COALESCE(status,'') NOT IN ('CANCELLED','REJECTED','COMPLETED','DELIVERED') GROUP BY store`).all(businessDay(now), now - 60 * 60000, now - 3 * 60000);
+    const by = new Map();
+    for (const r of rows) { const b = storeName(r.store); if (b && !(by.get(b) <= r.since)) by.set(b, r.since); }
+    // A later order of the same branch that did come with its #code: the page is receiving again.
+    for (const [b, since] of [...by]) {
+      const later = await db.prepare('SELECT store FROM talabat_orders WHERE day = ? AND code IS NOT NULL AND placed_at > ?').all(businessDay(now), since);
+      if (later.some(x => storeName(x.store) === b)) by.delete(b);
+    }
+    return [...by].map(([branch, since]) => ({ branch, since }));
+  };
+  let frozenSeen = { at: 0, list: [] };
+  const frozenNow = async now => { if (now - frozenSeen.at >= 30000 || now < frozenSeen.at) frozenSeen = { at: now, list: await frozenBranches(now) }; return frozenSeen.list; };
   app.talabatScreensStalled = async now => {
     const screens = Object.entries(parseJson(await setting('talabat_screens'), {}));
     const branchOf = async x => {
@@ -505,6 +525,10 @@ function setup(app) {
       if (branch && aliveBranches.has(branch)) continue;
       out.push({ id, branch, minutes: Math.floor(silent / 60000), since: Number(x.at) });
     }
+    // Karim 12-23 (Nasr City 10:53, 11:06): the screens said «alive» while their page still held last night's orders. An order
+    // Order History has and no live screen sent for 3 minutes means that branch's live page is open but receives nothing.
+    for (const f of isOperating(now) && screens.some(([, x]) => now - Number(x.at || 0) < 4 * 60000) ? await frozenNow(now) : [])
+      if (!out.some(x => x.branch === f.branch)) out.push({ id: 'frozen-' + f.branch, branch: f.branch, frozen: true, minutes: Math.floor((now - f.since) / 60000), since: f.since });
     return out;
   };
   app.talabat = { matchDay, alerts, invalidate: day => { matchRevision++; matchCache.delete(day); } };

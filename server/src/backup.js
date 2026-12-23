@@ -4,6 +4,8 @@ import { sha256 } from './security.js';
 
 const SECRET = /hash|token|secret|password|site_wc|seal|cred/i;
 const PAGE = 2000;
+// Karim 12-23: since 12-12 the nightly copy stopped at orders_days (47 days = 25 MB in one answer): heavy rows go a few at a time.
+const PAGES = { orders_days: 6, transfer_cache: 5, report_days: 100, settings: 300, saved_reports: 20 };
 
 function setup(app) {
   const { db, fail } = app;
@@ -21,10 +23,10 @@ function setup(app) {
     const table = String(ctx.body?.table || '');
     if (!table) return { tables: list };
     if (!list.includes(table)) fail(400, 'invalid_table');
-    const after = Number(ctx.body?.after) || 0;
-    const rows = await db.prepare(`SELECT rowid AS _rowid, * FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).all(after);
+    const after = Number(ctx.body?.after) || 0, page = PAGES[table] || PAGE;
+    const rows = await db.prepare(`SELECT rowid AS _rowid, * FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT ${page}`).all(after);
     const clean = table === 'settings' ? rows.filter(r => !SECRET.test(String(r.key || ''))) : rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET.test(k))));
-    return { table, rows: clean, next: rows.length === PAGE ? rows[rows.length - 1]._rowid : null };
+    return { table, rows: clean, next: rows.length === page ? rows[rows.length - 1]._rowid : null };
   });
 }
 

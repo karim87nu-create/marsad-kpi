@@ -231,6 +231,20 @@ IF @IsTest = 0 AND NOT EXISTS (SELECT 1 FROM dbo.Orders_M_Daily WITH (NOLOCK) WH
 IF EXISTS (SELECT 1 FROM dbo.Orders_M_Daily WITH (NOLOCK) WHERE OrderDate > @Date) THROW 51003, 'a later day is open; reference POS is stale', 1;
 SELECT TOP 1 @Existing = OrderNo FROM dbo.OrderLog WITH (NOLOCK) WHERE OrderDate = @Date AND Description = @Marker;
 IF @Existing IS NOT NULL BEGIN SELECT 'exists' AS r, @Existing AS OrderNo; RETURN; END;
+-- Karim 12-23 (#3644 went in twice: by hand as #1, then by the Marsad as #2, after it had waited 34 minutes for the day): an
+-- order somebody entered by hand on the same branch today with this order's #code in its name is never written again.
+IF @Exec = 1 AND @IsTest = 0 AND @DupTag <> '' BEGIN
+  DECLARE @Hand varchar(20), @HandErr nvarchar(300);
+  SELECT TOP 1 @Hand = CONVERT(varchar(20), CONVERT(bigint, ShiftSerial)) FROM dbo.Orders_M_Daily WITH (NOLOCK)
+    WHERE OrderDate = @Date AND BranchNo = @Branch AND PosNo <> @Pos
+      AND (RTRIM(ISNULL(o_CustName, '')) + ' ' + RTRIM(ISNULL(o_PersonName, '')) + ' ' + RTRIM(ISNULL(PersonName, '')) + ' ') LIKE '%' + @DupTag + '[^0-9]%'
+      AND ((@Kind = 'talabat' AND (OnlineType LIKE '%TALABAT%' OR OnlineType LIKE N'%طلبات%')) OR (@Phone <> '' AND RTRIM(ISNULL(o_Phone, '')) = @Phone))
+    ORDER BY ShiftSerial;
+  IF @Hand IS NOT NULL BEGIN
+    SET @HandErr = N'الأوردر متسجل بإيد على Apex برقم ' + @Hand + N' — ماتسجلش تاني';
+    THROW 51041, @HandErr, 1;
+  END;
+END;
 IF (SELECT COUNT(*) FROM dbo.Counter WITH (NOLOCK) WHERE num = @Pos) <> 1 THROW 51004, 'writer POS needs exactly one Counter row', 1;
 -- Template: the newest order of the same kind entered by Apex itself today (same OnlineType text, cash), same branch first.
 SELECT TOP 1 @Tpl = OrderNo FROM dbo.Orders_M_Daily WITH (NOLOCK) WHERE OrderDate = @Date AND RTRIM(PayWay) = @PayWay AND PosNo <> @Pos
@@ -476,7 +490,7 @@ function Write-Order($c, $job, [string]$mode){
   # The address loses the floor/flat parts and «، القاهرة»: Apex keeps 100 characters of it (Karim 01-11: «String or binary data would be truncated»).
   $ca = Compact-Address $job.customer
   $p = @{ '@Exec' = $(if ($mode -eq 'shadow') { 0 } else { 1 }); '@IsTest' = $(if ($mode -eq 'test') { 1 } else { 0 }); '@PayWay' = $(if ($job.payment -eq 'paid') { 'Ledge' } else { 'Cash' }); '@Floor' = $ca.floor; '@Flat' = $ca.flat; '@Pos' = $WriterPos; '@LocationNo' = [int]$job.locationNo; '@ServiceItem' = [string]$TalabatServiceItem; '@RefPos' = $(if ($mode -eq 'test') { $RefPosTest } else { $RefPos }); '@Branch' = [int]$job.branchNo
-          '@Marker' = ('M' + $(if ($job.source -eq 'site') { 'S' } else { 'T' }) + ':' + $job.ref); '@Kind' = [string]$job.source; '@Phone' = [string]$job.customer.phone
+          '@Marker' = ('M' + $(if ($job.source -eq 'site') { 'S' } else { 'T' }) + ':' + $job.ref); '@DupTag' = $(if ([string]$job.label -match '#(\d{2,8})(?!\d)') { '#' + $Matches[1] } else { '' }); '@Kind' = [string]$job.source; '@Phone' = [string]$job.customer.phone
           '@Label' = [string]$job.label; '@Address' = $ca.addr; '@Sign' = [string]$job.sign; '@SignNote' = [string]$job.signNote; '@Remarks' = [string]$job.note
           '@NoTpl' = $(if ($mode -eq 'test' -and $job.noTemplate) { 1 } else { 0 }); '@AreaService' = $(if ($job.areaService -ne $null -and "$($job.areaService)" -ne '') { [decimal]$job.areaService } else { [decimal]-1 }); '@RestDiscount' = [decimal]$job.restaurantDiscount; '@Target' = $(if ($null -ne $job.targetTotal -and "$($job.targetTotal)" -ne '') { [decimal]$job.targetTotal } else { [decimal]-1 }); '@AddPrinted' = $(if ($AddPrintedOrders) { 1 } else { 0 }); '@PrintedFlag' = $PrintedFlag; '@UserNo' = $WriterUserNo; '@Pickup' = $(if ($job.pickup) { 1 } else { 0 })
           '@NotePercent' = $(if ($job.apexCustomerBenefit) { [decimal]$job.apexCustomerBenefit.percent } else { [decimal]0 })

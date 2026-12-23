@@ -307,7 +307,7 @@ async function talabatMessage(m, sender) {
       const open = (await browser.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []))[0];
       talabatTabs.wa = open ? open.id : (await browser.tabs.create({ url: 'https://web.whatsapp.com/', active: false })).id;
     }
-    return r.ok ? { ok: true, want: d.want || [], phones: !!d.phones } : { ok: false, status: r.status, error: d.error };
+    return r.ok ? { ok: true, want: d.want || [], phones: !!d.phones, reload: d.reload === true } : { ok: false, status: r.status, error: d.error };
   }
   // Live screen orders (per branch, set in admin): what to do, what was done, and a sample of the screen's buttons.
   if (m.type === 'TALABAT_ACTIONS') {

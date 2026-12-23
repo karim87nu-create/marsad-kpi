@@ -611,6 +611,12 @@
             if (key !== lastKey || Date.now() - lastAt > 60000) {
               const r = await bg({ type: 'TALABAT_PUSH', orders: [], codes, diag: { live: codes.length, ...lastDiag, actionError: feeds.accept.error || feeds.onTheWay.error || null }, ...(avail ? { availability: avail } : {}) }).catch(() => null);
               if (r?.ok) { lastKey = key; lastAt = Date.now(); }
+              // Karim 12-23: the page stayed open overnight and stopped receiving orders while it looked alive. The server says so when
+              // Order History has orders this page never showed: open it again, at most every 5 minutes, never over a new-order window.
+              if (r?.ok && r.reload && !newOrderDialog() && !document.querySelector('[role="dialog"]')) {
+                const at = Number(sessionStorage.getItem('marsadLiveReload')) || 0;
+                if (Date.now() - at > 5 * 60000) { sessionStorage.setItem('marsadLiveReload', String(Date.now())); location.reload(); }
+              }
             }
           })().catch(() => null).finally(() => { reporting = false; });
         }

@@ -1736,7 +1736,7 @@ function setup(app) {
     }
     await app.audit('apex_writer_result', null, { source, ref, ...result });
     // Karim 01-11 (#53 stayed «ماتسجلش» for 3 hours): a failed automatic transfer is told to the call center at once.
-    if (state === 'auto_failed' && !result.cardRefresh && (result.db === 'live' || canRetryConnection)) {
+    if (state === 'auto_failed' && !result.cardRefresh && !/متسجل بإيد على Apex/.test(result.error || '') && (result.db === 'live' || canRetryConnection)) {
       const job = await db.prepare('SELECT payload FROM transfer_jobs WHERE source = ? AND ref = ?').get(source, ref);
       await transferAlert('transfer:failed:' + source + ':' + ref, parseJson(job?.payload, {}), source, ref, 'ماتسجلش على Apex — ' + plainError(result.error), ctx.now);
     }
