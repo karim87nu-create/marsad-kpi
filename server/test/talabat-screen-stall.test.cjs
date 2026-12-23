@@ -52,3 +52,33 @@ test('talabat: a restarted screen (new id, same branch) does not leave its old i
     assert.deepEqual(await t.app.talabatScreensStalled(t.app.now()), [], 'another screen sends for the same branch: not named');
   } finally { await t.close(); }
 });
+
+// Karim 12-23: Madinaty «واقفة من 50 دقيقة» while it worked — the screen that replaced it had no order at that moment.
+test('talabat: a replacing screen with no orders right now still counts for its branch', async () => {
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 18, 40, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/talabat/token')).body;
+    const push = (id, codes, availability) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes, availability, screen: { id, version: '3.1.99', kind: 'extra', live: codes.length, readCode: codes[0]?.code } } });
+    const md = n => [{ id: '47206001' + n, code: '77' + n, store: 'الدهان, مدينتي - ساوث بارك' }], names = async () => (await t.app.talabatScreensStalled(t.app.now())).map(x => x.branch);
+    await push('oldmadin', md('11'));
+    t.advance(6 * 60000); await push('newmadin', md('12'));
+    t.advance(20 * 60000); await push('newmadin', []);
+    assert.deepEqual(await names(), [], 'sending, its orders finished');
+    t.advance(6 * 60000);
+    assert.deepEqual([...new Set(await names())], ['مدينتي'], 'both silent: named');
+  } finally { await t.close(); }
+});
+test('talabat: a screen that never had an order is known by its only outlet', async () => {
+  const { OUTLET_BRANCH } = await import('../src/branch-closures.js');
+  const outlet = Object.keys(OUTLET_BRANCH).find(k => /^مدينت/.test(OUTLET_BRANCH[k]));
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 18, 40, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/talabat/token')).body;
+    const push = (id, codes, availability) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes, availability, screen: { id, version: '3.1.99', kind: 'extra', live: codes.length, readCode: codes[0]?.code } } });
+    await push('oldmadin', [{ id: '4720600111', code: '7711', store: 'الدهان, مدينتي - ساوث بارك' }]);
+    t.advance(10 * 60000);
+    assert.equal((await t.app.talabatScreensStalled(t.app.now())).length, 1);
+    await push('newmadin', [], [{ outlet, name: 'x', state: 'OPEN', raw: {} }]);
+    assert.deepEqual(await t.app.talabatScreensStalled(t.app.now()), []);
+  } finally { await t.close(); }
+});

@@ -23,13 +23,16 @@ export function parseApexCustomerNote(raw) {
   const repeat = !repeatM ? 0 : repeatM[2] ? 2 : Number(repeatM[1]) || WORDS[repeatM[1]] || 0;
   // «خصم 45% كل اوردر 15%» (real note 14-11): 15% on each of three orders, never 45% at once.
   const eachM = /كل\s*(?:[اأ]وردر|طلب|مر[ةه])\s*(\d{1,3}(?:\.\d+)?)\s*(?:%|٪)/.exec(t);
+  // Karim 12-23 («خصم 100% على 4 اوردرات قادمة و نخصم 25% كل اوردر» stopped the order as unclear): the total, the number of
+  // orders and the share of each are all written. When they agree it is one plain split; when they do not, a person decides.
+  const shareM = split && (/كل\s*(?:[اأ]وردر|طلب|مر[ةه])\s*(\d+(?:\.\d+)?)\s*(%|٪|جنيه|جنية|ج(?=$|[\s.,،]))/.exec(t) || /(\d+(?:\.\d+)?)\s*(%|٪|جنيه|جنية|ج(?=\s))\s*(?:من|على|علي|ع|في|ف|ل)?\s*كل\s*(?:[اأ]وردر|طلب|مر[ةه])/.exec(t));
   // Over how many orders (Karim 09-11: the first gets its share, the card then says what is left for the next).
   // Real note 14-11: «يتقسمو ع اورد» (the word cut off) is over two orders, as nearly every such card says; a bare
   // «يتقسم» with no orders written stays unclear.
   const orders = !split ? 1 : /[اأ]وردرين|طلبين|اوردارين|مرتين|دفعتين/.test(t) ? 2
     : (m => m ? Number(m[1]) || WORDS[m[1]] || 0 : /(?:ع|على|علي)\s*(?:ال)?[اأ]ورد/.test(t) ? 2 : 0)(/(\d+|اتنين|اثنين|تلاته?|تلاتة|ثلاثة?|اربعة?|أربع|خمس)\s*(?:[اأ]ورد[ا]?رات|[اأ]وردر|طلبات|طلب|مرات)/.exec(t));
   const oneTime = nextOrder || /(?:مرة\s*واحدة|مره\s*واحده|للطلب\s*(?:الواحد|القادم|الجاي|الحالي|ده|دا)|للاوردر\s*(?:الحالي|ده|دا)|للأوردر\s*(?:الحالي|ده|دا)|(?:ال)?طلب\s*واحد|المره\s*دي\s*فقط|المرة\s*دي\s*فقط|اوردر\s*(?:واحد|واحده|القادم)|order\s*only|next\s*order|one[ -]?time)/i.test(text);
-  const permanent = !eachM && !repeat && /(?:دائم|دايم|ثابت|(?:ع|على|علي)\s*طول|كل\s*(?:مرة|مره|طلب|اوردر)|permanent|every\s*order|always)/i.test(text);
+  const permanent = !eachM && !shareM && !repeat && /(?:دائم|دايم|ثابت|(?:ع|على|علي)\s*طول|كل\s*(?:مرة|مره|طلب|اوردر)|permanent|every\s*order|always)/i.test(text);
   // Lines, and sentences ended by «.» (Karim 10-11: «خصم 15% ع الاوردر القادم. العميل بيحب الشطة» — the second
   // sentence is not part of the discount and stays on the card). A piece that only says «ع الاوردر القادم» or
   // «والكومنت يتمسح» belongs to the sentence before it.
@@ -84,6 +87,7 @@ export function parseApexCustomerNote(raw) {
   }
   let next = null;
   const share = directives.filter(d => d.kind === 'percent' || d.kind === 'amount');
+  const shareFits = !!shareM && share.length === 1 && orders >= 2 && (share[0].kind === 'percent') === /[%٪]/.test(shareM[2]) && Math.abs(Number(shareM[1]) * orders - share[0].value) <= 1;
   if (!split && share.length === 1 && share[0].kind === 'percent' && eachM) {
     // «خصم 45% كل اوردر 15%»: this order 15%, the card then says what is left.
     const d = share[0], each = money(Number(eachM[1])), total = d.value, n = each > 0 ? Math.round(total / each) : 0;
@@ -96,7 +100,7 @@ export function parseApexCustomerNote(raw) {
     const d = share[0], left = repeat - 1, unit = d.kind === 'percent' ? '%' : ' جنيه';
     d.repeat = { orders: repeat };
     next = { sentence: left === 1 ? 'خصم ' + d.value + unit + ' ع الاوردر القادم والكومنت يتمسح.' : 'خصم ' + d.value + unit + ' لمده ' + left + ' اوردرات.', section: d.text };
-  } else if (split && orders >= 2 && orders <= 10 && share.length === 1) {
+  } else if (split && orders >= 2 && orders <= 10 && share.length === 1 && (!shareM || shareFits)) {
     const d = share[0], total = d.value, each = Math.round(total / orders * 100) / 100, left = orders - 1;
     d.split = { total, orders }; d.value = each;
     const unit = d.kind === 'percent' ? '%' : ' جنيه';
@@ -111,7 +115,8 @@ export function parseApexCustomerNote(raw) {
   const extraMoney = !eachM && rawSections.some((sec, i) => {
     if (!kinds[i]) return false;
     const t2 = sayNumbers(sec), m = /(?:خصم|discount)\s*(?:بنسبة|نسبة|قدرها|بقيمة|بمبلغ|قيمة|مبلغ|of|:)?\s*\d{1,6}(?:\.\d+)?\s*(?:%|٪|في\s*المية|بالمية|percent|جنيه|ج|جم|egp|pounds)?/i.exec(t2);
-    return !!m && MONEY_UNIT.test(t2.slice(m.index + m[0].length));
+    const rest = m ? t2.slice(m.index + m[0].length) : '';
+    return !!m && MONEY_UNIT.test(shareFits ? rest.replace(shareM[0], ' ') : rest);
   });
   const financeUnrecognized = extraMoney || /(?:خصم|discount|تخفيض|ديسك[او]*نت|كاش\s*باك|cash\s*back|رصيد|استرداد|هدية|هديه|مجاني|مجانا|يستحق|صنف|اصناف|أصناف|كوبون|(?:له|ليها|ليه)\s+\d+|(?:إضافة|اضافه)\s+(?:طبق|صنف|وجبة|وجبه))/i.test(other.join(' ')) || other.some(x => MONEY_UNIT.test(sayNumbers(x)));
   // A one-order discount/gift written next to something else about the customer: after the order only the

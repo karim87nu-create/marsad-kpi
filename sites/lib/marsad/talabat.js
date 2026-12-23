@@ -15,6 +15,7 @@ import { TALABAT_PRODUCTS } from './menu-seed.js';
 const PRODUCT_NAME = new Map(TALABAT_PRODUCTS.map(p => [p[0], p[1]]));
 // One spelling of a branch: the live screen writes «الدهان, مدينتي», Order History «الدهان، مدينتي».
 import { canonicalStore } from './store-names.js';
+import { OUTLET_BRANCH } from './branch-closures.js';
 const storeSpelling = canonicalStore;
 
 const NOT_ENTERED_MIN = 10, STALE_MS = 5 * 60000, WINDOW_MIN = 45;
@@ -87,10 +88,16 @@ function setup(app) {
     const sc = ctx.body?.screen;
     if (sc && /^[a-z0-9]{4,12}$/.test(String(sc.id || ''))) {
       const all = parseJson(await setting('talabat_screens'), {});
+      const before = all[sc.id];
       all[sc.id] = { at: now, version: String(sc.version || '').slice(0, 12), kind: ['main', 'extra', 'device'].includes(sc.kind) ? sc.kind : null, live: Number(sc.live) || 0,
         readAt: sc.readAt ? String(sc.readAt).slice(0, 30) : all[sc.id]?.readAt ?? null, readCode: sc.readCode ? String(sc.readCode).replace(/\D/g, '').slice(0, 10) : all[sc.id]?.readCode ?? null,
         readOk: sc.readAt ? sc.readOk === true : all[sc.id]?.readOk ?? null, readFail: sc.readAt ? (sc.readFail ? String(sc.readFail).slice(0, 80) : null) : all[sc.id]?.readFail ?? null,
         actionError: sc.actionError ? String(sc.actionError).slice(0, 100) : null };
+      // The branch this screen shows, known also while it has no orders: its only outlet, or the store of its live orders.
+      const outlets = [...new Set((Array.isArray(ctx.body?.availability) ? ctx.body.availability : []).map(x => String(x?.outlet || '').replace(/\D/g, '')).filter(Boolean))];
+      const stores = [...new Set((Array.isArray(ctx.body?.codes) ? ctx.body.codes : []).map(c => c?.store && storeName(storeSpelling(c.store))).filter(Boolean))];
+      const shown = stores.length ? stores : outlets.length === 1 && OUTLET_BRANCH[outlets[0]] ? [storeName(OUTLET_BRANCH[outlets[0]].replace(/ى$/, 'ي'))] : null;
+      if (shown || before?.branches) all[sc.id].branches = shown ? shown.slice(0, 5) : before.branches;
       const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
       await put('talabat_screens', JSON.stringify(Object.fromEntries(keep)));
     }
@@ -495,6 +502,9 @@ function setup(app) {
   // was sending in the last 90 minutes and is silent 4 minutes or more is named, with the branch of the last order it read.
   // Karim 12-02 (Madinaty «واقفة من ١٢ دقيقة» while its orders kept coming): a screen that was restarted sends under a NEW id, and the
   // old id stayed named for 90 minutes. A silent screen is not named when another screen sent in the last 4 minutes with orders of the same branch.
+  // Karim 12-23 (Madinaty «واقفة من 50 دقيقة» while it worked): the screen that replaced it had no order at that moment, so it was not
+  // counted. A sending screen now counts for its branch with or without orders, and so does a live order of the branch that came
+  // after the silent screen stopped.
   const frozenBranches = async now => {
     const rows = await db.prepare(`SELECT store, MIN(placed_at) AS since FROM talabat_orders WHERE day = ? AND code IS NULL AND store IS NOT NULL AND placed_at BETWEEN ? AND ?
       AND COALESCE(status,'') NOT IN ('CANCELLED','REJECTED','COMPLETED','DELIVERED') GROUP BY store`).all(businessDay(now), now - 60 * 60000, now - 3 * 60000);
@@ -512,17 +522,19 @@ function setup(app) {
   app.talabatScreensStalled = async now => {
     const screens = Object.entries(parseJson(await setting('talabat_screens'), {}));
     const branchOf = async x => {
+      if (x.branches?.length) return x.branches[0];
       const code = String(x.readCode || '').replace(/\D/g, '');
       const row = code ? await db.prepare('SELECT store FROM talabat_orders WHERE code = ? AND day >= ? ORDER BY first_seen DESC LIMIT 1').get(code, businessDay(now - 86400000)).catch(() => null) : null;
       return row?.store ? storeName(row.store) : null;
     };
     const out = [], aliveBranches = new Set();
-    for (const [, x] of screens) if (now - Number(x.at || 0) < 4 * 60000 && Number(x.live) > 0) { const b = await branchOf(x); if (b) aliveBranches.add(b); }
+    for (const [, x] of screens) if (now - Number(x.at || 0) < 4 * 60000) { if (x.branches?.length) x.branches.forEach(b => aliveBranches.add(b)); else { const b = await branchOf(x); if (b) aliveBranches.add(b); } }
     for (const [id, x] of screens) {
       const silent = now - Number(x.at || 0);
       if (!(silent >= 4 * 60000 && silent < 90 * 60000) || !isOperating(now) || (x.kind === 'device' && !(Number(x.live) > 0))) continue;
       const branch = await branchOf(x);
       if (branch && aliveBranches.has(branch)) continue;
+      if (branch && (await db.prepare('SELECT DISTINCT store FROM talabat_orders WHERE day = ? AND code IS NOT NULL AND first_seen > ?').all(businessDay(now), Number(x.at) + 60000)).some(r => storeName(r.store) === branch)) continue;
       out.push({ id, branch, minutes: Math.floor(silent / 60000), since: Number(x.at) });
     }
     // Karim 12-23 (Nasr City 10:53, 11:06): the screens said «alive» while their page still held last night's orders. An order

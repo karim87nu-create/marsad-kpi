@@ -137,3 +137,18 @@ test('branch by address: only one district named', async () => {
   assert.equal(b('حي جاردينيا المجاورة ٢ القاهرة الشروق','madinaty-craft-zone'), null);
   assert.equal(b(''), null);
 });
+
+// Karim 12-23: the total, the orders and the share of each, all written on the card.
+test('«خصم 100% على 4 اوردرات قادمة و نخصم 25% كل اوردر» is 25% now and the rest stays on the card', async () => {
+  const { parseApexCustomerNote: p } = await import('../src/apex-customer-notes.js');
+  for (const n of ['خصم100% على 4 اوردرات قادمة و نخصم25% كل اوردر.', 'خصم 100% على 4 اوردرات كل اوردر 25%', 'خصم 100% يتقسم على 4 اوردرات 25% من كل اوردر']) {
+    const x = p(n);
+    assert.equal(x.unrecognized, false, n); assert.equal(x.permanent, false, n);
+    assert.equal(x.directives.length, 1); assert.equal(x.directives[0].value, 25); assert.deepEqual(x.directives[0].split, { total: 100, orders: 4 });
+    assert.equal(x.next.note, 'خصم 75% يتقسمو ع 3 اوردرات والكومنت يتمسح.', n);
+    const y = p(x.next.note); assert.equal(y.directives[0].value, 25); assert.equal(y.unrecognized, false);
+  }
+  const amt = p('خصم 200 جنيه على 4 اوردرات و نخصم 50 جنيه كل اوردر'); assert.equal(amt.unrecognized, false); assert.equal(amt.directives[0].value, 50);
+  assert.equal(p('خصم 100% على 4 اوردرات و نخصم 30% كل اوردر').unrecognized, true, 'the numbers do not agree');
+  assert.equal(p('خصم 100% على 4 اوردرات و نخصم 25% كل اوردر وكمان 10 جنيه').unrecognized, true, 'more money than the split');
+});

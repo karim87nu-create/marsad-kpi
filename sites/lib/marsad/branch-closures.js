@@ -5,7 +5,7 @@ import { businessDay, isOperating, iso, validDate } from './time.js';
 import { parseJson } from './order-match.js';
 
 // Talabat outlet → Apex branch name (the branch groups are named after Apex's branches).
-const OUTLET_BRANCH = { '760858': 'التجمع', '608556': 'مدينة نصر', '802223': 'مدينتى' };
+export const OUTLET_BRANCH = { '760858': 'التجمع', '608556': 'مدينة نصر', '802223': 'مدينتى' };
 const STATE_AR = { OPEN: 'مفتوح', CLOSED: 'مقفول', CLOSED_TODAY: 'مقفول النهارده', BUSY: 'مشغول', PAUSED: 'موقوف مؤقتًا', OFFLINE: 'أوفلاين', UNAVAILABLE: 'مش متاح' };
 const stateAr = s => STATE_AR[String(s || '').toUpperCase()] || String(s || 'غير معروف');
 const clock = ms => new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
