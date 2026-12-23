@@ -90,10 +90,14 @@ test('talabat: «accepted and not on Apex» is answered when it is entered on Ap
     const push = orders => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders } });
     const apex = online => t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': ot }, body: { v: 1, day: '2026-10-22', online } });
     await apex([]);
+    // Written by the Marsad with Apex's number, its Apex row not matched yet: no «ماتضربش على Apex» (12-24).
+    await push([{ id: '3977400010', store: 'الدهان، التجمع الخامس - البنفسج', status: 'ACCEPTED', placedAt: at(0), total: 113, detail: { receivedAt: at(0), acceptSeconds: 30, acceptedAt: at(0.5), items: [{ name: 'White Rice', qty: 1, price: 113 }], subtotal: 113 } }]);
+    t.app.db.raw.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, result, at) VALUES ('talabat', '3977400010', '2026-10-22', 'auto_done', 'المرصد آلي', '{\"shiftSerial\":742}', ?)").run(t0 + 60000);
     await push([{ id: '3977400009', store: 'الدهان، التجمع الخامس - البنفسج', status: 'ACCEPTED', placedAt: at(0), total: 113,
       detail: { customer: { name: 'Customer One', phone: '01012345678', address: 'Tagamoa 5' }, receivedAt: at(0), acceptSeconds: 30, acceptedAt: at(0.5), items: [{ name: 'White Rice', qty: 1, price: 113 }], subtotal: 113 } }]);
     t.advance(11 * 60000); await apex([]); await push([]);
     assert.ok(t.app.db.raw.prepare("SELECT 1 FROM telegram_log WHERE key = 'talabat:notEntered:3977400009'").get());
+    assert.equal(t.app.db.raw.prepare("SELECT 1 FROM telegram_log WHERE key = 'talabat:notEntered:3977400010'").get(), undefined);
     t.advance(2 * 60000);
     await apex([{ no: 3526900, sn: 512, kind: 'طلبات', branch: 'التجمع', at: at(12), user: 'sara.m', amount: 113, sourceRefs: { talabat: { orderId: '3977400009' } }, customer: { name: 'Customer One', phone: '01012345678', address: 'Tagamoa 5' }, items: [{ name: 'ارز سادة', no: '0103007', qty: 1, price: 100 }] }]);
     await push([]);

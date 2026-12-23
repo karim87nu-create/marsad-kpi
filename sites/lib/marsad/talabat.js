@@ -402,7 +402,9 @@ function setup(app) {
     const where = app.transferWhere ? await app.transferWhere('talabat', m.rows.filter(o => o.accepted_at && !m.matches.get(o.id) && o.status !== 'CANCELLED').map(o => o.id)) : () => '';
     for (const o of m.rows) {
       const store = o.store ? '\nالفرع: ' + storeName(o.store) : '', ref = o.id; // the short #code staff use; the long id only when there is no code
-      if (m.hasApex && o.accepted_at && !m.matches.get(o.id) && o.status !== 'CANCELLED' && now - o.accepted_at > TUNE.talabatNotEnteredMin * 60000 && now - o.accepted_at < 3 * 3600000)
+      // Written by the Marsad and Apex gave its number = entered, even while its row is not matched yet (12-24: 37 of 42 alerts said
+      // «ولسه ماتضربش على Apex» and «اتسجل على Apex برقم 742» in the same message).
+      if (m.hasApex && !where.done?.(o.id) && o.accepted_at && !m.matches.get(o.id) && o.status !== 'CANCELLED' && now - o.accepted_at > TUNE.talabatNotEnteredMin * 60000 && now - o.accepted_at < 3 * 3600000)
         out.push({ key: 'talabat:notEntered:' + o.id, kind: 'talabatNotEntered', target: 'online', text: '🛵 طلبات | ⚠️ أوردر اتقبل على طلبات ولسه ماتضربش على Apex\n' + talabatReference(o) + store + '\nاتقبل الساعة ' + clock(o.accepted_at) + '، وبقاله ' + Math.round((now - o.accepted_at) / 60000) + ' دقيقة' + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') + where(o.id) });
       if (cancelReady(o) && now - o.cancelled_at < 3 * 3600000) {
         const match = m.matches.get(o.id), apex = apexOrderNumber(match);
