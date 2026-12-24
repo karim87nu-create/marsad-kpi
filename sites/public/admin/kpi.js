@@ -46,12 +46,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
   let empCols = [], brCols = [];
   async function render() {
     data = await api('/api/kpi?from=' + state.day + '&to=' + state.to);
-    // Calls per day compared with the team average (100% = average): a fair measure across different shift lengths.
-    data.targets.callsVsTeam = { min: 80, label: 'المكالمات مقارنة بمتوسط الفريق', unit: '%' };
-    const avgOf = list => { const w = list.filter(e => e.callsPerDay != null); return w.length ? w.reduce((s, e) => s + e.callsPerDay, 0) / w.length : null; };
-    const avg = avgOf(data.employees), pavg = avgOf(data.before.employees);
-    for (const e of data.employees) e.callsVsTeam = avg ? Math.round(e.callsPerDay / avg * 100) : null;
-    for (const e of data.before.employees) e.callsVsTeam = pavg ? Math.round(e.callsPerDay / pavg * 100) : null;
+    // Calls per worked hour against the team's (100% = average) come from the server, the same numbers the employees see.
     const pe = new Map(data.before.employees.map(e => [e.id, e])), pb = new Map(data.before.branches.map(b => [b.name, b]));
     const T = data.team, P = data.before.team || {};
 
@@ -83,6 +78,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       { title: 'ساعات الشغل', get: e => e.workHours, type: 'number' },
       { title: 'مكالمات', get: e => e.calls, show: e => h('span', {}, num(e.calls), delta(e.calls, pe.get(e.id)?.calls)), type: 'number' },
       { title: 'في اليوم', get: e => e.callsPerDay, type: 'number' },
+      { title: 'في الساعة', get: e => e.callsPerHour, type: 'number' },
       { title: 'مقارنة بمتوسط الفريق', get: e => e.callsVsTeam, show: e => cell('callsVsTeam', e.callsVsTeam, pe.get(e.id)?.callsVsTeam, '%'), type: 'percent' },
       { title: 'متوسط المكالمة (ث)', get: e => e.meanCall, type: 'number' },
       { title: 'مكالمات طويلة', get: e => e.longCalls, type: 'number' },
@@ -139,7 +135,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
     const flags = [];
     for (const e of data.employees) {
       if (tone('breakPerDay', e.breakPerDay) === 'bad') flags.push(e.name + ': البريك ' + num(e.breakPerDay, 'د') + ' في اليوم');
-      if (tone('callsVsTeam', e.callsVsTeam) === 'bad') flags.push(e.name + ': مكالماته ' + e.callsVsTeam + '% من متوسط الفريق');
+      if (tone('callsVsTeam', e.callsVsTeam) === 'bad') flags.push(e.name + ': مكالماته في الساعة ' + e.callsVsTeam + '% من متوسط الفريق');
       if (tone('occupancy', e.occupancy) === 'bad') flags.push(e.name + ': الانشغال ' + num(e.occupancy, '%'));
     }
     for (const b of data.branches) {

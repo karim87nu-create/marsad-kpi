@@ -11,6 +11,7 @@ const TARGETS = {
   abandon: { max: 3, label: 'نسبة الفائتة', unit: '%' },
   asa: { max: 15, label: 'متوسط انتظار الرد', unit: 'ث' },
   occupancy: { min: 35, max: 75, label: 'نسبة الانشغال', unit: '%' },
+  callsVsTeam: { min: 80, label: 'المكالمات في الساعة مقارنة بمتوسط الفريق', unit: '%' },
   breakPerDay: { max: 30, label: 'البريك في اليوم', unit: 'د' },
   avgOut: { max: 30, label: 'متوسط وقت الخروج', unit: 'د' },
   latePct: { max: 10, label: 'خرجوا بعد 30 دقيقة', unit: '%' },
@@ -43,6 +44,16 @@ const TARGETS = {
 
 const r1 = v => v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10;
 const daysOf = (from, to) => { const out = []; for (let d = from; d <= to && out.length < 93; d = addDays(d, 1)) out.push(d); return out; };
+
+// Karim 12-24: calls are compared per worked hour, not per day (1.4 hours of work came out as «28% من متوسط الفريق»), and whoever took no
+// calls (روان, entering orders) is not judged on them: no comparison and no «الانشغال» in the evaluation.
+function perHour(list) {
+  const took = list.filter(e => e.calls > 0 && e.workSeconds > 0), hours = took.reduce((n, e) => n + e.workSeconds, 0) / 3600, avg = hours ? took.reduce((n, e) => n + e.calls, 0) / hours : null;
+  return list.map(({ workSeconds, ...e }) => {
+    const rate = e.calls > 0 && workSeconds > 0 ? e.calls / (workSeconds / 3600) : null;
+    return { ...e, callsPerHour: r1(rate), callsVsTeam: rate != null && avg ? Math.round(rate / avg * 100) : null, ...(e.calls > 0 ? {} : { occupancy: null }) };
+  });
+}
 
 function setup(app) {
   const { db, fail } = app;
@@ -84,7 +95,7 @@ function setup(app) {
       const busy = (e.callSeconds || 0), ready = (e.readySeconds || 0);
       return { id: e.employeeId, name: e.name, daysWorked: worked, calls: e.answered ?? e.calls ?? 0, callsPerDay: r1((e.answered ?? e.calls ?? 0) / worked),
         meanCall: e.averageCallSeconds ?? (e.answered ? Math.round((e.talkSeconds || 0) / e.answered) : null), longCalls: e.longCalls || 0,
-        occupancy: busy + ready ? r1(busy / (busy + ready) * 100) : null, workHours: r1((e.workSeconds || 0) / 3600), breakPerDay: r1((e.breakSeconds || 0) / 60 / worked),
+        occupancy: busy + ready ? r1(busy / (busy + ready) * 100) : null, workSeconds: e.workSeconds || 0, workHours: r1((e.workSeconds || 0) / 3600), breakPerDay: r1((e.breakSeconds || 0) / 60 / worked),
         overBreakDays: e.overBreakDays ?? ((e.breakSeconds || 0) > 1800 ? 1 : 0) };
     }).sort((a, b) => b.calls - a.calls);
     return { team, employees, days };
@@ -167,8 +178,7 @@ function setup(app) {
     const today = businessDay(ctx.now), range = String(ctx.query.range || 'week');
     const from = range === 'day' ? today : range === 'month' ? today.slice(0, 8) + '01' : addDays(today, -6);
     const d = await build(from, today, ctx);
-    const avg = (() => { const w = d.employees.filter(e => e.callsPerDay != null); return w.length ? w.reduce((n, e) => n + e.callsPerDay, 0) / w.length : null; })();
-    for (const e of d.employees) { e.callsVsTeam = avg && e.callsPerDay != null ? Math.round(e.callsPerDay / avg * 100) : null; e.score = empScore(e); }
+    for (const e of d.employees) e.score = empScore(e);
     const ranked = d.employees.filter(e => e.score != null).sort((a, b) => b.score - a.score || (b.calls || 0) - (a.calls || 0));
     const mine = d.employees.find(e => e.id === me.id) || d.managers.find(e => e.id === me.id) || null, pmine = d.before.employees.find(e => e.id === me.id) || d.before.managers.find(e => e.id === me.id) || null;
     let qa = []; try { qa = (await db.prepare('SELECT call_at, total, critical, notes, evaluator, created_at FROM qa_evals WHERE employee_id = ? AND day BETWEEN ? AND ? ORDER BY id DESC LIMIT 20').all(me.id, from, today)).map(q => ({ callAt: iso(q.call_at), total: q.total, critical: q.critical, notes: q.notes, by: q.evaluator })); } catch {}
@@ -213,11 +223,11 @@ function setup(app) {
     }
     const [pcc, pbr, ppf, pqa, psup, pbx] = before ? [before.cc, before.br, before.pf, before.qa, before.sup, before.bx] : [null, [], null, null, [], new Map()];
     const mids = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
-    const apart = list => ({ staff: list.filter(e => !mids.has(e.id)), managers: list.filter(e => mids.has(e.id)) });
+    const apart = list => ({ staff: perHour(list.filter(e => !mids.has(e.id))), managers: perHour(list.filter(e => mids.has(e.id))) });
     const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
     return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}), answered: cc.team.answered ?? pf?.team?.answered ?? null }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
       before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}), answered: pcc.team.answered ?? ppf?.team?.answered ?? null } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
   }
 }
 
-export { setup, TARGETS };
+export { setup, TARGETS, perHour };
