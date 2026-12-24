@@ -116,3 +116,27 @@ test('the comments workbook holds the reviews the extension read, not what was t
   const { sheets } = await run('customerService', () => ({ entries: [{ id: 7, day: '2026-12-23', platform: 'طلبات', branch: 'التجمع', complaint: 'بارد' }], platformFeedback: [{ day: '2026-12-23', platform: 'طلبات', branch: 'التجمع', orderNo: '5', rating: 1, comment: 'وحش' }] }));
   assert.equal(sheets[0].rows.slice(6).length, 1); assert.equal(sheets[0].rows.at(-1)[1], 'وحش');
 });
+
+// Karim 12-25: «بيانات العملاء ناقصه مع أن ممكن ناخدها من ابيكس».
+test('a review and a complaint take the customer\'s name, phone and area from the order on Apex, only by the order\'s number', async () => {
+  const { cairoToUtc } = await import('../src/time.js');
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 20, 0, 0) });
+  try {
+    const admin = await t.admin(), raw = t.app.db.raw, now = t.clock.now, day = '2026-12-23';
+    const order = raw.prepare('INSERT INTO talabat_orders (id, day, code, vendor_id, status, first_seen, updated_at) VALUES (?,?,?,?,?,?,?)');
+    order.run('394000000000000001', day, '4101', 'HF_EG;760858', 'COMPLETED', now, now); order.run('394000000000000002', day, '4102', 'HF_EG;760858', 'COMPLETED', now, now); order.run('394000000000000003', day, '4103', 'HF_EG;760858', 'COMPLETED', now, now);
+    raw.prepare('INSERT OR REPLACE INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ locations: [{ no: 7, name: 'المقطم طلبات' }], online: [
+      { no: 5, kind: 'طلبات', tag: '4102', customer: { name: 'سارة/طلبات/كاش/#4102', phone: '1011111111' } }, { no: 6, kind: 'طلبات', tag: '4103', customer: { name: 'أ' } }, { no: 8, kind: 'طلبات', tag: '4103', customer: { name: 'ب' } }] }), now);
+    raw.prepare("INSERT INTO transfer_jobs (source, ref, day, state, at, payload) VALUES ('talabat', '394000000000000001', ?, 'auto_done', ?, ?)").run(day, now, JSON.stringify({ locationNo: 7, customer: { name: 'منى أحمد', phone: '01022222222' } }));
+    const review = raw.prepare('INSERT INTO talabat_reviews (order_id, vendor, branch, day, at, rating, text, seen_at) VALUES (?,?,?,?,?,?,?,?)');
+    for (const n of [1, 2, 3]) review.run('39400000000000000' + n, 'HF_EG;760858', 'التجمع', day, now, 1, 'بارد', now);
+    await admin('POST', '/api/cs', { day, platform: 'طلبات', branch: 'التجمع', orderNo: '4101', complaint: 'ناقص' });
+    await admin('POST', '/api/cs', { day, platform: 'طلبات', branch: 'التجمع', customer: 'منى أحمد', complaint: 'تأخير' });
+    const cs = (await admin('GET', '/api/cs?from=' + day + '&to=' + day)).body, by = Object.fromEntries(cs.platformFeedback.map(x => [x.orderNo.at(-1), [x.customer, x.phone, x.area].join('|')]));
+    assert.equal(by[1], 'منى أحمد|01022222222|المقطم'); assert.equal(by[2], 'سارة|01011111111|');
+    assert.equal(by[3], '||', 'two Apex orders with the same hashtag tie nothing');
+    const e = k => cs.entries.find(x => x.complaint === k);
+    assert.deepEqual([e('ناقص').customer, e('ناقص').phone, e('ناقص').area], ['منى أحمد', '01022222222', 'المقطم'], 'by Talabat\'s short number');
+    assert.equal(e('تأخير').phone, null, 'a name alone is not tied to an order');
+  } finally { await t.close(); }
+});

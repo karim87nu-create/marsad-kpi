@@ -3,6 +3,7 @@
 // the customer, whether they were reached and what was done — and each branch's Talabat rating of the day next to the
 // competitor's. Entered here; the reports and the Excel files count from it.
 import { businessDay, validDate, iso } from './time.js';
+import { fillCustomers } from './order-customer.js';
 
 export const PLATFORMS = ['طلبات', 'الموقع', 'الكول سنتر', 'وفرها'];
 export const COMPLAINT_TYPES = ['جودة الأكل', 'تأخير التجهيز', 'تأخير التوصيل', 'تأخير غير محدد', 'صنف ناقص أو غلط', 'تغليف أو انسكاب', 'تعامل وخدمة', 'دفع أو سعر', 'أخرى'];
@@ -102,6 +103,8 @@ function setup(app) {
       matched.add(e.id);
       return { ...r, customer: r.customer || e.customer, phone: r.phone || e.phone, complaint: e.complaint, reached: e.reached, action: e.action, followupId: e.id };
     });
+    // The customer's name, phone and area from the order on Apex; a failed read leaves the rows as they are.
+    await fillCustomers(db, [...platformFeedback, ...entries]).catch(e => console.error('customers of the reviews', e?.message));
     return { from, to, me: { name: who.name, role: who.role }, platforms: PLATFORMS, reached: REACHED, complaintTypes: COMPLAINT_TYPES, departments: DEPARTMENTS, entries, platformFeedback, positive, talabat, ratings: [...ratings.values()].sort((a, b) => a.day.localeCompare(b.day) || a.branch.localeCompare(b.branch)), site };
   });
 

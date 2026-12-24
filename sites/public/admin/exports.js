@@ -254,7 +254,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     const ent = (cs.entries || []).filter(e => String(e.complaint || '').trim());
     sheets.push({ name: 'الكومنتات والشكاوي', widths: [47.1, 28.9, 37.4, 87.1, 31.3, 35.1, 35.1, 47.3], zoom: 40, merges: ['A1:H1'], rows: [[{ v: state.to, t: 'date', s: 'mint', b: true, big: true }],
       ['الملاحظات', 'المنطقه', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه', 'الفرع', 'اسم العميل '].map(HM),
-      ...ent.map(e => [e.comment, null, e.customer, e.action, e.complaint, e.platform, shortBranch(e.branch), null])] });
+      ...ent.map(e => [e.comment, e.area || null, e.customer, e.action, e.complaint, e.platform, shortBranch(e.branch), null])] });
     // «اجمالي»: Karim's pivot look — the ratio by branch and platform, the rating, the closing time, the complaints and the orders.
     const ALPHA = [BRANCHES[1], BRANCHES[2], BRANCHES[0]], PL = ['APP', 'Hotline', 'Page', 'Talabat', 'WEB', 'Whatsapp'];
     const P = Array.from({ length: 15 }, () => Array(16).fill(null)), put = (r, c, v) => { P[r - 1][c] = v; };
@@ -350,7 +350,9 @@ window.MarsadExports = function MarsadExports(ctx) {
     const sourced = cs.platformFeedback || [];
     // Karim 12-25: the comments come from the extension's reading only; a complaint customer service wrote is in the complaints sheet
     // (what was done with the customer stays beside his own comment).
-    const by = p => sourced.filter(e => e.platform === p);
+    // The website's ratings have no automatic reading since its key was cancelled (12-05): one typed on the page is listed until there is.
+    const linked = new Set(sourced.map(e => e.followupId).filter(Boolean));
+    const by = p => [...sourced.filter(e => e.platform === p), ...(p === 'الموقع' ? (cs.entries || []).filter(e => e.platform === p && !linked.has(e.id) && !e.complaint && (e.rating != null || e.comment)) : [])];
     X().grid('خدمة العملاء ' + fileLabel(), [sheetOf('طلبات', by('طلبات')), sheetOf('الموقع', by('الموقع'))]);
     return by('طلبات').length + by('الموقع').length ? '' : 'مفيش تقييمات للفترة دي';
   }
