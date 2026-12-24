@@ -22,13 +22,12 @@
   const cairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const parts = ms => Object.fromEntries(cairo.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   const ymd = ms => { const p = parts(ms); return p.year + '-' + p.month + '-' + p.day; };
-  const jobDay = typeof state !== 'undefined' && state.role === 'historyJob' ? state.job.day : null;   // a day the Marsad asked for (background.js)
-  const day = () => { if (jobDay) return jobDay; const p = parts(Date.now()); const d = p.year + '-' + p.month + '-' + p.day; return +p.hour < 9 ? ymd(Date.parse(d + 'T12:00:00Z') - 864e5) : d; };
+  const day = () => { const p = parts(Date.now()); const d = p.year + '-' + p.month + '-' + p.day; return +p.hour < 9 ? ymd(Date.parse(d + 'T12:00:00Z') - 864e5) : d; };
   const next = d => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
   // Talabat refuses a date in the future (falls back to «Last 7 days») and shows nothing when from = to.
   // So the list runs from the day before the operating day to today (Cairo); only the operating day's rows are taken.
   const prev = d => new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
-  const listUrl = () => jobDay ? '/orders?from=' + jobDay + '&to=' + next(jobDay) : '/orders?from=' + prev(day()) + '&to=' + ymd(Date.now());
+  const listUrl = () => '/orders?from=' + prev(day()) + '&to=' + ymd(Date.now());
   // A Cairo wall-clock "HH:MM" on or after the order's placed time, as an ISO time.
   const offsetAt = ms => { const p = parts(ms); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000; };
   function clockAfter(hhmm, placedMs) {
@@ -50,7 +49,7 @@
     // Tolerant: the time may sit anywhere in a line, with invisible direction marks or an icon word before it.
     for (const raw of l) {
       const x = String(raw).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\u202f]/g, ' ').toLowerCase().replace(/^[\s\S]*$/, latin);
-      const m = x.match(/(today|yesterday|اليوم|النهارده|أمس|امبارح|إمبارح|[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\s+[a-z]{3,9}(?:,?\s*\d{4})?)\D{0,6}?(\d{1,2}):(\d{2})(?:\s*(am|pm|ص|م))?/);
+      const m = x.match(/(today|yesterday|اليوم|النهارده|أمس|امبارح|إمبارح|[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\s+[a-z]{3,9}(?:,?\s*\d{4})?)\D{0,20}?(\d{1,2}):(\d{2})(?:\s*(am|pm|ص|م))?/);
       if (!m) continue;
       const p = parts(Date.now()), w = m[1].trim();
       let y = +p.year, mo = +p.month - 1, d = +p.day, h = +m[2];
@@ -669,6 +668,13 @@
     if (/^(?:الطلب |طلب )?ملغ[ىي]|^تم [إا]لغاء الطلب$/.test(status)) return 'CANCELLED';
     return status;
   };
+  // The list's own «Issues» and «Estimated earnings» columns: whom Talabat charges the cancellation to, and what it took off for it.
+  const ISSUES = [[/avoidable cancellation|(?:يمكن|ممكن) تجنبه|قابل للتجنب/i, 'Vendor'], [/by customer|(?:العميل|الزبون)/i, 'Customer'], [/by (?:platform|talabat)|المنصة|طلبات/i, 'Platform'], [/by rider|الطيار|السائق|المندوب/i, 'Rider']];
+  function issueOf(row) {
+    const text = f => (row.querySelector('[data-field="' + f + '"]')?.innerText || '').trim(), issue = text('orderIssues'), e = text('earnings').replace(/[\u200e\u200f,]/g, '').replace(/\u2212/g, '-');
+    const n = e.match(/\d+(?:\.\d+)?/), owner = ISSUES.find(([re]) => re.test(issue))?.[1];
+    return { ...(owner ? { owner } : {}), ...(n ? { earnings: /-/.test(e.slice(0, n.index)) ? -Number(n[0]) : Number(n[0]) } : {}) };
+  }
   function readList() {
     const out = [];
     for (const row of document.querySelectorAll('.MuiDataGrid-row')) {
@@ -679,7 +685,7 @@
       // Column positions change between accounts. Never store an ID or amount as an order status.
       const statusCell = row.querySelector('[data-field="status"], [data-field="orderStatus"]');
       const status = localizedStatus(l.find(x => /^(?:NEW|ACCEPTED|PREORDER ACCEPTED|READY|READY FOR PICKUP|PICKED UP|IN DELIVERY|COMPLETED|DELIVERED|CANCELLED|REJECTED)$/.test(localizedStatus(x))) || statusCell?.innerText);
-      out.push({ id, at, listAt: at == null ? null : new Date(at).toISOString(), status, store: (l.find(x => /الدهان|el ?dahan/i.test(x)) || '').replace(/^\|\s*/, '') || null, total: money(l.find(x => /E£|EGP|ج\.م/.test(x))) });
+      out.push({ id, at, listAt: at == null ? null : new Date(at).toISOString(), status, store: (l.find(x => /الدهان|el ?dahan/i.test(x)) || '').replace(/^\|\s*/, '') || null, total: money(l.find(x => /E£|EGP|ج\.م/.test(x))), ...issueOf(row) });
     }
     return out;
   }
@@ -708,6 +714,13 @@
     }
     if (clicked) await sleep(180);
   }
+  function drawerReason() {
+    const box = T('order-details-drawer__content'), timeline = T('order-timeline'); if (!box || !timeline) return null;
+    const ps = [...box.querySelectorAll('p')].filter(e => timeline.compareDocumentPosition(e) & 2).map(e => (e.textContent || '').trim());
+    const avoidable = /^(?:avoidable cancellation|[إا]لغاء (?:كان )?(?:يمكن|ممكن) تجنبه|[إا]لغاء قابل للتجنب)\s*[:：]\s*/i, by = /^(?:cancell?ed by [a-z ]+|(?:تم )?[إا]لغاء[^:：]{0,30})\s*[:：]\s*/i;
+    const hit = ps.find(t => avoidable.test(t)) || ps.find(t => by.test(t)); if (!hit) return null;
+    return { avoidable: avoidable.test(hit), reason: hit.replace(avoidable, '').replace(by, '').slice(0, 200) };
+  }
   function readDetail(id) {
     // Order History's window names the order in «details-order-id»; the live window may not: then the order's number on the page will do.
     const shownId = T('details-order-id');
@@ -731,13 +744,9 @@
         const ownerLabel = /^(?:Owner|المالك|[إا]لغاء بواسطة|تم [إا]لغاء الطلب بواسطة|صاحب [اﻹل]*[إا]لغاء|المسؤول|ال[إا]لغاء على)\s*[:：]\s*/i;
         d.cancelOwner = (after.find(x => ownerLabel.test(x)) || '').replace(ownerLabel, '').trim() || null;
         d.cancelReason = after.filter(x => !ownerLabel.test(x)).join(' — ') || null;
-        // Not inside the step (12-24: 15 of 60 came with the time only): anywhere else in the order's own window, by its label.
-        if (!d.cancelOwner || !d.cancelReason) {
-          const all = lines(document.body), at = (re, i) => (all[i].replace(re, '').trim() || all[i + 1] || '').trim(), reasonLabel = /^(?:Reason|Cancellation reason|Reject(?:ion)? reason|السبب|سبب ال[إا]لغاء|سبب الرفض)\s*(?:[:：]\s*|$)/i, whoLabel = /^(?:Owner|Cancelled by|Rejected by|المالك|[إا]لغاء بواسطة|تم [إا]لغاء الطلب بواسطة)\s*(?:[:：]\s*|$)/i;
-          const w = all.findIndex(x => whoLabel.test(x)), r = all.findIndex(x => reasonLabel.test(x));
-          if (!d.cancelOwner && w >= 0) d.cancelOwner = at(whoLabel, w).slice(0, 60) || null;
-          if (!d.cancelReason && r >= 0) d.cancelReason = at(reasonLabel, r).slice(0, 200) || null;
-        }
+        // Seen on the live portal 12-24: an order charged to the restaurant has nothing under the step; it is written on top of the order,
+        // «Avoidable cancellation: Customer cancelled; due to order delay». By its place (above the timeline), so the page's language does not matter.
+        const top = drawerReason(); if (top) { if (top.avoidable) d.cancelOwner = 'Vendor'; if (top.avoidable || !d.cancelReason) d.cancelReason = top.reason; }
         // Still nothing: what the step itself says, word for word, so the next reading rule is written from it.
         if (!d.cancelOwner) d.milestones = { [key]: l.join(' | ').slice(0, 300) };
       }
@@ -980,28 +989,64 @@
     // The list itself does not refresh on its own: reload it every minute when nothing is pending.
     if (!want.length && Date.now() - lastReload > 60000) { lastReload = Date.now(); location.reload(); }
   }
-  // The day the Marsad asked for: the whole day's list, then each cancelled or rejected order whose reason is not known yet.
-  async function readDay() {
-    const until = Date.now() + 10 * 60000, start = Date.parse(jobDay + 'T09:00:00Z') - offsetAt(Date.parse(jobDay + 'T12:00:00Z')), end = start + 864e5;
-    const loadMore = () => [...document.querySelectorAll('button,div,span,p')].find(e => e.childElementCount === 0 && /^(Load more|عرض المزيد)$/i.test(e.textContent.trim()));
-    let rows = [];
-    for (let i = 0; i < 20 && !rows.length; i++) { await sleep(2000); rows = await scan(); }
-    const past = () => rows.some(o => o.at != null && o.at < start - 60000);
-    for (let i = 0; i < 60 && loadMore() && !past() && Date.now() < until; i++) { say('بيقرا سجل يوم ' + jobDay + '… ' + rows.length); loadMore().click(); await sleep(1500); rows = await scan(); }
-    const list = rows.filter(o => o.at != null && o.at >= start - 60000 && o.at < end), complete = past() || !loadMore();
-    if (!list.length) return { ok: false, rows: 0, seen: rows.length, note: rows.length ? lines(rowEl(rows[0].id)).slice(0, 5).join(' | ').slice(0, 160) : 'السجل ماحملش' };
-    if (!await push(list, {})) return { ok: false, rows: list.length, note: 'الإرسال فشل' };
-    let read = 0; const ids = need.slice(0, 100);
-    for (const id of ids) {
-      if (Date.now() > until) break;
-      const d = await openDetail(id), row = list.find(o => o.id === id); await closeDetail();
-      if (d && await push([{ ...d, status: d.status || row?.status, store: row?.store, total: row?.total }], {})) read++;
+  // The cancellations the Marsad asked for. Written from the live portal (12-24): it ignores the dates in the address and falls back to the last
+  // 7 days, so the period and the filter are chosen the way a person does, by the page's own marks (the same in Arabic and English).
+  const until = async (f, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end;) { const v = f(); if (v) return v; await sleep(250); } return null; };
+  const gridRows = () => document.querySelectorAll('.MuiDataGrid-row').length;
+  async function chooseFilter(only) {
+    (await until(() => T('open-filters-drawer-btn')))?.click();
+    if (!await until(() => T('option-' + only))) return false;
+    const box = n => { const o = T('option-' + n); return o?.matches('input') ? o : o?.querySelector('input'); };
+    for (const n of ['CANCELLED', 'REJECTED']) if (box(n) && box(n).checked !== (n === only)) { box(n).click(); await sleep(200); }
+    if (!box(only)?.checked) return false;
+    T('apply-filters-btn')?.click(); await until(() => !T('apply-filters-btn'), 5000); await sleep(3000);
+    return true;
+  }
+  // «Load more» stays on the page after the last order, and pressed twice at once it repeats a page: one press, wait for new rows, three empty presses = the end.
+  async function wholeList(limit) {
+    const more = () => [...document.querySelectorAll('button,div,span,p')].find(e => e.childElementCount === 0 && /^(Load more|عرض المزيد|تحميل المزيد)$/i.test(e.textContent.trim()));
+    // The portal keeps every loaded row in the page: read as it is (scrolling through 500 rows after each press took minutes in a background tab).
+    const all = new Map(), take = () => { for (const o of readList()) all.set(o.id, o); };
+    take();
+    for (let empty = 0; more() && empty < 3 && Date.now() < limit;) {
+      const n = gridRows(), last = all.size; more().click(); await until(() => gridRows() > n, 6000); await sleep(400);
+      take(); empty = all.size > last ? 0 : empty + 1; say('بيقرا إلغاءات طلبات… ' + all.size);
     }
-    return { ok: complete && read === ids.length, rows: list.length, cancelled: ids.length, read };
+    const box = document.querySelector('.MuiDataGrid-virtualScroller');
+    if (box && box.scrollHeight > box.clientHeight + 5) for (const o of await scan()) all.set(o.id, o);   // only where the table draws just what is on screen
+    const rows = [...all.values()];
+    return rows;
+  }
+  async function readCancels(range) {
+    const limit = Date.now() + 12 * 60000;
+    if (!await until(gridRows, 40000)) return { ok: false, rows: 0, note: 'السجل ماحملش' };
+    const chip = [...document.querySelectorAll('[data-testid="chip"]')].find(c => /calendar_today/.test(c.textContent)); chip?.click();
+    const preset = await until(() => T('chip_global.days.' + range)); if (!preset) return { ok: false, rows: 0, note: 'قايمة التاريخ مافتحتش' };
+    preset.click(); await sleep(800); T('close-date-range-popup')?.click(); await sleep(2500);
+    const from = new URL(location.href).searchParams.get('from'), days = range === 'last_30_days' ? 25 : 5;
+    if (!from || Date.parse(from) > Date.now() - days * 864e5) return { ok: false, rows: 0, note: 'التاريخ مااتغيرش: ' + location.search.slice(0, 60) };
+    if (!await chooseFilter('CANCELLED')) return { ok: false, rows: 0, note: 'فلتر الملغي مااشتغلش' };
+    let rows = (await wholeList(limit)).map(o => ({ ...o, status: 'CANCELLED' }));
+    if (!rows.length) return { ok: false, rows: 0, note: 'مفيش صفوف' };
+    // Whom it is on was not understood for some (another language): Talabat's own «avoidable cancellations» filter answers it by itself.
+    if (rows.some(o => !o.owner)) {
+      if (await chooseFilter('REJECTED')) { const own = new Set((await wholeList(limit)).map(o => o.id)); rows = rows.map(o => own.has(o.id) ? { ...o, owner: 'Vendor' } : o); }
+      await chooseFilter('CANCELLED'); await wholeList(limit);
+    }
+    const oldest = Math.min(...rows.map(o => o.at || Infinity)), whole = oldest < Date.parse(from) + 3 * 864e5;
+    if (!await push(rows, { from })) return { ok: false, rows: rows.length, note: 'الإرسال فشل' };
+    // The reasons, the restaurant's own first (the server's order). What does not fit this time is asked for again next time.
+    let read = 0; const ids = need.slice(0, 200), byId = new Map(rows.map(o => [o.id, o]));
+    for (const id of ids) {
+      if (Date.now() > limit) break;
+      const d = await openDetail(id), row = byId.get(id); await closeDetail();
+      if (d && await push([{ ...d, status: 'CANCELLED', store: row?.store, total: row?.total, owner: row?.owner, earnings: row?.earnings }], { from })) read++;
+    }
+    return { ok: whole, from, rows: rows.length, read, left: ids.length - read, stores: [...new Set(rows.map(o => o.store).filter(Boolean))].slice(0, 6), ...(whole ? {} : { note: 'القايمة وقفت قبل أول الفترة' }) };
   }
   await sleep(4000);
-  if (jobDay) {
-    const done = await readDay().catch(e => ({ ok: false, rows: 0, note: String(e?.message || e).slice(0, 160) }));
+  if (typeof state !== 'undefined' && state.role === 'historyJob') {
+    const done = await readCancels(state.job.range).catch(e => ({ ok: false, rows: 0, note: String(e?.message || e).slice(0, 160) }));
     await push([], { ...done, done: true });
     return;
   }

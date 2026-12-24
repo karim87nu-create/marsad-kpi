@@ -25,11 +25,12 @@ const cancelReady = o => o.status === 'CANCELLED' && !!o.cancelled_at && !!o.sto
 const statusRank = s => ({ NEW: 0, 'PREORDER ACCEPTED': 1, ACCEPTED: 1, READY: 2, 'READY FOR PICKUP': 2, 'PICKED UP': 3, 'IN DELIVERY': 3, COMPLETED: 4, DELIVERED: 4, CANCELLED: 5, REJECTED: 5 })[s];
 // Talabat's Arabic page writes the owner inside the reason («المالك: المنصة — تعديل الطلب غير ممكن»).
 const OWNER_AR = [[/المنص|طلبات/, 'Platform'], [/العميل|الزبون/, 'Customer'], [/المطعم|المتجر|الفرع|الشريك/, 'Vendor'], [/الطيار|السائق|المندوب|التوصيل/, 'Transport']];
-function cancelParts(d) {
+function cancelParts(d, listed) {
   let owner = String(d?.cancelOwner || '').trim(), reason = String(d?.cancelReason || '').trim();
   const m = !owner && reason.match(/^(?:المالك|Owner)\s*[:：]\s*([^—]+?)\s*(?:—\s*(.*))?$/i);
   if (m) { owner = m[1]; reason = m[2] || ''; }
   if (/[\u0600-\u06FF]/.test(owner)) owner = OWNER_AR.find(([re]) => re.test(owner))?.[1] || owner;
+  if (['Vendor', 'Customer', 'Platform', 'Rider'].includes(listed)) owner = listed;   // the list's «Issues» column: whom Talabat charges it to
   return [owner.slice(0, 60) || null, reason.slice(0, 300) || null];
 }
 const FINAL = new Set(['COMPLETED', 'CANCELLED', 'REJECTED', 'DELIVERED']);
@@ -158,7 +159,7 @@ function setup(app) {
     for (const u of unknown.slice(0, 20)) await app.learn?.unknown(...u, now);
     const accepted = [], priorRows = new Map(), seen = new Set();
     const ids = [...new Set(list.filter(o => o && typeof o === 'object').map(o => String(o.id || '').replace(/\D/g, '').slice(0, 20)).filter(id => id.length >= 6))];
-    const priorSql = `SELECT t.id,t.status,t.items,i.observed_at,p.data AS profile FROM talabat_orders t
+    const priorSql = `SELECT t.id,t.status,t.items,t.cancel_owner,t.milestones,i.observed_at,p.data AS profile FROM talabat_orders t
       LEFT JOIN order_ingest i ON i.source='talabat' AND i.ref=t.id
       LEFT JOIN match_profiles p ON p.source='talabat' AND p.ref=t.id WHERE t.id IN `;
     for (let offset = 0; offset < ids.length; offset += 50) {
@@ -187,10 +188,10 @@ function setup(app) {
       if (o.observedAt && (!observed || observed > now + 300000)) continue;
       if (meta?.observed_at && (!observed || observed < meta.observed_at)) continue;
       const incoming = talabatStatus(o.status);
-      // A whole day read again: only what changed is written.
-      if (ctx.body?.history && !o.detail && prior?.status && prior.status === incoming) continue;
+      // The cancelled list read again: only what changed is written.
+      if (ctx.body?.history && !o.detail && prior?.status === incoming && (!o.owner || prior.cancel_owner === o.owner) && (o.earnings == null || parseJson(prior.milestones, {})?.EARNINGS === o.earnings)) continue;
       if (prior?.status && incoming && statusRank(incoming) != null && statusRank(prior.status) != null && statusRank(incoming) < statusRank(prior.status)) continue;
-      if (FINAL.has(prior?.status) && incoming && incoming !== prior.status) continue;
+      if (FINAL.has(prior?.status) && incoming && incoming !== prior.status && !(ctx.body?.history && incoming === 'CANCELLED')) continue;   // Talabat's own cancelled list is the last word
       // Optimistic guard makes the observation + order + profile one atomic update.
       const guard = "NOT EXISTS (SELECT 1 FROM order_ingest WHERE source = 'talabat' AND ref = ? AND COALESCE(observed_at, 0) > ?)";
       const orderWrites = [];
@@ -257,8 +258,8 @@ function setup(app) {
           updated_at = excluded.updated_at`)
         .bind(id, businessDay(placed || now), o.vendorId ? String(o.vendorId).slice(0, 20) : null, storeSpelling(o.store), talabatStatus(o.status).slice(0, 40) || null,
           d?.billable ? String(d.billable).slice(0, 40) : null, placed, Number(o.total) || null, ms(d?.receivedAt), Number.isFinite(d?.acceptSeconds) ? d.acceptSeconds : null, ms(d?.acceptedAt),
-          ms(d?.pickedUpAt), ms(d?.deliveredAt), ms(d?.cancelledAt), ...cancelParts(d),
-          items, Number(d?.subtotal) || null, d?.deliveryType ? String(d.deliveryType).slice(0, 60) : null, d?.milestones ? JSON.stringify(d.milestones).slice(0, 2000) : null, d ? now : null, now, now, id, guardTime));
+          ms(d?.pickedUpAt), ms(d?.deliveredAt), ms(d?.cancelledAt), ...cancelParts(d, o.owner),
+          items, Number(d?.subtotal) || null, d?.deliveryType ? String(d.deliveryType).slice(0, 60) : null, d?.milestones || Number.isFinite(o.earnings) ? JSON.stringify({ ...parseJson(prior?.milestones, {}), ...(d?.milestones || {}), ...(Number.isFinite(o.earnings) ? { EARNINGS: o.earnings } : {}) }).slice(0, 2000) : null, d ? now : null, now, now, id, guardTime));
       orderWrites.push(db.prepare("INSERT INTO order_ingest (source, ref, observed_at, updated_at) VALUES ('talabat',?,?,?) ON CONFLICT(source, ref) DO UPDATE SET observed_at = MAX(COALESCE(order_ingest.observed_at,0),COALESCE(excluded.observed_at,0)), updated_at = excluded.updated_at").bind(id, observed, now));
       pendingOrders.push({ order: o, orderIndex: pendingWrites.length + orderWrites.length - 2 });
       pendingWrites.push(...orderWrites);
@@ -288,10 +289,10 @@ function setup(app) {
     else await alertWork;
     // WhatsApp (when on): the customers' numbers for the welcome and the survey; «phones» tells the screen to read them.
     await app.whatsapp?.take(accepted, now);
-    // A day of Order History read by a branch's screen: what is still missing from it, or that it is finished.
+    // Talabat's cancellations as a branch's screen reads them: whose reason is still missing, or that it is finished.
     let need = [];
     const past = ctx.body?.history;
-    if (past && validDate(String(past.day || ''))) {
+    if (past) {
       if (past.done) await historyDone(past, now);
       else if (list.length > 1) need = await cancelsToOpen(ids);
     }
@@ -305,54 +306,54 @@ function setup(app) {
     return { ok: true, ...(reload ? { reload } : {}), ...(job ? { historyJob: job } : {}), ...(past ? { need } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
   }, { limit: 1024 * 1024 });
 
-  // ---- Order History, a day at a time (12-24) ----
-  // «ok» only when the list held (nearly) all the day's orders the live screens had seen and every cancelled one was opened.
-  const HISTORY_DAYS = 31, versionOf = v => String(v || '').split('.').reduce((n, x) => n * 1000 + (Number(x) || 0), 0), READS_HISTORY = versionOf('3.1.100');
-  const historyState = async () => { const s = parseJson(await setting('talabat_history'), null); return { days: {}, lease: {}, ...(s && typeof s === 'object' ? s : {}) }; };
+  // ---- Talabat's own cancellations (12-24) ----
+  // Each branch's live screen reads its Order History, filtered to the cancelled orders: the last 30 days the first time, then the last 7,
+  // every two hours. What is covered is kept per branch, so a report can say which days are not known yet.
+  const versionOf = v => String(v || '').split('.').reduce((n, x) => n * 1000 + (Number(x) || 0), 0), READS_HISTORY = versionOf('3.1.100'), EVERY = 2 * 3600000;
+  const historyState = async () => { const s = parseJson(await setting('talabat_cancels_read'), null); return { branches: {}, screens: {}, lease: {}, ...(s && typeof s === 'object' ? s : {}) }; };
   async function nextHistory(sc, now) {
     if (versionOf(sc.version) < READS_HISTORY) return null;
     const branches = parseJson(await setting('talabat_screens'), {})[sc.id]?.branches || [];
     if (!branches.length) return null;
-    const s = await historyState(), today = businessDay(now), hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(now)));
+    const s = await historyState(), mine = s.screens[sc.id];
     if (Object.values(s.lease).some(l => l.until > now && (l.screen === sc.id || l.branches.some(b => branches.includes(b))))) return null;
-    const row = (day, b) => s.days[day]?.[b], open = day => branches.some(b => { const x = row(day, b); return !x?.ok && !((x?.tries || 0) >= 3) && !(x?.at > now - 20 * 60000); });
-    let day = open(addDays(today, -1)) ? addDays(today, -1) : null;
-    // The rush (4 م to 1 ص): only yesterday's, once. Today's is read every two hours outside it, the older days one after another.
-    if (!day && hour >= 1 && hour < 16) {
-      if (hour >= 11 && branches.some(b => !(row(today, b)?.at > now - 2 * 3600000))) day = today;
-      for (let i = 2; !day && i <= HISTORY_DAYS; i++) if (open(addDays(today, -i))) day = addDays(today, -i);
-    }
-    if (!day) return null;
-    s.lease[sc.id] = { screen: sc.id, branches, day, until: now + 13 * 60000 };
-    await put('talabat_history', JSON.stringify(s));
-    return { day };
+    // The same screen again: after two hours; after three minutes while reasons are left to read; after 20 when it failed.
+    if (mine && now - mine.at < (mine.left ? 3 * 60000 : mine.ok ? EVERY : 20 * 60000)) return null;
+    const due = branches.filter(b => { const x = s.branches[b]; return !x || x.left || now - x.at >= EVERY; });
+    if (!due.length) return null;
+    const recent = due.every(b => s.branches[b]?.ok && now - s.branches[b].at < 4 * 86400000);
+    for (const [k, l] of Object.entries(s.lease)) if (l.until <= now) delete s.lease[k];
+    // Reasons still missing may belong to the older weeks: the long period stays until none is left.
+    s.lease[sc.id] = { screen: sc.id, branches, until: now + 15 * 60000 };
+    await put('talabat_cancels_read', JSON.stringify(s));
+    return { range: recent && due.every(b => !s.branches[b].left) ? 'last_7_days' : 'last_30_days' };
   }
   async function historyDone(m, now) {
-    const s = await historyState(), lease = s.lease[String(m.screen || '')];
-    if (!lease || lease.day !== m.day) return;
-    delete s.lease[lease.screen];
-    const known = (await db.prepare('SELECT store, COUNT(*) n FROM talabat_orders WHERE day = ? GROUP BY store').all(m.day)).filter(r => lease.branches.includes(storeName(r.store))).reduce((n, r) => n + r.n, 0);
-    const rows = Number(m.rows) || 0, ok = m.ok === true && rows >= known * 0.9;
-    for (const b of lease.branches) {
-      const d = s.days[m.day] ||= {}, was = d[b];
-      d[b] = { at: now, ok: ok || (!!was?.ok && m.day !== businessDay(now)), rows, known, cancelled: Number(m.cancelled) || 0, tries: (was?.tries || 0) + 1, ...(m.note ? { note: String(m.note).slice(0, 160) } : {}) };
-      // Today's reading is never the last one for the day.
-      if (m.day === businessDay(now)) { d[b].ok = false; d[b].tries = 0; }
+    const s = await historyState(), id = String(m.screen || ''), lease = s.lease[id];
+    if (!lease) return;
+    delete s.lease[id];
+    const ok = m.ok === true && validDate(String(m.from || '')), left = Math.max(0, Number(m.left) || 0), note = m.note ? { note: String(m.note).slice(0, 160) } : {};
+    s.screens[id] = { at: now, ok, left, rows: Number(m.rows) || 0, ...note };
+    for (const [k, x] of Object.entries(s.screens)) if (now - x.at > 7 * 86400000) delete s.screens[k];
+    // Only the branches the list really held: an account that sees three may be standing on one.
+    if (ok) for (const b of new Set((Array.isArray(m.stores) ? m.stores : []).map(x => storeName(storeSpelling(x))).filter(Boolean))) {
+      const was = s.branches[b], joined = was?.ok && String(m.from) <= was.to;
+      s.branches[b] = { at: now, ok: true, left, from: joined && was.from < m.from ? was.from : m.from, to: businessDay(now) };
     }
-    for (const day of Object.keys(s.days)) if (day < addDays(businessDay(now), -HISTORY_DAYS - 31)) delete s.days[day];
-    await put('talabat_history', JSON.stringify(s));
+    await put('talabat_cancels_read', JSON.stringify(s));
   }
+  // Asked for in detail: the restaurant's own first, newest first; each order's reason is read once.
   async function cancelsToOpen(ids) {
     const out = [];
     for (let i = 0; i < ids.length; i += 90) {
       const part = ids.slice(i, i + 90);
-      out.push(...(await db.prepare(`SELECT id FROM talabat_orders WHERE id IN (${part.map(() => '?').join(',')}) AND status IN ('CANCELLED','REJECTED')
-        AND (NULLIF(TRIM(cancel_owner),'') IS NULL OR NULLIF(TRIM(cancel_reason),'') IS NULL)`).all(...part)).map(r => r.id));
+      out.push(...await db.prepare(`SELECT id, cancel_owner owner, placed_at at FROM talabat_orders WHERE id IN (${part.map(() => '?').join(',')}) AND status IN ('CANCELLED','REJECTED')
+        AND NULLIF(TRIM(cancel_reason),'') IS NULL`).all(...part));
     }
-    return out.slice(0, 100);
+    return out.sort((a, b) => (b.owner === 'Vendor') - (a.owner === 'Vendor') || (b.at || 0) - (a.at || 0)).slice(0, 200).map(r => r.id);
   }
-  // For the reports: the days whose cancellations Talabat's own page has not given yet, by branch.
-  app.talabatHistoryRead = async () => (await historyState()).days;
+  // For the reports: per branch, the first operating day known whole and the last one.
+  app.talabatCancelsRead = async () => Object.fromEntries(Object.entries((await historyState()).branches).filter(([, x]) => x.ok).map(([b, x]) => [b, { from: addDays(x.from, 1), to: addDays(x.to, -1), at: x.at }]));
 
   // ---- Talabat order ↔ Apex order ----
   // Resolve links only from unique, full-evidence matches. Manual choices remain proposals.

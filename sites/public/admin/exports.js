@@ -316,12 +316,18 @@ window.MarsadExports = function MarsadExports(ctx) {
     const top = [['النتيجة', ...names, 'الإجمالي', 'القيمة على طلبات', 'القيمة على Apex'].map(H)], last = kinds.length + 1, n = names.length;
     kinds.forEach((k, i) => { const r = i + 2, l = rows.filter(x => x.result === k);
       top.push([MATCH[k], ...names.map((b, j) => F('COUNTIFS(' + R('C') + ',$A' + r + ',' + R('B') + ',' + C(1 + j) + '$1)', l.filter(x => x.short === b).length)), F('SUM(B' + r + ':' + C(n) + r + ')', l.length),
-        F('SUMIFS(' + R('J') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.talabatAmount))), F('SUMIFS(' + R('P') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.apexAmount)))]); });
+        F('SUMIFS(' + R('J') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.talabatAmount))), F('SUMIFS(' + R('Q') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.apexAmount)))]); });
     top.push([{ v: 'الإجمالي', b: true }, ...Array.from({ length: n + 3 }, (_, j) => F('SUM(' + C(1 + j) + '2:' + C(1 + j) + last + ')', sum(top.slice(1), t => t[1 + j].v), { b: true }))]);
-    const detail = [['التاريخ', 'الفرع', 'النتيجة', 'رقم أوردر طلبات', 'هاشتاج طلبات', 'حالته على طلبات', 'وقت الإلغاء على طلبات', 'الإلغاء على مين', 'السبب على طلبات', 'القيمة على طلبات', 'رقم أوردر Apex', 'وقت الإلغاء على Apex', 'السبب على Apex', 'لغاه على Apex', 'الطيار', 'القيمة على Apex'].map(H),
-      ...rows.map(x => [{ v: x.day, t: 'date' }, x.short, MATCH[x.result], x.orderNo == null ? null : String(x.orderNo), x.code, status(x.talabat), clock(x.talabatAt), owner(x.owner), x.reason, x.talabatAmount, x.apexNo, clock(x.apexAt), x.apexReason, x.by, x.pilot, x.apexAmount])];
-    X().grid('مطابقة إلغاءات طلبات مع Apex ' + fileLabel(), [{ name: 'الملخص', widths: [44, ...names.map(() => 12), 12, 16, 16], rows: top, freeze: 1 }, { name: 'التفاصيل', widths: [12, 12, 40, 22, 12, 14, 14, 14, 30, 14, 14, 14, 24, 20, 18, 14], rows: detail, freeze: 1 }]);
-    return ['إجمالي ' + rows.length, ...kinds.filter(k => k !== 'both').map(k => [MATCH[k], rows.filter(x => x.result === k).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]), unreadNote(d.unread)].filter(Boolean).join(' · ');
+    const detail = [['التاريخ', 'الفرع', 'النتيجة', 'رقم أوردر طلبات', 'هاشتاج طلبات', 'حالته على طلبات', 'وقت الإلغاء على طلبات', 'الإلغاء على مين', 'السبب على طلبات', 'القيمة على طلبات', 'المخصوم من المطعم', 'رقم أوردر Apex', 'وقت الإلغاء على Apex', 'السبب على Apex', 'لغاه على Apex', 'الطيار', 'القيمة على Apex'].map(H),
+      ...rows.map(x => [{ v: x.day, t: 'date' }, x.short, MATCH[x.result], x.orderNo == null ? null : String(x.orderNo), x.code, status(x.talabat), clock(x.talabatAt), owner(x.owner), x.reason, x.talabatAmount, x.deducted, x.apexNo, clock(x.apexAt), x.apexReason, x.by, x.pilot, x.apexAmount])];
+    // What Talabat charges to the restaurant, by branch and reason.
+    const mine = rows.filter(x => owner(x.owner) === 'المطعم'), why = [...new Set(mine.map(x => x.reason || 'لسه ماتقراش'))].sort((a, b) => mine.filter(x => (x.reason || 'لسه ماتقراش') === b).length - mine.filter(x => (x.reason || 'لسه ماتقراش') === a).length);
+    const onUs = [['السبب', ...names, 'الإجمالي', 'قيمة الأوردرات', 'المخصوم من المطعم'].map(H)];
+    why.forEach((w, i) => { const r = i + 2, l = mine.filter(x => (x.reason || 'لسه ماتقراش') === w), key = w === 'لسه ماتقراش' ? '""' : '$A' + r, on = R('H') + ',"المطعم",' + R('I') + ',' + key;
+      onUs.push([w, ...names.map((b, j) => F('COUNTIFS(' + on + ',' + R('B') + ',' + C(1 + j) + '$1)', l.filter(x => x.short === b).length)), F('SUM(B' + r + ':' + C(n) + r + ')', l.length), F('SUMIFS(' + R('J') + ',' + on + ')', round(sum(l, x => x.talabatAmount))), F('SUMIFS(' + R('K') + ',' + on + ')', round(sum(l, x => x.deducted)))]); });
+    onUs.push([{ v: 'الإجمالي', b: true }, ...Array.from({ length: n + 3 }, (_, j) => F('SUM(' + C(1 + j) + '2:' + C(1 + j) + Math.max(2, why.length + 1) + ')', sum(onUs.slice(1), t => t[1 + j].v), { b: true }))]);
+    X().grid('مطابقة إلغاءات طلبات مع Apex ' + fileLabel(), [{ name: 'الملخص', widths: [44, ...names.map(() => 12), 12, 16, 16], rows: top, freeze: 1 }, { name: 'على المطعم', widths: [34, ...names.map(() => 12), 12, 16, 18], rows: onUs, freeze: 1 }, { name: 'التفاصيل', widths: [12, 12, 40, 22, 12, 14, 14, 14, 30, 14, 14, 14, 14, 24, 20, 18, 14], rows: detail, freeze: 1 }]);
+    return ['إجمالي ' + rows.length, 'على المطعم: ' + mine.length, ...kinds.filter(k => k !== 'both').map(k => [MATCH[k], rows.filter(x => x.result === k).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]), unreadNote(d.unread)].filter(Boolean).join(' · ');
   }
 
   // ---------- 5. خدمة العملاء (شيتين: طلبات والموقع) ----------

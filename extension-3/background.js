@@ -234,15 +234,14 @@ browser.tabs.onRemoved.addListener(id => {
   if (historyJob?.tabId === id) { clearTimeout(historyJob.timer); historyJob = null; }
 });
 // Karim 12-24 («الالغاءات انا عايزها من طلبات»): Order History was read only on days someone kept it open on the linked PC, so most days had no
-// cancellation from Talabat. The Marsad now asks a branch's live screen to read a day: its own Order History opens in a tab in the background,
-// is read (nothing is pressed but opening the cancelled orders' details), and closes. One at a time, never longer than 12 minutes.
+// cancellation from Talabat. The Marsad now asks a branch's live screen for them: its own Order History opens in a tab in the background, the
+// period and the «cancelled» filter are chosen there, the list and the reasons are read, and the tab closes. One at a time, 14 minutes at most.
 let historyJob = null;
 function openHistoryJob(job, windowId) {
-  if (historyJob || !/^\d{4}-\d{2}-\d{2}$/.test(job?.day || '')) return;
-  const mine = historyJob = { day: job.day, tabId: null };
-  const from = new Date(Date.parse(job.day + 'T12:00:00Z')), next = new Date(+from + 864e5);
-  mine.ready = browser.tabs.create({ url: 'https://partner-app.talabat.com/orders?from=' + job.day + '&to=' + next.toISOString().slice(0, 10), active: false, windowId })
-    .then(tab => { mine.tabId = tab.id; mine.timer = setTimeout(() => closeHistoryJob(mine), 12 * 60000); }, () => { if (historyJob === mine) historyJob = null; });
+  if (historyJob || !['last_7_days', 'last_30_days'].includes(job?.range)) return;
+  const mine = historyJob = { range: job.range, tabId: null };
+  mine.ready = browser.tabs.create({ url: 'https://partner-app.talabat.com/orders', active: false, windowId })
+    .then(tab => { mine.tabId = tab.id; mine.timer = setTimeout(() => closeHistoryJob(mine), 14 * 60000); }, () => { if (historyJob === mine) historyJob = null; });
 }
 function closeHistoryJob(job) {
   if (!job) return;
@@ -295,7 +294,7 @@ async function talabatMessage(m, sender) {
   }
   if (m.type === 'TALABAT_ACTIVE') {
     if (!t) return { active: false };
-    if (job) return { active: true, role: 'historyJob', job: { day: historyJob.day } };
+    if (job) return { active: true, role: 'historyJob', job: { range: historyJob.range } };
     // Two tabs on the monitor: Order History (the times) and Live Orders (the short #codes). The second opens by itself.
     const alive = id => browser.tabs.get(id).then(() => true, () => false), tabId = sender.tab.id;
     const u = new URL(sender.url), path = u.pathname.replace(/\/$/, '');
@@ -321,7 +320,7 @@ async function talabatMessage(m, sender) {
     const r = await sendReading('/api/talabat/push', { orders: Array.isArray(m.orders) ? m.orders.slice(0, 800) : [], codes: Array.isArray(m.codes) ? m.codes.slice(0, 200) : [],
       ...(m.diag ? { screen: { id: await screenId(), version: VERSION, kind: t.device ? 'device' : t.extra ? 'extra' : 'main', ...m.diag } } : {}),
       ...(Array.isArray(m.availability) ? { availability: m.availability.slice(0, 10) } : {}),
-      ...(job ? { history: { day: historyJob?.day, screen: await screenId(), ...(m.history || {}) } } : {}) });
+      ...(job ? { history: { range: historyJob?.range, screen: await screenId(), ...(m.history || {}) } } : {}) });
     const d = r.json();
     // WhatsApp messages on: keep one WhatsApp Web tab open on this PC (it sends them).
     if (r.ok && d.phones && !t.extra && !(talabatTabs.wa != null && await browser.tabs.get(talabatTabs.wa).then(() => true, () => false))) {
