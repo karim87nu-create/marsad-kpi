@@ -62,8 +62,9 @@ function setup(app) {
   async function oldStatuses() {
     if (statusesDone) return;
     if (await setting('talabat_status_en')) { statusesDone = true; return; }
-    const seen = await db.prepare('SELECT DISTINCT status FROM talabat_orders WHERE status IS NOT NULL').all();
-    for (const { status } of seen) if (talabatStatus(status) !== status) await db.prepare('UPDATE talabat_orders SET status = ? WHERE status = ?').run(talabatStatus(status), status);
+    const seen = (await db.prepare('SELECT DISTINCT status FROM talabat_orders WHERE status IS NOT NULL').all()).map(r => r.status).filter(s => talabatStatus(s) !== s).slice(0, 40);
+    // One pass over the table, not one for each spelling.
+    if (seen.length) await db.prepare(`UPDATE talabat_orders SET status = CASE status ${seen.map(() => 'WHEN ? THEN ?').join(' ')} ELSE status END WHERE status IN (${seen.map(() => '?').join(',')})`).run(...seen.flatMap(s => [s, talabatStatus(s)]), ...seen);
     await put('talabat_status_en', 1); statusesDone = true;
   }
   const put = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
@@ -267,7 +268,9 @@ function setup(app) {
     }
     await flushOrders();
     if (writes.length) await db.batch(writes);
-    if (writes.length || accepted.length) { matchRevision++; matchCache.clear(); }
+    // Cancelled orders of past days being read (an order every few seconds): today's match is not worked out again for them, nor the alerts forced.
+    const todays = !ctx.body?.history || accepted.some(o => businessDay(ms(o.placedAt) || ms(o.listAt) || ms(o.detail?.receivedAt) || now) === businessDay(now));
+    if ((writes.length || accepted.length) && todays) { matchRevision++; matchCache.clear(); }
     await put('talabat_last_push', now);
     await oldStatuses();
     // What the monitor should open next: orders never read in detail or whose status changed since, and orders still
@@ -284,7 +287,7 @@ function setup(app) {
     if (want.length) await db.batch(want.map(({ id }) => db.prepare(`INSERT INTO order_ingest (source,ref,detail_attempts,detail_retry_at,updated_at)
       SELECT 'talabat',id,1,?,? FROM talabat_orders WHERE id=? AND status='CANCELLED'
       ON CONFLICT(source,ref) DO UPDATE SET detail_attempts=order_ingest.detail_attempts+1, detail_retry_at=excluded.detail_retry_at, updated_at=excluded.updated_at`).bind(now + 60000, now, id)));
-    const alertWork = maybeAlerts(now, accepted.some(o => talabatStatus(o.status) === 'CANCELLED'));
+    const alertWork = maybeAlerts(now, todays && accepted.some(o => talabatStatus(o.status) === 'CANCELLED'));
     if (db.kind === 'd1') ctx.waitUntil(alertWork.catch(error => console.error('Talabat alert pass failed', error?.message)));
     else await alertWork;
     // WhatsApp (when on): the customers' numbers for the welcome and the survey; «phones» tells the screen to read them.

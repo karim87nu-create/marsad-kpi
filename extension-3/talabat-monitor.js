@@ -388,7 +388,9 @@
       for (let round = -1; round < 6; round++) {
         let hit = leaf();
         if (!hit && round >= 0) {
-          const list = arrows(); let moved = false;
+          let list = arrows(); let moved = false;
+          // Arrows drawn as a picture, with no name: only the wordless buttons inside the choices themselves.
+          if (!list.length) list = [...picker.querySelectorAll('button,[role="button"]')].filter(b => !b.disabled && !/[\p{L}\d]/u.test(txtOf(b)) && !/close|reject|cancel|accept|print|help/i.test((b.dataset?.testid || '') + (b.getAttribute('aria-label') || '')));
           for (const a of list) { const before = seen(); a.click(); await sleep(400); hit = leaf(); if (hit || seen() !== before) { moved = true; break; } }
           if (!hit && !moved) break;
         }
@@ -478,7 +480,7 @@
     };
     // A new order shows its time and «قبول» only once it is opened, and nobody but the staff opened it: the page did nothing and said nothing
     // (12-24). It is opened here by its number, one at a time, never over a window or an order someone has open.
-    const WAITING = state => { const s = actionWord(state); return !!s && !accepted(s) && !terminal(s) && !/ACCEPT|PREORDER|SCHEDUL|PREPAR|READY|DELIVER|PICK/.test(s); };
+    const WAITING = state => { const s = actionWord(state); return !!s && !accepted(s) && !terminal(s) && !/^ACCEPTED|PREORDER|SCHEDUL|PREPAR|READY|DELIVER|PICK/.test(s); };
     const someoneBusy = () => dialogs().length > 0 || !!T('order-details-header') || !!T('details-order-id') || !!T('order-details-drawer__content');
     const closeSheet = () => (T('close-sidesheet-icon')?.closest('button') || T('order-details-header')?.querySelector('button') || T('close-button'))?.click();
     async function openWaiting(live, accept) {

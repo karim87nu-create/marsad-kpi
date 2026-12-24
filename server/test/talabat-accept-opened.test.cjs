@@ -31,6 +31,7 @@ test('the choices open when the time is pressed', async () => {
 });
 test('never accepted on another time, never opened over someone\'s window, never an order already accepted', async () => {
   const shut = await run({ open: false, time: '<p>60 min</p>' }); assert.equal(shut.r.ok, false); assert.deepEqual(shut.log, ['open', 'close']);
+  for (const state of ['PLACED', 'RECEIVED', 'PENDING_ACCEPTANCE']) { const x = await run({ open: false, time: chips, state }); assert.equal(x.r.ok, true, state); }
   const none = await run({ open: true, time: '<p>60 min</p>' }); assert.equal(none.r.ok, false); assert.deepEqual(none.log, []);
   const busy = await run({ open: false, time: chips, extra: '<div role="dialog">x</div>' }); assert.equal(busy.r, null); assert.deepEqual(busy.log, []);
   for (const state of ['ACCEPTED', 'PREORDER_ACCEPTED', 'READY_FOR_PICKUP', 'CANCELLED']) { const x = await run({ open: false, time: chips, state }); assert.equal(x.r, null); assert.deepEqual(x.log, [], state); }

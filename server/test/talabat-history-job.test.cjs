@@ -22,6 +22,11 @@ test('server: one reader per branch, the restaurant\'s own reasons first, and a 
     assert.deepEqual((await push({ orders: list, history })).need, ['39490003', '39490002', '39490001']);
     await push({ orders: [{ id: '39490002', status: 'CANCELLED', store, owner: 'Vendor', earnings: -12.5, detail: { cancelledAt: '2026-12-23T13:00:00Z', cancelOwner: 'Vendor', cancelReason: 'Customer cancelled; due to order delay' } }], history });
     const q = '?from=2026-12-23&to=2026-12-23', cancels = async () => (await admin('GET', '/api/reports/platform-cancels' + q)).body;
+    // Past days being read do not have today's match worked out again; an order of today does.
+    const first = await t.app.talabat.matchDay('2026-12-24'); await push({ orders: [row(4, 'Vendor', -5)], history });
+    assert.equal(await t.app.talabat.matchDay('2026-12-24'), first);
+    await push({ orders: [{ ...row(5, 'Customer'), listAt: '2026-12-24T12:00:00Z' }], history }); assert.notEqual(await t.app.talabat.matchDay('2026-12-24'), first);
+    t.app.db.raw.exec("DELETE FROM talabat_orders WHERE id IN ('39490004','39490005')");
     let r = await cancels();
     assert.deepEqual(r.list.map(x => [x.orderNo, x.owner, x.reason]).sort(), [['39490001', 'customer', null], ['39490002', 'Vendor', 'تأخير الأوردر (العميل لغى)'], ['39490003', 'Vendor', null]]);
     assert.ok(r.talabatUnread[0].branches.includes('التجمع'));
