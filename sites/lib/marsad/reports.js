@@ -57,13 +57,13 @@ const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (الع�
   [/fraud/i, 'طلب احتيالي'], [/modification not possible/i, 'تعديل الأوردر مش ممكن']];
 export const talabatReason = v => { const t = String(v || '').replace(/^(?:Reason|السبب)\s*:\s*/i, '').trim(); return t ? REASON_AR.find(([re]) => re.test(t))?.[1] || t : null; };
 
-export async function reportDay(app, day, now, keptCalls = null) {
+export async function reportDay(app, day, now, keptCalls = null, withCalls = true) {
   const { db } = app;
   const row = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day);
   const full = parseJson(row?.data, null);
   // Calls (Arabicss): totals, missed (not the short ones), after hours, the missed on the order queue.
   let calls = keptCalls;
-  if (!calls) try {
+  if (!calls && withCalls) try {
     const d = await app.heavy('day', day, now), r = d?.history?.report;
     if (r) calls = { calls: r.calls, recordedCalls: r.recordedCalls ?? r.calls, shortAbandoned: r.shortAbandoned ?? 0, answered: r.answered, abandoned: r.abandoned, afterHours: r.afterHours,
       orderQueueMissed: (d.history.queues || []).filter(q => String(q.queue) === ORDER_QUEUE).reduce((n, q) => n + (q.abandoned || 0), 0) };
@@ -295,7 +295,7 @@ function setup(app) {
       const done = d < today;
       let calls = null;
       if (done) { const hit = parseJson((await db.prepare('SELECT data FROM report_days WHERE day = ?').get(d).catch(() => null))?.data, null); if (hit?.calls?.recordedCalls != null) { if (hit.v === BUILT) { out.push(hit); continue; } calls = hit.calls; } }
-      const v = await reportDay(app, d, ctx.now, calls);
+      const v = await reportDay(app, d, ctx.now, calls, ctx.query.calls !== '0');   // calls=0: the orders' sheet has no calls in it (12-25)
       // Kept only when the day is complete (Apex and the calls both there), so a day read early is built again.
       if (done && v.linked && v.calls) await db.prepare('INSERT INTO report_days (day, data, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, at = excluded.at').run(d, JSON.stringify(v), ctx.now).catch(() => {});
       out.push(v);

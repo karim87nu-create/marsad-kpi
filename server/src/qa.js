@@ -100,7 +100,8 @@ function setup(app) {
     const emps = (await db.prepare('SELECT id, name, active, deleted_at FROM employees ORDER BY name COLLATE NOCASE').all());
     const names = new Map(emps.map(e => [e.id, e.name]));
     const rows = await db.prepare('SELECT * FROM qa_scores WHERE day BETWEEN ? AND ? ORDER BY day DESC, call_time DESC, id DESC LIMIT 5000').all(from, to);
-    const calls = (await sample(week, ctx.now)).map(c => ({ ...c, employee: names.get(c.employeeId) || '—' }));
+    // The Excel reports hold the evaluations only: the week's suggested calls (a heavy read) are not worked out for them (12-25).
+    const calls = ctx.query.calls === '0' ? [] : (await sample(week, ctx.now)).map(c => ({ ...c, employee: names.get(c.employeeId) || '—' }));
     // Karim 12-12: where the call recordings page of Arabicss is (as the collector PC reports it), so a rated call links to its recording.
     const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null);
     let recordingsRoot = null; try { recordingsRoot = JSON.parse(cs?.value || '{}').recordingsRoot || null; } catch {}

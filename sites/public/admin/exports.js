@@ -133,7 +133,7 @@ window.MarsadExports = function MarsadExports(ctx) {
   async function bySource() {
     // The month of the chosen day, every day in its row; the days up to the chosen one are filled.
     const to = state.to, m0 = to.slice(0, 8) + '01', ym = to.slice(0, 7);
-    const list = (await api('/api/reports/days?from=' + m0 + '&to=' + to, { timeout: 180000 })).days, byDay = new Map(list.map(d => [d.day, d]));
+    const list = (await api('/api/reports/days?calls=0&from=' + m0 + '&to=' + to, { timeout: 180000 })).days, byDay = new Map(list.map(d => [d.day, d]));
     const n = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(), H = v => ({ v, s: 'head', b: true }), C = X().col;
     const cellsOf = d => BRANCHES.flatMap(b => {
       const x = d.branches.filter(y => branchOf(y.name) === b), k = nm => sum(x, y => y.kinds?.[nm]);
@@ -167,7 +167,7 @@ window.MarsadExports = function MarsadExports(ctx) {
   // The order of Karim's cancellation file (12-05): APP, Hotline, Page, Talabat, WEB, Whatsapp.
   const PLATS = ['APP', 'Hotline', 'Page', 'Talabat', 'WEB', 'Whatsapp'];
   const REASONS = ['رفض من المطعم', 'تأخر في التوصيل', 'خطأ في الطلب', 'المنتج غير متوفر', 'إلغاء العميل', 'مشكلة في الدفع', 'مشكلة تقنية', 'جوده', 'أخرى'];
-  const reasonOf = t => { const s = String(t || ''); return /[اٱإأ]نسكاب/.test(s) ? REASONS[7] : /رفض|مرفوض|reject/i.test(s) ? REASONS[0] : /تأخ|تاخ|late|delay/i.test(s) ? REASONS[1] : /خطأ|خطا|غلط|wrong/i.test(s) ? REASONS[2] : /متوفر|غير متاح|نواقص|نفذ|unavailable|out of stock/i.test(s) ? REASONS[3]
+  const reasonOf = t => { const s = String(t || ''); return /[اٱإأ]نسكاب/.test(s) ? REASONS[7] : /رفض|مرفوض|reject/i.test(s) ? REASONS[0] : /تأخ|تاخ|late|delay/i.test(s) ? REASONS[1] : /خطأ|خطا|خاطئ|غلط|(?:صنف|أوردر|اوردر|طلب) ناقص|wrong|missing/i.test(s) ? REASONS[2] : /متوفر|غير متاح|نواقص|نفذ|unavailable|out of stock/i.test(s) ? REASONS[3]
     : /العميل|customer/i.test(s) ? REASONS[4] : /دفع|payment|فيزا/i.test(s) ? REASONS[5] : /تقن|system|سيستم/i.test(s) ? REASONS[6] : /جود|quality|بارد/i.test(s) ? REASONS[7] : REASONS[8]; };
   async function cancels() {
     const range = '?from=' + state.day + '&to=' + state.to;
@@ -181,8 +181,8 @@ window.MarsadExports = function MarsadExports(ctx) {
       ...c, month: c.day.slice(0, 7), branch: shortBranch(c.branch), raw: c.reason, charged: charged(c),
       reason: c.reason ? reasonOf(c.reason) : /^(?:REJECTED|(?:الطلب|طلب) مرفوض)$/i.test(c.status || '') ? REASONS[0] : charged(c) ? REASONS[8] : REASONS[4],
     }));
-    const withoutOwner = platforms.list.filter(x => !x.owner).length;
-    const coverage = 'إلغاءات المنصات: ' + platforms.list.length + ' · على المطعم: ' + det.filter(x => x.charged).length + ' · مسؤوليتها غير محددة: ' + withoutOwner;
+    const loose = platforms.list.filter(x => !x.owner), withoutOwner = loose.length, looseBy = PLATS.map(p => [p, loose.filter(x => x.platform === p).length]).filter(x => x[1]).map(x => x.join(' ')).join('، ');
+    const coverage = 'إلغاءات المنصات: ' + platforms.list.length + ' · على المطعم: ' + det.filter(x => x.charged).length + ' · مسؤوليتها غير محددة: ' + withoutOwner + (looseBy ? ' (' + looseBy + ')' : '');
     // 12-16 (Karim sent his own file and asked for it «بدون اي زياده ولا اختلاف حرف»): the six sheets of his 14-12 file, in his order
     // («تحليل الأسباب» first and hidden), his titles, columns, colours and widths; the numbers are written as values and the totals as formulas.
     const T1 = (v, more) => ({ v, s: 'navy', b: true, big: true, ...more }), HB = v => ({ v, s: 'azure', b: true }), HR = v => ({ v, s: 'rust', b: true }), HM = v => ({ v, s: 'mint', b: true });
@@ -325,7 +325,8 @@ window.MarsadExports = function MarsadExports(ctx) {
     const onUs = [['السبب', ...names, 'الإجمالي', 'قيمة الأوردرات', 'المخصوم من المطعم'].map(H)];
     why.forEach((w, i) => { const r = i + 2, l = mine.filter(x => (x.reason || 'لسه ماتقراش') === w), key = w === 'لسه ماتقراش' ? '""' : '$A' + r, on = R('H') + ',"المطعم",' + R('I') + ',' + key;
       onUs.push([w, ...names.map((b, j) => F('COUNTIFS(' + on + ',' + R('B') + ',' + C(1 + j) + '$1)', l.filter(x => x.short === b).length)), F('SUM(B' + r + ':' + C(n) + r + ')', l.length), F('SUMIFS(' + R('J') + ',' + on + ')', round(sum(l, x => x.talabatAmount))), F('SUMIFS(' + R('K') + ',' + on + ')', round(sum(l, x => x.deducted)))]); });
-    onUs.push([{ v: 'الإجمالي', b: true }, ...Array.from({ length: n + 3 }, (_, j) => F('SUM(' + C(1 + j) + '2:' + C(1 + j) + Math.max(2, why.length + 1) + ')', sum(onUs.slice(1), t => t[1 + j].v), { b: true }))]);
+    // Nothing on the restaurant: there are no rows to add, and a sum over its own cell is a circular formula Excel warns about.
+    onUs.push([{ v: 'الإجمالي', b: true }, ...Array.from({ length: n + 3 }, (_, j) => why.length ? F('SUM(' + C(1 + j) + '2:' + C(1 + j) + (why.length + 1) + ')', sum(onUs.slice(1), t => t[1 + j].v), { b: true }) : { v: 0, b: true })]);
     X().grid('مطابقة إلغاءات طلبات مع Apex ' + fileLabel(), [{ name: 'الملخص', widths: [44, ...names.map(() => 12), 12, 16, 16], rows: top, freeze: 1 }, { name: 'على المطعم', widths: [34, ...names.map(() => 12), 12, 16, 18], rows: onUs, freeze: 1 }, { name: 'التفاصيل', widths: [12, 12, 40, 22, 12, 14, 14, 14, 30, 14, 14, 14, 14, 24, 20, 18, 14], rows: detail, freeze: 1 }]);
     return ['إجمالي ' + rows.length, 'على المطعم: ' + mine.length, ...kinds.filter(k => k !== 'both').map(k => [MATCH[k], rows.filter(x => x.result === k).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]), unreadNote(d.unread)].filter(Boolean).join(' · ');
   }
@@ -366,7 +367,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     'عدم وجود سلوك أو مخالفة تؤثر على جودة المكالمة', null];
   const QA_NAMES = ['الافتتاح والترحيب', 'تأكيد بيانات العميل', 'معرفة المنتج والمنيو', 'البيع الإضافي والاقتراحات', 'دقة تسجيل الطلب', 'نبرة الصوت والاحتراف', 'التعامل مع الشكوى/الاعتراض', 'إنهاء المكالمة', 'الالتزام بالسياسات', 'الالتزام العام', 'احترافية المكالمة'];
   const GRADES = ['ممتاز', 'جيد جدًا', 'جيد', 'مقبول', 'ضعيف'];
-  const qaData = async () => { const qa = await api('/api/qa?from=' + state.day + '&to=' + state.to); return { qa, list: [...qa.entries].sort((a, b) => a.day.localeCompare(b.day) || (a.time || '').localeCompare(b.time || '') || a.employee.localeCompare(b.employee, 'ar')) }; };
+  const qaData = async () => { const qa = await api('/api/qa?calls=0&from=' + state.day + '&to=' + state.to, { timeout: 60000 }); return { qa, list: [...qa.entries].sort((a, b) => a.day.localeCompare(b.day) || (a.time || '').localeCompare(b.time || '') || a.employee.localeCompare(b.employee, 'ar')) }; };
   const avgPct = l => l.length ? sum(l, e => e.pct) / l.length / 100 : null;
   const perEmployee = list => [...new Set(list.map(e => e.employee))].map(nm => ({ nm, v: avgPct(list.filter(e => e.employee === nm)) })).sort((a, b) => b.v - a.v);
   // «النسبه» (the picture): each employee's average, highest first, and the total. With the evaluations: formulas over them.
