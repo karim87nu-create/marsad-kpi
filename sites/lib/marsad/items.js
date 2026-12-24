@@ -79,7 +79,8 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
   const plain = s => key(ar(s).replace(/(^|\s)طلبات(?=\s|$)/g, ' ').replace(/(^|\s)ال(?=\S{3})/g, '$1'));
   // Names and quantities identify dishes; menu prices drift a little, so only a price far off
   // the usual Talabat/Apex ratio (wrong weight or size, e.g. 1/4 vs 1/2 kilo) blocks a match.
-  const priceFar = (t, a) => !!(t.unit && a.price) && Math.abs(t.unit / a.price - ratio) / ratio > 0.25;
+  // A drink (0202…) has one size on Apex: its price says nothing about the dish («Mineral water» ↔ «مياة صغيرة»).
+  const priceFar = (t, a) => !!(t.unit && a.price) && !/^0202/.test(String(a.no).trim()) && Math.abs(t.unit / a.price - ratio) / ratio > 0.25;
   for (const pass of ['known', 'words']) for (const t of T) {
     if (pairs.some(p => p.t === t)) continue;
     let best = null, bestScore = 0, tied = false;
@@ -113,9 +114,15 @@ function compareItems(talabat, apex, { learned = new Map(), ratio = 1.13 } = {})
         const parts = /^(?:(\d+(?:\.\d+)?)\s*[x×]\s*)?(.+?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?$/i.exec(String(modifier).trim());
         // Karim 31-10: the count Talabat shows is for all the dishes together (it is divided over them), so Apex's add-on
         // row has that same count. A line without a count (older readings) keeps the dish's count.
-        const shown = Number(parts?.[1] || parts?.[3]), modifierName = (parts?.[2] || String(modifier)).trim(), modifierQty = shown || Number(t.qty) || 1;
+        const modifierName = (parts?.[2] || String(modifier)).trim();
+        // Where the order's total settled that the count is per dish (perDish), the option carries the line's count: the one the transfer wrote.
+        const settled = (t.options || []).find(o => o.qtyBasis === 'line' && key(ar(o.name)) === key(ar(modifierName)));
+        const shown = Number(settled?.qty) || Number(parts?.[1] || parts?.[3]), modifierQty = shown || Number(t.qty) || 1;
         const riceNo = riceItemNo(modifierName) || itemRule({ name: modifierName }, 'talabat');
-        const a = A.find(x => !usedA.has(x.i) && Math.abs((x.qty || 1) - modifierQty) <= 0.01 &&
+        // A dish ordered more than once: the transfer reads the add-on's count from its line price (#2946), so does this.
+        const paid = Number((t.options || []).find(o => key(ar(o.name)) === key(ar(modifierName)))?.price) || 0;
+        const byPrice = x => Number(t.qty) > 1 && paid > 0 && x.price > 0 && Math.abs(paid / (x.price * ratio) - (x.qty || 1)) <= 0.2 * (x.qty || 1);
+        const a = A.find(x => !usedA.has(x.i) && (Math.abs((x.qty || 1) - modifierQty) <= 0.01 || byPrice(x)) &&
           (riceNo ? String(x.no).trim() === riceNo : key(ar(x.name)) === key(ar(modifierName))));
         if (a) usedA.add(a.i);
       }

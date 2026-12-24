@@ -49,6 +49,7 @@ test('12-24: the names of the last days come out as they are said', async () => 
     'Ahmed Elshaer': 'أحمد الشاعر', 'Tarek Elawady': 'طارق العوضي', 'Mohamed Oraby': 'محمد عرابي', 'Mohamed Kenawy': 'محمد قناوي', 'Mohamed Elbadrawy': 'محمد البدراوي', 'Amira ElHamalawy': 'أميرة الحملاوي', 'Islam Salakawy': 'إسلام سلكاوي',
     'Mohamed  Nour Eldine': 'محمد نور الدين', 'Yehia Ezelden': 'يحيى عز الدين', 'Noor Abdellmoeiz': 'نور عبدالمعز', 'Doaa Abdellwahab': 'دعاء عبدالوهاب', 'Gogo abdellatef': 'جوجو عبداللطيف', 'Mohamed Abdelmawgod': 'محمد عبدالموجود',
     'Ebrahim23 Emad': 'إبراهيم عماد', 'mostafa nabil64': 'مصطفى نبيل', 'Duaa 19': 'دعاء', 'DR IbRaHiM ElNaGaR': 'دكتور إبراهيم النجار', 'AsEm Mostafa': 'عاصم مصطفى', 'DrHeba Mustafa': 'دكتور هبة مصطفى', 'AhmedAli': 'أحمد علي',
+    'YaSmin MuhaMed': 'ياسمين محمد', 'Lamiaa El-SheRbini': 'لمياء الشربيني', 'Dawlat SaadEldinHassan': 'دولت سعد الدين حسن', 'Vera Adel': 'فيرا عادل', 'khalid abdulreb': 'خالد عبدالرب', 'Abdullah Al-Sahaf': 'عبدالله الصحاف',
     'Talabat Order': 'عميل', 'meriam_assem@yahoo.com unknown': 'مريم عاصم', 'أحمد Aboueleish': 'أحمد أبو العيش', 'Samer Ali': 'سامر علي', 'Samar Ali': 'سمر علي', 'Karam Elhamy': 'كرم إلهامي',
   };
   for (const [en, ar] of Object.entries(cases)) assert.equal(personName(en), ar, en);

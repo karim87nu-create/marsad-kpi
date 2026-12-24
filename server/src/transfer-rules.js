@@ -109,7 +109,7 @@ export function areaRule(words, source) {
 // Dishes: the order's name (Talabat's or the website's) → the Apex item; a sandwich by its bread («ملفوف» or not).
 const wrapped = item => { const t = norm([item.name, item.nameShown, item.sizeOption, item.note, ...(item.freeOptions || []), ...(item.modifiers || [])].filter(Boolean).join(' ')); return /ملفوف|رول|roll|wrap/.test(t) && !/بلدي|baladi/.test(t); };
 const ITEMS = [
-  [/^بطاطس محمره$/, '0103005'], [/^محشي مشكل$/, '0103004'], [/^ثوميه$/, '0101006'],
+  [/^بطاطس محمره$/, '0103005'], [/^محشي مشكل$/, '0103004'], [/^(?:سلطه )?[تث]وميه$/, '0101006'], [/^(?:سلطه )?طماطم متبله$/, '0101003'],
   [/^بيبسي( علب)?$/, '0202001'], [/^سفن ?اب( علب)?$/, '0202002'], [/^ميرندا( برتقال| تفاح)?( علب)?$/, '0202003'],
   [/^ارز بسمتي (مع |ب)ال?كبده$/, '0103013'], [/^ارز بالخلطه$/, '0103011'], [/^سلطه (شرقي|خضرا|خضراء)$/, '0101002'],
   [/^kofta roll sandwich$/, '0104002'], [/^kebab sandwich$/, i => wrapped(i) ? '0104011' : '0104010'],

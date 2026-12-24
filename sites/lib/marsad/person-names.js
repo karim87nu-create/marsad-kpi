@@ -5,6 +5,43 @@ import { NAMES } from './arabic-names.js';
 // letters left out → two names stuck together → spelled out. A close spelling never turns into another person's name.
 // The first part is Karim 12-24 («شوف أسماء العملاء آخر 4 أيام»): read against 20,600 real customer names, it wins over the lines after it.
 const LIST = `
+بركات barkat
+جويلي gwely gweily
+أبو\u00a0عش aboueash
+أبو\u00a0عيسى abueisa aboueisa
+صحاف sahaf sahhaf
+عهد ahed
+حبانة habana
+حلو helw
+حذيفة hudaifa huzaifa hozaifa hothaifa hodaifa
+محمود mohmoud mohmod
+عريني ariny
+ماريبيل maribel
+قدوسي kadosy
+عليمي alimi
+العليمي alalimi
+أبل apple
+الفرح elfarh
+إيريني ereeny
+أهاد ahad
+شقرة shakra
+شايب shaib shayeb
+توفيق tofeig
+ريمي remi remy
+جوهر jawhar gawhar gohar
+غنيمي ghonemy
+عزو ezzo
+فيرا vera
+زاك zach zack
+تقى toaa toqa
+مسلم muslim
+وسن wasen wasan
+مارادونا maradona
+أمورة amoora
+صبري sabre
+فرح farrah
+عبسي abse
+رحمن arhman
 عطا atta ata
 رحمن rahman rhman rahmn
 لطيف latif latef lateef
@@ -2433,7 +2470,7 @@ const PERSON = own({});
 for (const line of LIST.split('\n')) { const [ar, ...en] = line.trim().split(' '); if (ar) for (const e of en) if (!/2$/.test(e)) PERSON[e] ??= ar.replace(/\u00a0/g, ' '); }
 // The names of God after «عبد».
 const ABD = own({});
-for (const line of `رحمن rahman rahmn rhman rahmaan rhaman rahmen\nرحيم rahim raheem rehim rehem rheem rahiem\nفتاح fattah fatah fatta fatth\nكريم karim kareem krim kariem karem karam2\nجبار jabbar gabbar jabar gabar\nموجود mawgoud mawgod maugoud mawjoud\nراضي rady radi\nوارث wareth warth waris\nكافي kafy kafi\nفضيل fodeil\nحسيب hasib haseeb\nعزيز aziz azeez\nحميد hamid hameed hamed hmed hamied hammed\nمنعم menam moneam menaem monaim mnaem moneim monem moniem monaem meneim moneam menem monim
+for (const line of `رحمن rahman rahmn rhman rahmaan rhaman rahmen\nرحيم rahim raheem rehim rehem rheem rahiem\nفتاح fattah fatah fatta fatth\nكريم karim kareem krim kariem karem karam2\nجبار jabbar gabbar jabar gabar\nموجود mawgoud mawgod maugoud mawjoud\nراضي rady radi\nوارث wareth warth waris\nكافي kafy kafi\nرب reb rabb\nفضيل fodeil\nحسيب hasib haseeb\nعزيز aziz azeez\nحميد hamid hameed hamed hmed hamied hammed\nمنعم menam moneam menaem monaim mnaem moneim monem moniem monaem meneim moneam menem monim
 سلام salam salaam\nلطيف latef latif lateef latief atif ateef\nدايم dayem daiem\nغني ghani ghany\nهادي hady hadi\nناصر nasser naser\nوهاب wahab wahhab\nرازق razek razik raziq razeq\nرزاق razzak razak razzaq\nمقصود maksoud maqsoud maksod\nحليم halim haleem\nمجيد majeed mgeed majid mageed magid meguid megeed magied megid
 قادر kader qader kadir qadir\nجواد gawad gwad jawad\nعليم alim aleem\nستار sattar satar\nمحسن mohsen muhsin\nعال aal al2 aall\nعاطي aty ati aaty atty\nباقي baky baki baqi\nباسط basset baset basit bassit\nتواب tawab tawwab\nرؤوف raouf rauf raoof\nمالك malek malik\nخالق khalek khaliq khalik khaleq
 حكيم hakim hakeem hakem\nصمد samad\nعظيم azim azeem\nجليل galil jalil galeel\nواحد wahed wahid\nإله ilah elah\nمولى mawla moula\nمعطي mooty moaty moati moty\nمطلب mottaleb motaleb muttalib motalib\nحي hay hai hayy\nنور nour noor\nصبور saboor sabour sabor\nشافي shafy shafi\nونيس wanis\nفضيل fadil fadeel\nعزيم aziem2\nنبي naby nabi nabii
@@ -2551,7 +2588,9 @@ function glued(k, learned, depth) {   // «ahmedmohamed»: only two names both o
 }
 
 // «DrHeba», «AhmedAli» are two words; «IbRaHiM ElNaGaR» and «AsEm» are one written with odd capitals.
-const apart = w => { const p = w.split(/(?<=[a-z])(?=[A-Z][a-z])/); return p.length > 1 && p.every(x => x.length > 2 || /^(?:dr|el|al|om)$/i.test(x)) ? p.join(' ') : w; };
+const apart = w => { const p = w.split(/(?<=[a-z])(?=[A-Z][a-z])/);
+  const pre = /^(?:dr|el|al|om|abd|abdel|abdul|abo|abu|abou|eldin|eldeen|aldin)$/i;
+  return p.length > 1 && p.every((x, i) => pre.test(x) || (x.length > 2 && ((i > 0 && pre.test(p[i - 1])) || known(x.toLowerCase())))) ? p.join(' ') : w; };
 export function personName(text, learned = null) {
   const source = String(text || '');
   if (!/[A-Za-z]/.test(source)) return source;

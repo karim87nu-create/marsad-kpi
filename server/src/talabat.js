@@ -9,6 +9,7 @@ import { apexOrderNumber, talabatReference } from './order-identifiers.js';
 import { businessDay, iso, validDate, isOperating } from './time.js';
 import { sha256, randomToken } from './security.js';
 import { compareItems, itemKey, SEED } from './items.js';
+import { perDish } from './transfer.js';
 import { resolveOrders, customerOf, fullerAddress, parseJson } from './order-match.js';
 import { TALABAT_PRODUCTS } from './menu-seed.js';
 // Live orders carry Talabat's product number: the dish's menu name (English, as Order History and the item map use it).
@@ -337,7 +338,7 @@ function setup(app) {
     for (const o of rows) {
       const a = matches.get(o.id); let ti = null; try { ti = JSON.parse(o.items || 'null'); } catch {}
       if (!a || !Array.isArray(ti) || !ti.length || !Array.isArray(a.items) || !a.items.length) continue;
-      const c = compareItems(ti, a.items, { learned: learnedItems, ratio });
+      const c = compareItems(perDish(ti, Number(o.subtotal)), a.items, { learned: learnedItems, ratio });
       c.reviewedOk = okReviews.has(o.id);
       itemsOf.set(o.id, c);
       const sure = how.get(o.id) === 'code' || how.get(o.id) === 'evidence';

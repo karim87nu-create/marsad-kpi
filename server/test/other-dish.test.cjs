@@ -80,6 +80,14 @@ test('the comparison of a Talabat order with Apex goes by the same confirmed rul
   ok([T('Stuffed Pigeon with Rice - Piece', 2, ['2× محشي مشكل']), T('Mixed Stuffed Vegetables')], [A('0107006', 'فرد حمام محشى', 2), A('0103004', 'محاشى مشكل', 2), A('0103004', 'محاشى مشكل')]);
   ok([T('Spaghetti Bolognese with minced meat', 1, ['بيبسي علب'])], [A('0103015', 'اسباجتي بلونيز'), A('0202001', 'بيبسى')]);
   ok([T('Small Mixed Grill Offer')], [A('0116002', 'عرض وجبة ميكس جريل صغير طلبات')]);
+  // Real orders of 12-23 still marked «صنف مختلف» on 12-24: bottled water, a tomato-salad add-on, and add-ons counted per dish.
+  const { perDish } = await import('../src/transfer.js');
+  ok([{ ...T('Mineral water', 2), price: 40 }], [{ ...A('0202005', 'مياة صغيرة', 2), price: 8 }]);
+  ok([T('Grape Leaves', 1, ['1× طماطم متبلة'])], [A('0110001', 'ورق عنب'), A('0101003', 'سلطة طماطم متبلة')]);
+  ok(perDish([{ ...T('Half Shish Chicken', 2, ['1× أرز بالخلطة']), price: 600, options: [{ name: 'أرز بالخلطة', qty: 1, price: 50 }] }], 700), [A('0106003', 'نصف فرخة شيش', 2), A('0103011', 'ارز بالخلطة', 2)]);
+  ok([{ ...T('White Rice', 2, ['1× طماطم متبلة']), options: [{ name: 'طماطم متبلة', qty: 1, price: 70 }] }], [A('0103007', 'ارز سادة', 2), { ...A('0101003', 'سلطة طماطم متبلة', 2), price: 31 }]);
+  // The add-on written twice though the price is of one: still named.
+  assert.equal(compareItems([{ ...T('White Rice', 2, ['1× طماطم متبلة']), options: [{ name: 'طماطم متبلة', qty: 1, price: 35 }] }], [A('0103007', 'ارز سادة', 2), { ...A('0101003', 'سلطة طماطم متبلة', 2), price: 31 }]).ok, false);
   const r = compareItems([T('Tarab Sandwich Combo', 2), T('Kebab Sandwich', 2, ['رول'])], [A('0104003', 'ساندوتش كفتة كومبو', 2), A('0104011', 'ساندوتش كباب ملفوف', 2)]);
   assert.equal(r.ok, false); assert.deepEqual(r.missingOnApex, ['2× Tarab Sandwich Combo']); assert.deepEqual(r.extraOnApex, ['2× ساندوتش كفتة كومبو']); assert.equal(r.uncertain, false);
 });
