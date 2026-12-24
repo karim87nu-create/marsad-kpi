@@ -285,7 +285,7 @@
     // The card is the smallest block around the number that holds exactly one long number and a #code.
     const readCodes = () => {
       const out = new Map(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const ids = txt => txt.match(/(?<!\d)\d{9,12}(?!\d)/g) || [];
+      const ids = txt => txt.match(/(?<!\d)(?:\d{9,12}|\d{16,20})(?!\d)/g) || [];   // Talabat's numbers became 18 digits: no card was recognised by its number
       // Every piece of text on its own line, so neighbouring numbers never run together.
       const textOf = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), a = []; for (let x; (x = w.nextNode());) a.push(x.nodeValue); return a.join('\n'); };
       for (let n; (n = walk.nextNode());) {
@@ -369,7 +369,7 @@
     const exactOrder = (text, id) => /^\d{6,20}$/.test(String(id)) && new RegExp('(?:^|\\D)' + id + '(?!\\d)').test(String(text || ''));
     const actionable = b => !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.closest('[hidden],[aria-hidden="true"]');
     const actionWord = state => String(state || '').trim().toUpperCase().replace(/[ -]+/g, '_');
-    const terminal = state => /^(?:PICKED_UP|IN_DELIVERY|ON_(?:THE|ITS)_WAY|DELIVERED|COMPLETED?|CANCELLED|CANCELED|REJECTED|FINISHED)$/.test(actionWord(state));
+    const terminal = state => /^(?:PICKED_UP|IN_DELIVERY|ON_(?:THE|ITS)_WAY|DELIVERED|COMPLETED?|CANCELL?ED(?:_.*)?|REJECTED(?:_.*)?|FINISHED)$/.test(actionWord(state));
     const accepted = state => /^(?:ACCEPTED|PREPARING|PREPARED|IN_PREPARATION|READY|READY_FOR_PICKUP|PICKED_UP|IN_DELIVERY|ON_(?:THE|ITS)_WAY|DELIVERED|COMPLETED?)$/.test(actionWord(state));
     // Talabat's newer order panel (Karim 12-02, screenshot): a row of minute chips (60 65 70 75 80, arrows for more) inside
     // data-testid="time-picker" and a green button «Deliver in N mins» (base-accept-order-button) that accepts on N.
@@ -447,8 +447,14 @@
     const acceptButtons = () => [...document.querySelectorAll('button,[role="button"]')].filter(b => !b.closest('[role="dialog"]') && actionable(b) && isAccept(b));
     const stateFor = id => (stateOrders() || []).find(o => String(o.externalId) === id)?.state;
     const hasAccepted = id => accepted(stateFor(id));
-    const afterClick = (id, confirmed) => ({ id, ok: hasAccepted(id),
-      note: hasAccepted(id) ? confirmed : 'اتداس «قبول» لكن الحالة ما اتأكدتش — راجع طلبات', attempted: true });
+    // The page says «accepted» some seconds after the press: waited for (8 s at most) before it is written as not confirmed.
+    const afterClick = async (id, confirmed) => {
+      for (let i = 0; i < 16 && !hasAccepted(id) && !/CANCEL|REJECT/i.test(stateFor(id) || ''); i++) await sleep(500);
+      const ok = hasAccepted(id);
+      return { id, ok, note: ok ? confirmed : 'اتداس «قبول» لكن الحالة ما اتأكدتش — راجع طلبات', attempted: true };
+    };
+    // Accepted by Talabat itself or by someone while the time was being chosen: done, not an error.
+    const already = o => o && accepted(o.state) ? { id: String(o.externalId), ok: true, note: 'كان اتقبل على طلبات قبل ما ندوس' } : null;
     const dialogs = () => [...document.querySelectorAll('[role="dialog"]')].filter(actionable);
     const confirmAccept = (dlg, id, live) => {
       const text = dlg.innerText || dlg.textContent || '';
@@ -466,9 +472,11 @@
         sendUi('newCard', hit.card);
         tried.set('a' + id, Date.now() + 30000);
         const t = await pickMinutes(hit.card, minutes);
+        if (!t.ok && accepted(stateFor(id))) return { id, ok: true, note: 'كان اتقبل على طلبات قبل ما ندوس' };
         if (!t.ok) { uiSent.newCard = 0; sendUi('newCard', hit.card); return { id, ok: false, note: t.note }; }
         const after = stateOrders() || live;
         const liveOrder = after.find(o => String(o.externalId) === id);
+        if (already(liveOrder)) return already(liveOrder);
         const buttons = acceptButtons().filter(b => String(cardOf(b, after)?.o?.externalId) === id);
         const visibleMinutes = buttons.length === 1 ? deliverIn(cardOf(buttons[0], after).card) : null;
         if (!liveOrder || accepted(liveOrder.state) || terminal(liveOrder.state) || acceptTimeFor(accept, liveOrder.vendorName) !== minutes
@@ -496,10 +504,12 @@
       if (!minutes || accepted(o.state) || terminal(o.state) || tried.get('a' + id) > Date.now()) return null;
       tried.set('a' + id, Date.now() + 30000);
       const t = await pickMinutes(dlg, minutes);
+      if (!t.ok && accepted(stateFor(id))) return { id, ok: true, note: 'كان اتقبل على طلبات قبل ما ندوس' };
       if (!t.ok) { uiSent.new = 0; sendUi('new', dlg); return { id, ok: false, note: t.note }; }
       const controls = [...dlg.querySelectorAll('button,[role="button"]')].filter(b => isAccept(b) && actionable(b));
       const btn = controls.length === 1 ? controls[0] : null, after = stateOrders() || live;
       const current = after.find(o => String(o.externalId) === id);
+      if (already(current)) return already(current);
       if (!btn || !dlg.isConnected || !current || accepted(current.state) || terminal(current.state)
         || acceptTimeFor(accept, current.vendorName) !== minutes || (deliverIn(dlg) != null && deliverIn(dlg) !== minutes))
         return { id, ok: false, note: 'زرار قبول الأوردر أو وقته اتغيّر قبل التنفيذ — مادستش قبول' };
@@ -526,6 +536,9 @@
     }
     async function clickWay(btn, id, live) {
       const previous = new Set(dialogs());
+      const listed = () => (stateOrders() || []).some(o => String(o.externalId) === id), wasListed = listed();
+      // Its neighbours still there: the order left, not the whole list (another store chosen, a reload).
+      const near = (stateOrders() || []).map(o => String(o.externalId)).filter(x => x !== id), sameList = () => !near.length || (stateOrders() || []).some(o => near.includes(String(o.externalId)));
       btn.click(); await sleep(1400);
       const opened = dialogs().filter(d => !previous.has(d));
       if (opened.length) {
@@ -537,12 +550,21 @@
           return { ok: false, note: 'تأكيد «في الطريق» مش واضح — ما اتداسش تأكيد', attempted: true };
         sendUi('onTheWay', d); confirm[0].click(); await sleep(1500);
       }
-      const st = stateFor(id);
-      const ok = terminal(st) && !/CANCEL|REJECT/i.test(st || '');
+      // 24 December, on the live portal: all the orders written here as «not confirmed» were «In delivery» on Talabat in the very minute of the press.
+      // The page takes some seconds to say so, and then the order leaves the live list altogether: both are waited for.
+      let ok = false, gone = 0;
+      for (let i = 0; i < 24 && !ok; i++) {
+        const st = stateFor(id);
+        if (/CANCEL|REJECT/i.test(st || '')) break;
+        gone = wasListed && stateOrders() && !listed() && sameList() ? gone + 1 : 0;
+        ok = terminal(st) || gone >= 2;
+        if (!ok) await sleep(500);
+      }
       return { ok, note: ok ? 'طلبات أكد خروج الأوردر' : 'اتداس «في الطريق» لكن الحالة ما اتأكدتش — راجع طلبات', attempted: true };
     }
     async function pressOnTheWay(id, live, domCodes) {
-      if (terminal(stateFor(id))) return { ok: false, note: 'الأوردر خلاص مش في مرحلة التجهيز' };
+      const now = stateFor(id);
+      if (terminal(now)) return /CANCEL|REJECT/i.test(now) ? { ok: false, note: 'الأوردر ملغي على طلبات', attempted: true } : { ok: true, note: 'كان خارج على طلبات من قبلها' };
       const cardButton = wayCardButton(id, live);
       if (cardButton) return clickWay(cardButton, id, live);
       // Retain the known-details fallback for a rendered card identified by the old scanner.
@@ -638,6 +660,9 @@
         }
         if (!newOrderDialog()) for (const o of currentActions('onTheWay') || []) {
           if (tried.get(o.id) > Date.now()) continue;
+          // The list holds every branch's orders: one that is not on this screen is another screen's (written here as an error, it also counted against
+          // the order until it was no longer offered to the right screen).
+          if (!(live || []).some(x => String(x.externalId) === o.id) && !codes.some(c => c.id === o.id)) continue;
           tried.set(o.id, Date.now() + 30000);
           const r = await pressOnTheWay(o.id, live, codes);
           if (r.attempted) tried.set(o.id, Date.now() + 10 * 60000);

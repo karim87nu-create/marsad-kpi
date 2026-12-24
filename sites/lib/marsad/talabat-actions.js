@@ -45,6 +45,14 @@ function setup(app) {
   };
   app.talabatScreen = screen;
 
+  // Each line with its order's code and branch, and what became of it: a press written as not confirmed may have gone through.
+  async function logRows(log) {
+    const rows = ['accept', 'onTheWay'].flatMap(a => log.filter(x => x.action === a).slice(0, 30)), ids = [...new Set(rows.map(x => x.id).filter(Boolean))], by = new Map();
+    if (ids.length) for (const o of await db.prepare(`SELECT id, code, store, status, accepted_at, picked_up_at FROM talabat_orders WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)) by.set(o.id, o);
+    return rows.map(x => { const o = by.get(x.id), at = x.action === 'accept' ? o?.accepted_at : o?.picked_up_at;
+      const done = !x.ok && (at || (x.action === 'accept' ? /^(?:ACCEPTED|READY|PICKED UP|IN DELIVERY|COMPLETED|DELIVERED)/ : /^(?:PICKED UP|IN DELIVERY|COMPLETED|DELIVERED)/).test(o?.status || ''));
+      return { ...x, code: o?.code || null, store: o?.store ? canonicalStore(o.store) : null, done: !!done, doneAt: done ? iso(at) : null, cancelled: !x.ok && /^(?:CANCELLED|REJECTED)$/.test(o?.status || '') }; });
+  }
   // Admin: the branches seen on Talabat lately, each with its setting, the last results and the screen samples.
   app.route('GET', '/api/talabat/actions-config', async ctx => {
     await app.requireAdmin(ctx);
@@ -55,7 +63,7 @@ function setup(app) {
     const ui = {};
     for (const k of ['new', 'newCard', 'accepted', 'onTheWay']) ui[k] = parseJson(await setting('talabat_ui:' + k), null);
     return { branches: [...new Set([...stores, ...Object.keys(c.branches)])].map(s => ({ store: s, ...(c.branches[s] || { accept: false, minutes: null, onTheWay: false }) })),
-      acceptReady: Object.keys(acceptTimes(c)).length > 0, log: log.slice(0, 30), ui };
+      acceptReady: Object.keys(acceptTimes(c)).length > 0, log: await logRows(log), ui };
   });
   app.route('POST', '/api/talabat/actions-config', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
@@ -218,11 +226,13 @@ function setup(app) {
     if (row.action === 'onTheWay' && row.id) {
       const miss = parseJson(await setting('talabat_onway_miss'), {});
       for (const k of Object.keys(miss)) if (ctx.now - miss[k].at > 6 * 3600000) delete miss[k];
+      // Talabat confirmed it left: kept on the order, so no screen is asked for it again (and the times pages have it at once).
+      if (row.ok) await db.prepare("UPDATE talabat_orders SET status = 'PICKED UP', picked_up_at = COALESCE(picked_up_at, ?), updated_at = ? WHERE id = ? AND COALESCE(status,'') NOT IN ('COMPLETED','DELIVERED','CANCELLED','REJECTED','PICKED UP')").run(/من قبلها/.test(row.note) ? null : ctx.now, ctx.now, row.id);   // already out before us: when is Talabat's to say
       if (row.ok || !/مش ظاهر/.test(row.note)) delete miss[row.id];
       else { const m = miss[row.id] || { n: 0, first: ctx.now }; skipLog = m.n > 0 && ctx.now - m.first < TUNE.talabatMissPauseMin * 60000; miss[row.id] = { n: m.n + 1, at: ctx.now, first: skipLog ? m.first : ctx.now }; }
       await put('talabat_onway_miss', JSON.stringify(miss));
     }
-    if (!skipLog) { const log = parseJson(await setting('talabat_actions_log'), []); await put('talabat_actions_log', JSON.stringify([row, ...log].slice(0, 100))); }
+    if (!skipLog) { const log = parseJson(await setting('talabat_actions_log'), []); await put('talabat_actions_log', JSON.stringify([row, ...log].filter((x, i, all) => all.filter((y, j) => j < i && y.action === x.action).length < 60))); }
     return { ok: true };
   });
   // A sample of the screen's controls (button words, test ids, roles): no customer details.

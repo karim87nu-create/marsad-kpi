@@ -390,7 +390,11 @@ window.MarsadSite = function MarsadSite(ctx) {
       h('label', {}, h('input', { type: 'checkbox', checked: b.accept, className: 'talAccept' }), ' قبول آلي'),
       h('label', {}, h('input', { type: 'checkbox', checked: b.onTheWay, className: 'talOut' }), ' «في الطريق» لما يخرج مع الطيار')))));
     $('talActNote').textContent = c.acceptReady ? 'القبول متفعّل للفروع اللي اتحدد لها وقت. راجع نتيجة التنفيذ لكل أوردر في السجل تحت.' : 'مفيش فرع عليه قبول آلي بوقت توصيل محفوظ.';
-    $('talActLog').replaceChildren(...c.log.map(l => h('div', { textContent: t12(new Date(l.at).toISOString()) + ' — ' + (l.action === 'onTheWay' ? 'في الطريق' : l.action === 'accept' ? 'قبول' : l.action) + ' — ' + l.id + ' — ' + (l.ok ? '✓ ' : '✗ ') + l.note })));
+    $('talActLog').replaceChildren(...[['accept', 'قبول الأوردر'], ['onTheWay', 'في الطريق']].flatMap(([a, title]) => {
+      const list = c.log.filter(l => l.action === a), open = list.filter(l => !l.ok && !l.done && !l.cancelled).length;
+      return [h('strong', { style: 'display:block;margin-top:8px', textContent: title + (list.length ? ' — آخر ' + list.length + ': ' + (open ? open + ' محتاج مراجعة' : 'كله تمام') : ' — مفيش') }),
+        ...list.map(l => h('div', { textContent: t12(new Date(l.at).toISOString()) + ' — ' + (l.code ? '#' + l.code : l.id) + (l.store ? ' — ' + l.store : '') + ' — ' + (l.ok ? '✓ ' : l.done ? '✓ تم بعدها' + (l.doneAt ? ' ' + t12(l.doneAt) : '') + ' — ' : l.cancelled ? 'اتلغى — ' : '✗ ') + l.note }))];
+    }));
   }
   $('talActSave').onclick = async () => {
     const branches = {};

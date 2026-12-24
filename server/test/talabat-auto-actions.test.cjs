@@ -100,3 +100,51 @@ test('accept settings return without calling Apex; cancelled or unverified match
     assert.equal((await t.call('GET','/api/talabat/actions?mode=accept')).status,401);
   }finally{await t.close();}
 });
+
+// 24 December, the live portal: every press was «In delivery» on Talabat in the same minute, and all of them were written here as errors.
+test('on the way: the page answers late, or the order leaves the live list; an order of another branch is no error', async()=>{
+  const live18='394482247012816640', near='394482280328077824';
+  for (const after of ['late','gone','stuck','switched']) {
+    const x=fixture(way(live18)+way(near),[row(live18,'ACCEPTED'),row(near,'ACCEPTED')]);
+    try {
+      let reads=0, pressed=false;
+      Object.defineProperty(x.w,'data',{get(){ if(pressed)reads++; const late=reads>12;
+        if(!pressed||after==='stuck'||!late) return [row(live18,'ACCEPTED'),row(near,'ACCEPTED')];
+        return after==='late'?[row(live18,'PICKED_UP'),row(near,'ACCEPTED')]:after==='gone'?[row(near,'ACCEPTED')]:[row('394480000000000000','ACCEPTED')]; }});
+      x.w.document.querySelector('button').onclick=()=>{pressed=true;};
+      const r=await x.f.pressOnTheWay(live18,x.w.data,[]);
+      assert.deepEqual([r.ok,r.attempted],[after==='late'||after==='gone',true],after);
+    }finally{x.close();}
+  }
+  const x=fixture(way(live18),[row(live18,'CANCELLED_BY_PLATFORM')]);
+  try { let n=0; x.w.document.querySelector('button').onclick=()=>n++; assert.equal((await x.f.pressOnTheWay(live18,x.w.data,[])).ok,false); assert.equal(n,0); } finally { x.close(); }
+  assert.match(src, /if \(!\(live \|\| \[\]\)\.some\(x => String\(x\.externalId\) === o\.id\) && !codes\.some\(c => c\.id === o\.id\)\) continue;/);
+});
+test('on the way confirmed by Talabat: the order is marked out and offered to no screen again', async()=>{
+  const t=await start();
+  try {
+    t.app.db.raw.prepare("INSERT INTO talabat_orders (id, day, store, status, first_seen, updated_at) VALUES (?,?,?,?,1,1)").run('394482247012816640','2026-10-22',store,'ACCEPTED');
+    const post=body=>t.call('POST','/api/talabat/actions/result',{headers:{'x-device-token':DEVICE},body});
+    await post({id:'394482247012816640',action:'onTheWay',ok:false,note:'x'});
+    const get=()=>t.app.db.raw.prepare('SELECT status, picked_up_at FROM talabat_orders').get();
+    assert.equal(get().status,'ACCEPTED');
+    await post({id:'394482247012816640',action:'onTheWay',ok:true,note:'طلبات أكد خروج الأوردر'});
+    assert.deepEqual({...get()},{status:'PICKED UP',picked_up_at:t.clock.now});
+  }finally{await t.close();}
+});
+
+test('the admin log: accept and on-the-way apart, with what became of each order',async()=>{
+  const t=await start();
+  try {
+    const admin=await t.admin(),post=body=>t.call('POST','/api/talabat/actions/result',{headers:{'x-device-token':DEVICE},body});
+    const add=(id,code,status,a,p)=>t.app.db.raw.prepare("INSERT INTO talabat_orders (id,day,code,store,status,accepted_at,picked_up_at,first_seen,updated_at) VALUES (?,'2026-10-22',?,?,?,?,?,1,1)").run(id,code,store,status,a,p);
+    add('394482247012816640','11','ACCEPTED',5000,null); add('394482247012816641','12','CANCELLED',null,null);
+    await post({id:'394482247012816640',action:'accept',ok:false,note:'n'}); await post({id:'394482247012816641',action:'accept',ok:false,note:'n'});
+    for(let i=0;i<70;i++) await post({id:'394482247012816640',action:'onTheWay',ok:false,note:'x'});
+    const log=(await admin('GET','/api/talabat/actions-config')).body.log;
+    assert.deepEqual(log.filter(l=>l.action==='accept').map(l=>[l.code,l.done,l.cancelled]),[['12',false,true],['11',true,false]],'on-the-way lines do not push the accept ones out');
+    assert.equal(log.filter(l=>l.action==='onTheWay').length,30); assert.equal(log.find(l=>l.action==='onTheWay').done,false);
+    await post({id:'394482247012816640',action:'onTheWay',ok:true,note:'كان خارج على طلبات من قبلها'});
+    assert.deepEqual({...t.app.db.raw.prepare("SELECT status,picked_up_at FROM talabat_orders WHERE code='11'").get()},{status:'PICKED UP',picked_up_at:null});
+  }finally{await t.close();}
+});
