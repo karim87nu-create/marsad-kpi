@@ -10,6 +10,24 @@ import { branchName } from './cs.js';
 import { setupComplaintPerformance } from './complaint-performance.js';
 import { reclassifySales } from './sales-platform.js';
 import { BRANCHES as TALABAT_BRANCHES } from './stock.js';
+import { APEX_NAMES } from './menu-seed.js';
+
+// The Marsad's own record of what it entered on Apex: which platform an Apex number came from, its area and its dishes. It fills what
+// Apex does not say — a website order cancelled on Apex carries no sign of the website, and on some days the baskets came empty (12-24).
+async function jobsByApexNo(db, from, to) {
+  const out = new Map();
+  for (const r of await db.prepare(`SELECT source, ref, json_extract(result, '$.orderNo') no, json_extract(payload, '$.locationNo') loc, json_extract(payload, '$.customer.address') address
+    FROM transfer_jobs WHERE day BETWEEN ? AND ? AND json_valid(result) AND json_valid(payload)`).all(addDays(from, -1), to).catch(() => []))
+    if (r.no != null) out.set(String(r.no), r);
+  return out;
+}
+// A day whose baskets are all empty: the offers from the dishes the Marsad wrote for each order.
+async function offersFromJobs(db, day, online) {
+  if (!online.length || online.some(o => (o.items || []).some(Boolean))) return null;
+  const rows = await db.prepare(`SELECT json_extract(result, '$.orderNo') no, json_extract(payload, '$.items') items FROM transfer_jobs
+    WHERE day BETWEEN ? AND ? AND json_valid(result) AND json_valid(payload)`).all(addDays(day, -1), day).catch(() => []);
+  return new Map(rows.filter(r => r.no != null).map(r => [String(r.no), (parseJson(r.items, []) || []).map(i => ({ name: APEX_NAMES[i.itemNo] || '', qty: Number(i.qty) || 1 }))]));
+}
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 const ORDER_QUEUE = '7671';   // «طلب أوردر»: a missed call there is an order that may be lost
@@ -32,13 +50,14 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-export async function reportDay(app, day, now) {
+const BUILT = 2;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+export async function reportDay(app, day, now, keptCalls = null) {
   const { db } = app;
   const row = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day);
   const full = parseJson(row?.data, null);
   // Calls (Arabicss): totals, missed (not the short ones), after hours, the missed on the order queue.
-  let calls = null;
-  try {
+  let calls = keptCalls;
+  if (!calls) try {
     const d = await app.heavy('day', day, now), r = d?.history?.report;
     if (r) calls = { calls: r.calls, recordedCalls: r.recordedCalls ?? r.calls, shortAbandoned: r.shortAbandoned ?? 0, answered: r.answered, abandoned: r.abandoned, afterHours: r.afterHours,
       orderQueueMissed: (d.history.queues || []).filter(q => String(q.queue) === ORDER_QUEUE).reduce((n, q) => n + (q.abandoned || 0), 0) };
@@ -54,8 +73,9 @@ export async function reportDay(app, day, now) {
     const part = siteIds.slice(i, i + 90);
     for (const r of await db.prepare('SELECT id, via FROM site_channels WHERE id IN (' + part.map(() => '?').join(',') + ')').all(...part).catch(() => [])) via.set(r.id, r.via);
   }
+  const written = await offersFromJobs(db, day, online);
   for (const o of online) {
-    const items = (o.items || []).filter(Boolean), b = B(o.branch);
+    const items = written?.get(String(o.no)) || (o.items || []).filter(Boolean), b = B(o.branch);
     if (o.kind === 'طلبات') b.offers.talabat += items.filter(i => /عرض/.test(i.name) && /طلبات/.test(i.name)).reduce((n, i) => n + (Number(i.qty) || 0), 0);
     if (o.kind === 'الموقع') {
       if (items.some(i => /عرض/.test(i.name) || /موقع/.test(i.name))) b.offers.site++;
@@ -64,14 +84,15 @@ export async function reportDay(app, day, now) {
     }
   }
   const det = full?.details || {};
-  const cancels = (full?.cancels || []).map(c => { B(c.branch).cancels[c.kind] = (B(c.branch).cancels[c.kind] || 0) + 1;
+  const jobs = full?.cancels?.length ? await jobsByApexNo(db, day, day) : new Map(), places = new Map((full?.locations || []).map(l => [Number(l.no), l.name]));
+  const cancels = (full?.cancels || []).map(raw => { const job = jobs.get(String(raw.no)), c = raw.kind === 'Hotline' && job?.source === 'site' ? { ...raw, kind: 'الموقع' } : raw; B(c.branch).cancels[c.kind] = (B(c.branch).cancels[c.kind] || 0) + 1;
     // Karim 11-16: a Hotline order taken on WhatsApp / the page says so next to the customer's name.
     const nm = String(c.customer?.name || ''), src = c.kind !== 'Hotline' ? null : /وات?س|whats/i.test(nm) ? 'whatsapp' : /بيدج|بيج|فيس|page|facebook/i.test(nm) ? 'page' : null;
-    return { no: c.no, sn: c.sn, kind: c.kind, src, branch: c.branch, amount: r2(c.amount), at: c.at, reason: c.reasonName || c.reason || null, area: String(det[c.no]?.loc || '').replace(/\.$/, '') || null }; });
+    return { no: c.no, sn: c.sn, kind: c.kind, src, branch: c.branch, amount: r2(c.amount), at: c.at, reason: c.reasonName || c.reason || null, area: String(c.area || det[c.no]?.loc || places.get(Number(job?.loc)) || '').replace(/\.$/, '') || null }; });
   // Talabat's closing time: the last time each branch closed or went busy that day.
   const closes = await db.prepare('SELECT branch, name, outlet, started_at FROM talabat_closures WHERE day = ? ORDER BY started_at').all(day).catch(() => []);
   const closedAt = {}; for (const c of closes) closedAt[c.branch || c.name || c.outlet] = c.started_at;
-  return { day, linked: !!full, calls, hotline: full?.totals?.kinds?.Hotline ?? null, orders: full?.totals?.orders ?? null, sales: full ? r2(full.totals?.sales) : null, branches: [...branches.values()], cancels, closedAt };
+  return { v: BUILT, day, linked: !!full, calls, hotline: full?.totals?.kinds?.Hotline ?? null, orders: full?.totals?.orders ?? null, sales: full ? r2(full.totals?.sales) : null, branches: [...branches.values()], cancels, closedAt };
 }
 
 function setup(app) {
@@ -102,7 +123,7 @@ function setup(app) {
         WHERE s.day BETWEEN ? AND ? AND s.status IN ('cancelled','refunded') AND s.branch IS NOT NULL`).all(from, to),
       db.prepare(`SELECT day, branch, side, rate FROM talabat_ratings
         WHERE day BETWEEN ? AND ? AND rate > 0 AND rate <= 5 ORDER BY day DESC, at DESC`).all(addDays(from, -30), to),
-      db.prepare(`SELECT day, json_extract(data, '$.branches') AS branches, json_extract(data, '$.cancels') AS cancels FROM orders_days WHERE day BETWEEN ? AND ?`).all(from, to),
+      db.prepare(`SELECT day, json_extract(data, '$.branches') AS branches, json_extract(data, '$.cancels') AS cancels, json_extract(data, '$.locations') AS locations FROM orders_days WHERE day BETWEEN ? AND ?`).all(from, to),
       db.prepare("SELECT day, ref, owner FROM cancel_owners WHERE source = 'apex' AND day BETWEEN ? AND ?").all(from, to),
     ]);
     const talBranch = x => branchName(TALABAT_BRANCHES.find(b => b.outlet.split(';').at(-1) === String(x.vendor_id || '').split(';').at(-1))?.name || x.store);
@@ -116,7 +137,15 @@ function setup(app) {
         ...(x.reviewed_owner ? { owner: ['branch', 'employee'].includes(x.reviewed_owner) ? 'Vendor' : x.reviewed_owner } : cancellationOwner(null, x.reason)) })),
     ];
     const reviewed = new Map(apexReviews.map(x => [x.day + '|' + x.ref, x.owner]));
+    // 12-24: Talabat's and the website's own cancellations are read from their pages, and on many days that page was not open: 7–26
+    // cancelled Talabat orders a day were on Apex and none in the sheet. Every cancellation on Apex is now in it, on its real platform:
+    // tied by the Marsad's own record of the order, once only, and with Talabat's reason when it was read.
+    const jobs = await jobsByApexNo(db, from, to), byRef = new Map([...jobs.values()].map(j => [j.source + ':' + j.ref, j])), listed = new Map(list.map(x => [x.platform === 'Talabat' ? 'talabat:' + x.orderNo : 'site:' + x.orderNo, x])), used = new Set();
+    const placesOf = new Map(apexDays.map(x => [x.day, new Map((parseJson(x.locations, []) || []).map(l => [Number(l.no), l.name]))]));
+    // Cancelled on the platform and still counted on Apex: its area from our own record.
+    for (const x of list) x.area ||= placesOf.get(x.day)?.get(Number(byRef.get((x.platform === 'Talabat' ? 'talabat:' : 'site:') + x.orderNo)?.loc)) || null;
     for (const { day, branches, cancels } of apexDays) {
+      const places = placesOf.get(day);
       for (const b of parseJson(branches, [])) {
         const branch = branchName(b.name), whatsapp = Number(b.sources?.whatsapp) || 0;
         const hotline = Math.max(0, (Number(b.kinds?.Hotline) || 0) - whatsapp - (Number(b.sources?.page) || 0));
@@ -126,11 +155,24 @@ function setup(app) {
       }
       const orders = new Map(parseJson(cancels, []).map(c => [String(c.no), c]));
       for (const [no, c] of orders) {
+        const job = jobs.get(no), kind = job?.source === 'talabat' || (!job && c.kind === 'طلبات') ? 'Talabat' : job?.source === 'site' || c.kind === 'الموقع' ? 'site' : null;
+        const area = String(c.area || places.get(Number(job?.loc)) || '').replace(/\.$/, '') || null;
+        if (kind) {
+          const key = (kind === 'site' ? 'site:' : 'talabat:') + (job?.ref || '');
+          let known = job ? listed.get(key) : null;
+          // Entered by hand (no record of ours): the same branch's cancelled order of the same amount, not taken twice.
+          if (!job) known = list.find(x => !x.apex && !used.has(x) && x.day === day && (x.platform === 'Talabat') === (kind === 'Talabat') && x.branch === branchName(c.branch) && Math.abs(Number(x.amount) - Number(c.amount)) < 1);
+          if (known) { used.add(known); known.area ||= area; if (known.reason && known.owner) continue; }
+          const reason = [c.reasonName, c.reason].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(' — ') || null, owner = apexReportCancelOwner(c, reviewed.get(day + '|' + no));
+          if (known) { if (!known.reason) known.reason = reason; if (!known.owner) { known.owner = owner; known.ownerEvidence = 'سبب الإلغاء على Apex'; } continue; }
+          list.push({ day, orderNo: job?.ref || no, apex: true, branch: branchName(c.branch), platform: kind === 'Talabat' ? 'Talabat' : 'WEB', at: c.at, amount: c.amount, area, reason, owner });
+          continue;
+        }
         if (c.kind !== 'Hotline') continue;
         const name = String(c.customer?.name || '');
         const platform = c.src === 'page' || /بيدج|بيج|فيس|page|facebook/i.test(name) ? 'Page' : c.src === 'whatsapp' || /وات?س|whats/i.test(name) ? 'Whatsapp' : 'Hotline';
         list.push({ day, orderNo: no, branch: branchName(c.branch), platform, at: c.at, amount: c.amount,
-          area: c.area || null,
+          area,
           reason: [c.reasonName, c.reason].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(' — ') || null,
           owner: apexReportCancelOwner(c, reviewed.get(day + '|' + no)) });
       }
@@ -180,8 +222,9 @@ function setup(app) {
         branch('').sales.push({ kind: 'منصة غير محددة', pay: 'دفع غير مؤكد', apexPay: '', trans: '', orders: Number(t.orders) || 0,
           sales: r2(t.sales), discounts: t.discounts == null ? null : r2(t.discounts) });
       }
+      const written = await offersFromJobs(db, day, full?.online || []);
       for (const o of full?.online || []) {
-        const items = (o.items || []).filter(Boolean);
+        const items = written?.get(String(o.no)) || (o.items || []).filter(Boolean);
         if (o.kind === 'طلبات') branch(o.branch).offers.talabat += items.filter(i => /عرض/.test(i.name) && /طلبات/.test(i.name)).reduce((n, i) => n + (Number(i.qty) || 0), 0);
         if (o.kind === 'الموقع' && items.some(i => /عرض/.test(i.name) || /موقع/.test(i.name))) branch(o.branch).offers.site++;
       }
@@ -199,8 +242,9 @@ function setup(app) {
     const out = [];
     for (const d of days) {
       const done = d < today;
-      if (done) { const hit = parseJson((await db.prepare('SELECT data FROM report_days WHERE day = ?').get(d).catch(() => null))?.data, null); if (hit?.calls?.recordedCalls != null) { out.push(hit); continue; } }
-      const v = await reportDay(app, d, ctx.now);
+      let calls = null;
+      if (done) { const hit = parseJson((await db.prepare('SELECT data FROM report_days WHERE day = ?').get(d).catch(() => null))?.data, null); if (hit?.calls?.recordedCalls != null) { if (hit.v === BUILT) { out.push(hit); continue; } calls = hit.calls; } }
+      const v = await reportDay(app, d, ctx.now, calls);
       // Kept only when the day is complete (Apex and the calls both there), so a day read early is built again.
       if (done && v.linked && v.calls) await db.prepare('INSERT INTO report_days (day, data, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, at = excluded.at').run(d, JSON.stringify(v), ctx.now).catch(() => {});
       out.push(v);

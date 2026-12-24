@@ -10,6 +10,7 @@ import { businessDay, iso, validDate, isOperating } from './time.js';
 import { sha256, randomToken } from './security.js';
 import { compareItems, itemKey, SEED } from './items.js';
 import { perDish } from './transfer.js';
+import { talabatStatus } from './transfer-cancellation.js';
 import { resolveOrders, customerOf, fullerAddress, parseJson } from './order-match.js';
 import { TALABAT_PRODUCTS } from './menu-seed.js';
 // Live orders carry Talabat's product number: the dish's menu name (English, as Order History and the item map use it).
@@ -22,6 +23,15 @@ const storeSpelling = canonicalStore;
 const NOT_ENTERED_MIN = 10, STALE_MS = 5 * 60000, WINDOW_MIN = 45;
 const cancelReady = o => o.status === 'CANCELLED' && !!o.cancelled_at && !!o.store && !!o.cancel_owner?.trim() && !!o.cancel_reason?.trim();
 const statusRank = s => ({ NEW: 0, 'PREORDER ACCEPTED': 1, ACCEPTED: 1, READY: 2, 'READY FOR PICKUP': 2, 'PICKED UP': 3, 'IN DELIVERY': 3, COMPLETED: 4, DELIVERED: 4, CANCELLED: 5, REJECTED: 5 })[s];
+// Talabat's Arabic page writes the owner inside the reason («المالك: المنصة — تعديل الطلب غير ممكن»).
+const OWNER_AR = [[/المنص|طلبات/, 'Platform'], [/العميل|الزبون/, 'Customer'], [/المطعم|المتجر|الفرع|الشريك/, 'Vendor'], [/الطيار|السائق|المندوب|التوصيل/, 'Transport']];
+function cancelParts(d) {
+  let owner = String(d?.cancelOwner || '').trim(), reason = String(d?.cancelReason || '').trim();
+  const m = !owner && reason.match(/^(?:المالك|Owner)\s*[:：]\s*([^—]+?)\s*(?:—\s*(.*))?$/i);
+  if (m) { owner = m[1]; reason = m[2] || ''; }
+  if (/[\u0600-\u06FF]/.test(owner)) owner = OWNER_AR.find(([re]) => re.test(owner))?.[1] || owner;
+  return [owner.slice(0, 60) || null, reason.slice(0, 300) || null];
+}
 const FINAL = new Set(['COMPLETED', 'CANCELLED', 'REJECTED', 'DELIVERED']);
 const KNOWN_STATUS = new Set([...FINAL, 'NEW', 'ACCEPTED', 'READY', 'READY FOR PICKUP', 'PICKED UP', 'IN DELIVERY', 'PREORDER ACCEPTED']);
 const KNOWN_STEP = new Set(['DISPLAYED_AT_VENDOR', 'ACCEPTED', 'PICKED_UP', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
@@ -46,6 +56,15 @@ function sameBranch(a, b) {
 function setup(app) {
   const { db, fail } = app;
   const setting = async k => (await db.prepare('SELECT value FROM settings WHERE key = ?').get(k))?.value ?? null;
+  // Once: the statuses kept in Arabic before 12-24, so the past days' cancellations are counted too.
+  let statusesDone = false;
+  async function oldStatuses() {
+    if (statusesDone) return;
+    if (await setting('talabat_status_en')) { statusesDone = true; return; }
+    const seen = await db.prepare('SELECT DISTINCT status FROM talabat_orders WHERE status IS NOT NULL').all();
+    for (const { status } of seen) if (talabatStatus(status) !== status) await db.prepare('UPDATE talabat_orders SET status = ? WHERE status = ?').run(talabatStatus(status), status);
+    await put('talabat_status_en', 1); statusesDone = true;
+  }
   const put = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
   const ms = v => { const t = Date.parse(v); return Number.isFinite(t) ? t : null; };
 
@@ -131,7 +150,7 @@ function setup(app) {
     const unknown = [];
     for (const o of list) {
       if (!o || typeof o !== 'object') continue;
-      const st = String(o.status || '').toUpperCase();
+      const st = talabatStatus(o.status);
       if (st && !KNOWN_STATUS.has(st)) unknown.push(['talabat', 'حالة: ' + st, o.id]);
       for (const k of Object.keys(o.detail?.milestones || {})) if (!KNOWN_STEP.has(k)) unknown.push(['talabat', 'خطوة: ' + k, o.id]);
       if (o.detail?.cancelOwner && !KNOWN_OWNER.has(o.detail.cancelOwner)) unknown.push(['talabat', 'الإلغاء على: ' + o.detail.cancelOwner, o.id]);
@@ -167,7 +186,7 @@ function setup(app) {
       const observed = ms(o.observedAt);
       if (o.observedAt && (!observed || observed > now + 300000)) continue;
       if (meta?.observed_at && (!observed || observed < meta.observed_at)) continue;
-      const incoming = String(o.status || '').toUpperCase();
+      const incoming = talabatStatus(o.status);
       if (prior?.status && incoming && statusRank(incoming) != null && statusRank(prior.status) != null && statusRank(incoming) < statusRank(prior.status)) continue;
       if (FINAL.has(prior?.status) && incoming && incoming !== prior.status) continue;
       // Optimistic guard makes the observation + order + profile one atomic update.
@@ -234,9 +253,9 @@ function setup(app) {
           subtotal = COALESCE(excluded.subtotal, talabat_orders.subtotal), delivery_type = COALESCE(excluded.delivery_type, talabat_orders.delivery_type),
           detail_at = CASE WHEN excluded.detail_at IS NOT NULL THEN excluded.detail_at WHEN excluded.status IS NOT talabat_orders.status THEN NULL ELSE talabat_orders.detail_at END,
           updated_at = excluded.updated_at`)
-        .bind(id, businessDay(placed || now), o.vendorId ? String(o.vendorId).slice(0, 20) : null, storeSpelling(o.store), String(o.status || '').toUpperCase().slice(0, 40) || null,
+        .bind(id, businessDay(placed || now), o.vendorId ? String(o.vendorId).slice(0, 20) : null, storeSpelling(o.store), talabatStatus(o.status).slice(0, 40) || null,
           d?.billable ? String(d.billable).slice(0, 40) : null, placed, Number(o.total) || null, ms(d?.receivedAt), Number.isFinite(d?.acceptSeconds) ? d.acceptSeconds : null, ms(d?.acceptedAt),
-          ms(d?.pickedUpAt), ms(d?.deliveredAt), ms(d?.cancelledAt), d?.cancelOwner ? String(d.cancelOwner).slice(0, 60) : null, d?.cancelReason ? String(d.cancelReason).slice(0, 300) : null,
+          ms(d?.pickedUpAt), ms(d?.deliveredAt), ms(d?.cancelledAt), ...cancelParts(d),
           items, Number(d?.subtotal) || null, d?.deliveryType ? String(d.deliveryType).slice(0, 60) : null, d?.milestones ? JSON.stringify(d.milestones).slice(0, 2000) : null, d ? now : null, now, now, id, guardTime));
       orderWrites.push(db.prepare("INSERT INTO order_ingest (source, ref, observed_at, updated_at) VALUES ('talabat',?,?,?) ON CONFLICT(source, ref) DO UPDATE SET observed_at = MAX(COALESCE(order_ingest.observed_at,0),COALESCE(excluded.observed_at,0)), updated_at = excluded.updated_at").bind(id, observed, now));
       pendingOrders.push({ order: o, orderIndex: pendingWrites.length + orderWrites.length - 2 });
@@ -247,18 +266,22 @@ function setup(app) {
     if (writes.length) await db.batch(writes);
     if (writes.length || accepted.length) { matchRevision++; matchCache.clear(); }
     await put('talabat_last_push', now);
+    await oldStatuses();
     // What the monitor should open next: orders never read in detail or whose status changed since, and orders still
     // waiting at the branch (new / accepted / ready) read over a minute ago.
     const cancellationPending = "t.status = 'CANCELLED' AND (t.cancelled_at IS NULL OR NULLIF(TRIM(t.store),'') IS NULL OR NULLIF(TRIM(t.cancel_owner),'') IS NULL OR NULLIF(TRIM(t.cancel_reason),'') IS NULL)";
-    const want = await db.prepare(`SELECT t.id FROM talabat_orders t LEFT JOIN order_ingest i ON i.source = 'talabat' AND i.ref = t.id
+    // Only Order History can open an order: a live screen's push neither asks for one nor uses up its five tries (12-24: 8 of the 11
+    // cancelled orders of 23 December were given up without ever being opened).
+    const history = list.some(o => o && (o.listAt || o.placedAt || o.status));
+    const want = !history ? [] : await db.prepare(`SELECT t.id FROM talabat_orders t LEFT JOIN order_ingest i ON i.source = 'talabat' AND i.ref = t.id
       WHERE t.updated_at >= ? AND (((${cancellationPending}) AND COALESCE(i.detail_attempts,0) < 5 AND COALESCE(i.detail_retry_at,0) <= ?)
-      OR (t.status IS NOT 'CANCELLED' AND (t.detail_at IS NULL OR (t.status NOT IN ('COMPLETED','REJECTED','DELIVERED','PICKED UP') AND t.detail_at < ?))))
-      ORDER BY t.status = 'CANCELLED' DESC, t.detail_at IS NOT NULL, t.placed_at DESC LIMIT 4`).all(now - 12 * 3600000, now, now - 60000);
+      OR (t.status IS NOT 'CANCELLED' AND t.day = ? AND (t.detail_at IS NULL OR (t.status NOT IN ('COMPLETED','REJECTED','DELIVERED','PICKED UP') AND t.detail_at < ?))))
+      ORDER BY t.status = 'CANCELLED' DESC, t.detail_at IS NOT NULL, t.placed_at DESC LIMIT 4`).all(now - 12 * 3600000, now, businessDay(now), now - 60000);
     // Retry only requested incomplete cancellations, bounded and persisted across restarts.
     if (want.length) await db.batch(want.map(({ id }) => db.prepare(`INSERT INTO order_ingest (source,ref,detail_attempts,detail_retry_at,updated_at)
       SELECT 'talabat',id,1,?,? FROM talabat_orders WHERE id=? AND status='CANCELLED'
       ON CONFLICT(source,ref) DO UPDATE SET detail_attempts=order_ingest.detail_attempts+1, detail_retry_at=excluded.detail_retry_at, updated_at=excluded.updated_at`).bind(now + 60000, now, id)));
-    const alertWork = maybeAlerts(now, accepted.some(o => String(o.status || '').toUpperCase() === 'CANCELLED'));
+    const alertWork = maybeAlerts(now, accepted.some(o => talabatStatus(o.status) === 'CANCELLED'));
     if (db.kind === 'd1') ctx.waitUntil(alertWork.catch(error => console.error('Talabat alert pass failed', error?.message)));
     else await alertWork;
     // WhatsApp (when on): the customers' numbers for the welcome and the survey; «phones» tells the screen to read them.

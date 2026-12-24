@@ -17,7 +17,8 @@ test('cancellation waits for owner AND reason, requests only incomplete details,
   const get=async()=> (await admin('GET','/api/talabat/day?day=2026-10-22')).body.orders[0];
   assert.equal((await get()).cancellationReadiness,'PENDING');
   t.advance(61000);
-  assert.deepEqual((await push([])).body.want,[id]);
+  assert.deepEqual((await push([])).body.want,[],'a live screen is not asked');
+  assert.deepEqual((await push([{id,status:'CANCELLED',listAt:at}])).body.want,[id]);
   await push([{id,status:'CANCELLED',detail:{cancelOwner:'Customer'}}]);assert.equal(count(),0);
   await push([{id,status:'CANCELLED',detail:{cancelReason:'Customer requested'}}]);
   await push([{id,status:'CANCELLED',detail:{cancelReason:'Customer requested'}}]);
@@ -43,9 +44,13 @@ test('incomplete cancellation stops requesting after five attempts and remains v
  const t=await start();try{
   const admin=await t.admin(),token=(await admin('POST','/api/talabat/token')).body.token;
   const push=orders=>t.call('POST','/api/talabat/push',{headers:{'x-talabat-token':token},body:{orders}});
-  await push([{id:'12345678',status:'CANCELLED',store:'مدينتي',placedAt:new Date(t.clock.now).toISOString()}]);
-  for(let i=0;i<5;i++){t.advance(61000);await push([]);}
-  assert.deepEqual((await push([])).body.want,[]);
+  const row={id:'12345678',status:'CANCELLED',store:'مدينتي',listAt:new Date(t.clock.now).toISOString()};
+  await push([{...row,placedAt:row.listAt}]);
+  // The live screens' pushes (every few seconds) do not use up the tries.
+  for(let i=0;i<8;i++){t.advance(61000);await push([]);}
+  assert.deepEqual((await push([row])).body.want,['12345678']);
+  for(let i=0;i<4;i++){t.advance(61000);await push([row]);}
+  t.advance(61000);assert.deepEqual((await push([row])).body.want,[]);
   assert.equal((await admin('GET','/api/talabat/day?day=2026-10-22')).body.orders[0].cancellationReadiness,'FAILED');
  }finally{await t.close();}
 });

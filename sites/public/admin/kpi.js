@@ -43,7 +43,40 @@ window.MarsadKpi = function MarsadKpi(ctx) {
   const brScore = b => score([['avgOut', b.avgOut], ['latePct', b.latePct], ['discountPct', b.discountPct], ['cancelPct', b.cancelPct], ['closedHours', b.closedHours], ['talabatCancelPct', b.talabatCancelPct], ['siteOutMin', b.siteOutMin]]);
   const supScore = x => score([['approvalMin', x.approvalMin], ['reviewMin', x.reviewMin], ['breakReplyMin', x.breakReplyMin], ['qaDone', x.qaPerWeek]]);
 
-  let empCols = [], brCols = [];
+  // The leaders' form: names, role, the Marsad account their decisions are under, their team, the weights and the targets.
+  function leadersForm() {
+    const c = data.leaderConfig, ch = data.leaderChoices, box = $('kpiLeadersForm'), rows = h('div', { className: 'stack' });
+    const field = (label, el) => h('label', {}, h('span', { textContent: label + ' ' }), el);
+    const pick = (list, value) => { const s = h('select', {}, ...list.map(([v, t]) => h('option', { value: v, textContent: t }))); s.value = value; return s; };
+    const add = p => {
+      const name = h('input', { type: 'text', value: p.name || '', maxLength: 60 }), role = pick([['leader', 'تيم ليدر'], ['supervisor', 'سوبرفايزر']], p.role || 'leader');
+      const known = p.account && !ch.accounts.includes(p.account) ? [p.account] : [], account = pick([['', 'نفس الاسم'], ...[...ch.accounts, ...known].map(a => [a, a])], p.account || '');
+      const checks = ch.employees.map(e => { const i = h('input', { type: 'checkbox', value: String(e.id) }); i.checked = (p.team || []).includes(e.id); return [i, h('label', {}, i, document.createTextNode(' ' + e.name))]; });
+      const row = h('div', { className: 'stack kpi-leader' }), del = h('button', { type: 'button', className: 'ghost small', textContent: 'حذف' });
+      del.onclick = () => row.remove();
+      row.append(h('div', { className: 'inline' }, field('الاسم', name), field('الوظيفة', role), field('حسابه في المرصد', account), del),
+        h('details', {}, h('summary', { textContent: 'فريقه (من غير اختيار = كل الفريق)' }), h('div', { className: 'inline' }, ...checks.map(x => x[1]))));
+      row.read = () => ({ name: name.value.trim(), role: role.value, account: account.value, team: checks.filter(x => x[0].checked).map(x => Number(x[0].value)) });
+      rows.append(row);
+    };
+    c.people.forEach(add);
+    const number = v => h('input', { type: 'number', min: '0', step: 'any', value: String(v) });
+    const wl = number(c.teamWeight.leader), ws = number(c.teamWeight.supervisor), tg = Object.entries(c.targets).map(([k, v]) => [k, number(v)]);
+    const plus = h('button', { type: 'button', className: 'ghost small', textContent: 'إضافة اسم' }), save = h('button', { type: 'button', textContent: 'حفظ' }), said = h('span', { className: 'muted' });
+    plus.onclick = () => add({});
+    save.onclick = async () => {
+      save.disabled = true; said.textContent = '';
+      try {
+        await api('/api/kpi/leaders', { method: 'PUT', body: { people: [...rows.children].map(r => r.read()), teamWeight: { leader: wl.value, supervisor: ws.value }, targets: Object.fromEntries(tg.map(([k, i]) => [k, i.value])) } });
+        await render(); $('kpiLeadersNote').scrollIntoView?.({ block: 'center' });
+      } catch (e) { said.textContent = e.message; } finally { save.disabled = false; }
+    };
+    box.replaceChildren(rows, h('div', { className: 'inline' }, plus),
+      h('div', { className: 'inline' }, field('وزن نتيجة الفريق للتيم ليدر %', wl), field('وزن نتيجة الفريق للسوبرفايزر %', ws)),
+      h('div', { className: 'inline' }, ...tg.map(([k, i]) => field((data.targets[k].min != null ? 'أقل ' : 'أقصى ') + data.targets[k].label + (data.targets[k].unit ? ' (' + data.targets[k].unit + ')' : ''), i))), h('div', { className: 'inline' }, save, said));
+  }
+
+  let empCols = [], brCols = [], leadCols = [];
   async function render() {
     data = await api('/api/kpi?from=' + state.day + '&to=' + state.to);
     // Calls per worked hour against the team's (100% = average) come from the server, the same numbers the employees see.
@@ -117,6 +150,20 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       { title: 'طلبات الفرع من البوت', get: b => b.botRequests, type: 'number' }];
     // المشرفين (Karim 11-11).
     const ps = new Map((data.before.supervisors || []).map(x => [x.name, x]));
+    const pl = new Map((data.before.leaders || []).map(x => [x.name, x])), L = (key, title, unit, low) => ({ title, get: x => x[key], show: x => cell(key, x[key], pl.get(x.name)?.[key], unit, low), type: 'number' });
+    const w = data.leaderConfig.teamWeight;
+    $('kpiLeadersNote').textContent = 'التقييم = نتيجة الفريق (' + w.leader + '% للتيم ليدر و' + w.supervisor + '% للسوبرفايزر) والباقي شغله هو. نتيجة الفريق = متوسط تقييم موظفينه. شغله = سرعة الرد على البريكات ورسايل الفروع والموافقات، وتقييمات الجودة (بتتحسب لما الفترة تبقى أسبوع أو أكتر).';
+    leadCols = [
+      { title: 'الاسم', get: x => x.name }, { title: 'الوظيفة', get: x => x.role === 'supervisor' ? 'سوبرفايزر' : 'تيم ليدر' },
+      { title: 'التقييم', get: x => x.score, show: x => scorePill(x.score), type: 'percent' },
+      { title: 'نتيجة الفريق', get: x => x.teamScore, show: x => scorePill(x.teamScore), type: 'percent' }, { title: 'شغله هو', get: x => x.ownScore, show: x => scorePill(x.ownScore), type: 'percent' },
+      { title: 'عدد الفريق', get: x => x.teamSize, type: 'number' },
+      L('occupancy', 'انشغال الفريق', '%'), L('breakPerDay', 'بريك الموظف في اليوم', 'د', true), L('avgAnswerWait', 'انتظار العميل', 'ث', true), L('adherencePct', 'الالتزام بالشيفت', '%'),
+      L('lateDays', 'أيام تأخير', '', true), L('missedMine', 'فائتة كان ممكن تتلحق', '', true), L('qaScore', 'جودة الفريق', '%'),
+      { title: 'طلبات بريك', get: x => x.breaks, type: 'number' }, L('breakReplyMin', 'وقت الرد على البريك', 'د', true), { title: 'رسايل الفروع', get: x => x.reviews, type: 'number' }, L('reviewMin', 'وقت الرد على الفرع', 'د', true),
+      { title: 'موافقات', get: x => x.approvals, type: 'number' }, L('approvalMin', 'وقت الرد على الموافقة', 'د', true), { title: 'تقييمات جودة عملها', get: x => x.qaDone, type: 'number' }];
+    table('kpiLeaders', leadCols, [...(data.leaders || [])].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)), { empty: 'لسه محددتش الأسماء: افتح «تحديد الأسماء والفرق والأهداف» تحت' });
+    leadersForm();
     table('kpiSupervisors', [
       { title: 'المشرف', get: x => x.name },
       { title: 'التقييم', get: x => supScore(x), show: x => scorePill(supScore(x)), type: 'percent' },
@@ -126,6 +173,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       { title: 'وقت الرد على الفرع (د)', get: x => x.reviewMin, show: x => cell('reviewMin', x.reviewMin, ps.get(x.name)?.reviewMin, 'د', true), type: 'number' },
       { title: 'طلبات بريك', get: x => x.breaks, type: 'number' },
       { title: 'وقت الرد على البريك (د)', get: x => x.breakReplyMin, show: x => cell('breakReplyMin', x.breakReplyMin, ps.get(x.name)?.breakReplyMin, 'د', true), type: 'number' },
+      { title: 'تقييمات جودة', get: x => x.qaDone, type: 'number' },
       { title: 'تقييمات جودة في الأسبوع', get: x => x.qaPerWeek, show: x => cell('qaDone', x.qaPerWeek, ps.get(x.name)?.qaPerWeek, ''), type: 'number' },
       { title: 'نهايات شيفت اتحددت', get: x => x.shiftDecisions, type: 'number' },
     ], data.supervisors || [], { empty: 'مفيش شغل مشرفين متسجل في الفترة دي' });
@@ -149,7 +197,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
     $('kpiTargets').textContent = Object.values(data.targets).map(t => t.label + ' ' + (t.min != null && t.max != null ? t.min + '–' + t.max : t.min != null ? '≥ ' + t.min : '≤ ' + t.max) + t.unit).join(' · ');
   }
 
-  $('kpiExport').onclick = () => data && exportSheets('مؤشرات-الأداء', [['الموظفين', empCols, data.employees], ['الفروع', brCols, data.branches]]);
+  $('kpiExport').onclick = () => data && exportSheets('مؤشرات-الأداء', [['الموظفين', empCols, data.employees], ['الفروع', brCols, data.branches], ['التيم ليدرز والسوبرفايزر', leadCols, data.leaders || []]]);
   $('kpiPrint').onclick = () => window.print();
   return { render };
 };

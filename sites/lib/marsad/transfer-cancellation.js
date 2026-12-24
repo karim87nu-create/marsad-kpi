@@ -1,3 +1,11 @@
+// Talabat's Order History in Arabic writes «مُلغى» (with a damma): it was kept as it is, so the order was never a cancelled one — its reason was
+// never read and the cancellations sheet missed it (30 orders on 5 and 6 December).
+const TALABAT_AR = [[/^(?:الطلب |طلب )?مرفوض$|^تم رفض/, 'REJECTED'], [/^(?:الطلب |طلب )?ملغ[ىي]$|^تم الغاء/, 'CANCELLED'], [/^مكتمل$/, 'COMPLETED'], [/^تم التوصيل$|^تم التسليم$/, 'DELIVERED'],
+  [/^تم الاستلام$|^تم استلام الطلب$/, 'PICKED UP'], [/^مقبول$|^تم القبول$/, 'ACCEPTED']];
+export const talabatStatus = value => {
+  const raw = String(value || '').trim().toUpperCase(), s = raw.replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/\s+/g, ' ');
+  return TALABAT_AR.find(([re]) => re.test(s))?.[1] || raw;
+};
 export const CANCELLED_SQL = "LOWER(REPLACE(TRIM(COALESCE(status,'')),'wc-','')) IN ('cancelled','canceled','rejected','failed','wallet-failed','refunded','طلب مرفوض','الطلب مرفوض')";
 export function isCancelled(status) {
   return ['cancelled','canceled','rejected','failed','wallet-failed','refunded','طلب مرفوض','الطلب مرفوض'].includes(String(status || '').trim().toLowerCase().replace(/^wc-/,''));

@@ -55,8 +55,51 @@ function perHour(list) {
   });
 }
 
+const met = (targets, k, v) => { const t = targets[k]; if (!t || v == null) return null; return !(t.max != null && v > t.max) && !(t.min != null && v < t.min); };
+const shareMet = list => { const l = list.filter(x => x != null); return l.length ? Math.round(l.filter(Boolean).length / l.length * 100) : null; };
+const employeeScore = e => shareMet([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
+  ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]].map(([k, v]) => met(TARGETS, k, v)));
+
+// Karim 12-24 «تقييم لأداء التيم ليدرز والسوبرفايزر»: half of a leader's work is the team's result, half what they do themselves (answers to
+// breaks, branches and approvals, quality reviews). Who they are, whose team is whose, the weights and the targets are set in the admin page.
+const LEADER_TARGETS = ['breakReplyMin', 'reviewMin', 'approvalMin', 'qaDone'];
+const leaderConfig = raw => {
+  const c = raw && typeof raw === 'object' ? raw : {}, num = (v, min, max, d) => v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : d;
+  return { people: (Array.isArray(c.people) ? c.people : []).slice(0, 40).map(p => ({ name: String(p?.name || '').trim().slice(0, 60), role: p?.role === 'supervisor' ? 'supervisor' : 'leader', account: String(p?.account || '').trim().slice(0, 60),
+      team: [...new Set((Array.isArray(p?.team) ? p.team : []).map(Number).filter(Number.isInteger))].slice(0, 200) })).filter(p => p.name),
+    teamWeight: { leader: num(c.teamWeight?.leader, 0, 100, 70), supervisor: num(c.teamWeight?.supervisor, 0, 100, 50) },
+    targets: Object.fromEntries(LEADER_TARGETS.map(k => [k, num(c.targets?.[k], 0, 1000, TARGETS[k].max ?? TARGETS[k].min)])) };
+};
+const targetsWith = config => ({ ...TARGETS, ...Object.fromEntries(LEADER_TARGETS.map(k => [k, { ...TARGETS[k], ...(TARGETS[k].max != null ? { max: config.targets[k] } : { min: config.targets[k] }) }])) });
+function leaderRows(config, employees, supervisors, days) {
+  const T = targetsWith(config), acts = new Map(supervisors.map(s => [s.name, s]));
+  return config.people.map(p => {
+    // No team chosen = the whole team. A leader who also takes calls is not counted in their own team.
+    const team = employees.filter(e => (p.team.length ? p.team.includes(e.id) : true) && e.name !== p.name && (e.calls > 0 || e.rosterDays));
+    const avg = f => { const v = team.map(f).filter(x => x != null); return v.length ? r1(v.reduce((a, b) => a + b, 0) / v.length) : null; }, sum = f => team.reduce((n, e) => n + (Number(f(e)) || 0), 0);
+    const s = acts.get(p.account || p.name) || null, teamScore = avg(employeeScore), qaDone = s?.qaDone || 0;
+    // The quality target is per week: a shorter period does not judge it.
+    const qaPerWeek = days >= 7 ? s?.qaPerWeek ?? 0 : null;
+    const ownScore = shareMet([['breakReplyMin', s?.breakReplyMin], ['reviewMin', s?.reviewMin], ['approvalMin', s?.approvalMin], ['qaDone', qaPerWeek]].map(([k, v]) => met(T, k, v)));
+    const w = config.teamWeight[p.role] / 100, score = teamScore != null && ownScore != null ? Math.round(teamScore * w + ownScore * (1 - w)) : teamScore ?? ownScore;
+    return { name: p.name, role: p.role, teamSize: team.length, score: score == null ? null : Math.round(score), teamScore: teamScore == null ? null : Math.round(teamScore), ownScore,
+      occupancy: avg(e => e.occupancy), breakPerDay: avg(e => e.breakPerDay), avgAnswerWait: avg(e => e.avgAnswerWait), adherencePct: avg(e => e.adherencePct), lateDays: team.length ? sum(e => e.lateDays) : null, missedMine: team.length ? sum(e => e.missedMine) : null,
+      qaScore: avg(e => e.qaCount ? e.qaScore : null), breaks: s?.breaks || 0, breakReplyMin: s?.breakReplyMin ?? null, reviews: s?.reviews || 0, reviewMin: s?.reviewMin ?? null, approvals: s?.approvals || 0, approvalMin: s?.approvalMin ?? null,
+      qaDone, qaPerWeek, shiftDecisions: s?.shiftDecisions || 0 };
+  });
+}
+
 function setup(app) {
   const { db, fail } = app;
+  const leaders = async () => leaderConfig(parseJson((await db.prepare("SELECT value FROM settings WHERE key = 'kpi_leaders'").get())?.value, {}));
+  app.route('PUT', '/api/kpi/leaders', async ctx => {
+    const who = await app.requireAdmin(ctx), config = leaderConfig(ctx.body);
+    if (new Set(config.people.map(p => p.name)).size !== config.people.length) fail(400, 'فيه اسم متكرر');
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('kpi_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(config));
+    await app.audit('kpi_leaders', null, { actor: who?.name, people: config.people.length });
+    kpiCache.clear();
+    return { ok: true, config };
+  });
 
   function branchRows(row) {
     const d = { sales: parseJson(row.sales, []), branches: parseJson(row.branches, []) };
@@ -115,7 +158,7 @@ function setup(app) {
     if (qa) for (const [name, n] of qa.supervisors) S(name).qaDone += n;
     const weeks = Math.max(1, daysOf(from, to).length / 7);
     return [...by.values()].map(s => ({ name: s.name, approvals: s.approvals, approvalMin: s.approvals ? r1(s.approvalMs / s.approvals / 60000) : null, reviews: s.reviews, reviewMin: s.reviews ? r1(s.reviewMs / s.reviews / 60000) : null,
-      breaks: s.breaks, breakReplyMin: s.breaks ? r1(s.breakMs / s.breaks / 60000) : null, qaDone: s.qaDone, qaPerWeek: r1(s.qaDone / weeks), shiftDecisions: s.shiftDecisions })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      breaks: s.breaks, breakReplyMin: s.breaks ? r1(s.breakMs / s.breaks / 60000) : null, qaDone: s.qaDone, qaPerWeek: daysOf(from, to).length >= 7 ? r1(s.qaDone / weeks) : null, shiftDecisions: s.shiftDecisions })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   }
   // Branches: Talabat closures and cancellations, website orders from transfer to out, and what they told the bot.
   const bkey = x => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^\s*(فرع|الدهان)[\s,،-]*/g, '').trim();
@@ -150,14 +193,15 @@ function setup(app) {
     if (from > to || to > today) fail(400, 'اختار فترة صحيحة');
     // Karim 12-12: a week's numbers timed out (46 s, then the platform's 500). Past a few days the period before (arrows only) is left out unless asked for.
     const withPrev = ctx.query.prev === '1' || (ctx.query.prev !== '0' && daysOf(from, to).length <= 3);
-    return cachedBuild(from, to, ctx, withPrev);
+    // The leaders' settings are part of the key: another copy of the server never answers with the names from before a save.
+    return cachedBuild(from, to, ctx, withPrev, JSON.stringify(await leaders()));
   });
   // Karim 11-30 (admin errors, «ضغط مؤقت»): one page asks for the same period's numbers several times and each ask worked out
   // two periods from scratch (14-16 s on the live server). Asks for the same period share one answer for a short while per copy
   // (45 s for a period that includes today, 3 minutes for finished days); a failed build is never kept.
   const kpiCache = new Map();
-  function cachedBuild(from, to, ctx, withPrev = true) {
-    const key = from + '|' + to + '|' + (withPrev ? 1 : 0), ttl = to >= businessDay(ctx.now) ? 45000 : 180000, hit = kpiCache.get(key);
+  function cachedBuild(from, to, ctx, withPrev = true, config = '') {
+    const key = from + '|' + to + '|' + (withPrev ? 1 : 0) + '|' + config, ttl = to >= businessDay(ctx.now) ? 45000 : 180000, hit = kpiCache.get(key);
     if (hit && ctx.now - hit.at < ttl) return hit.p;
     const p = build(from, to, ctx, withPrev);
     kpiCache.set(key, { at: ctx.now, p });
@@ -168,10 +212,7 @@ function setup(app) {
   app.kpiForget = () => kpiCache.clear();
 
   // Karim 11-11 «يظهر للموظفين عادي»: each employee sees their own numbers and where they stand, on the transfer page.
-  const good = (k, v) => { const t = TARGETS[k]; if (!t || v == null) return null; return !(t.max != null && v > t.max) && !(t.min != null && v < t.min); };
-  const empScore = e => { const t = [['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', e.convBase ?? (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
-    ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]].map(([k, v]) => good(k, v)).filter(x => x != null);
-    return t.length ? Math.round(t.filter(Boolean).length / t.length * 100) : null; };
+  const empScore = employeeScore;
   app.route('GET', '/api/me/kpi', async ctx => {
     const me = await app.transferWho(ctx);
     if (!me.staff) fail(400, 'الصفحة دي للموظف');
@@ -225,9 +266,11 @@ function setup(app) {
     const mids = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
     const apart = list => ({ staff: perHour(list.filter(e => !mids.has(e.id))), managers: perHour(list.filter(e => mids.has(e.id))) });
     const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
-    return { from, to, prev: { from: pFrom, to: pTo }, targets: TARGETS, team: { ...cc.team, ...(pf?.team || {}), answered: cc.team.answered ?? pf?.team?.answered ?? null }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
-      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}), answered: pcc.team.answered ?? ppf?.team?.answered ?? null } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup }, serverNow: iso(ctx.now) };
+    const config = await leaders(), accounts = (await db.prepare('SELECT name FROM admin_accounts').all().catch(() => [])).map(a => a.name);
+    return { from, to, prev: { from: pFrom, to: pTo }, targets: targetsWith(config), leaders: leaderRows(config, cur.staff, sup, n), leaderConfig: config,
+      leaderChoices: { accounts: [...new Set([...accounts, ...sup.map(s => s.name)])], employees: [...names].map(([id, name]) => ({ id, name })) }, team: { ...cc.team, ...(pf?.team || {}), answered: cc.team.answered ?? pf?.team?.answered ?? null }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
+      before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}), answered: pcc.team.answered ?? ppf?.team?.answered ?? null } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup, leaders: pcc ? leaderRows(config, prior.staff, psup, n) : [] }, serverNow: iso(ctx.now) };
   }
 }
 
-export { setup, TARGETS, perHour };
+export { setup, TARGETS, perHour, leaderRows, leaderConfig };

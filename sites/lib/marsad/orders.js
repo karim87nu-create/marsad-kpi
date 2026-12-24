@@ -135,8 +135,20 @@ function setup(app) {
       const old = new Map((before.online || []).map(o => [String(o.no), o]));
       b.online = b.online.map(o => {
         const prior = old.get(String(o.no));
-        return { ...o, ...(!Object.hasOwn(o, 'customer') && prior?.customer ? { customer: prior.customer } : {}), ...(!Object.hasOwn(o, 'items') && prior?.items ? { items: prior.items } : {}),
+        return { ...o, ...(!Object.hasOwn(o, 'customer') && prior?.customer ? { customer: prior.customer } : {}), // 12-24: on 5, 7, 14 and 19 December the last read of the day came with every basket empty ([null]) and wiped the day's items.
+          ...((!Object.hasOwn(o, 'items') || (Array.isArray(o.items) && o.items.length && !o.items.some(Boolean))) && prior?.items ? { items: prior.items } : {}),
           ...(!Object.hasOwn(o, 'sourceRefs') && prior?.sourceRefs ? { sourceRefs: prior.sourceRefs } : {}) };
+      });
+    }
+    // Apex empties a cancelled order's customer and items: what the day's earlier read had (name, area, dishes) stays with the cancellation,
+    // for the area and the «واتساب / بيدج» columns of the cancellations report (12-24).
+    if (!replay && Array.isArray(b.cancels) && b.cancels.length) {
+      const was = new Map([...(before.open || []), ...(before.online || [])].map(o => [String(o?.no), o])), kept = new Map((before.cancels || []).map(c => [String(c?.no), c]));
+      b.cancels = b.cancels.map(c => {
+        const no = String(c?.no), o = was.get(no), k = kept.get(no), area = c.area || before.details?.[no]?.loc || k?.area;
+        const customer = c.customer?.name ? c.customer : [o?.customer, k?.customer].find(x => x?.name) || c.customer;
+        const items = c.items?.some?.(Boolean) ? c.items : [o?.items, k?.items].find(x => x?.some?.(Boolean)) || c.items;
+        return { ...c, ...(area ? { area } : {}), ...(customer ? { customer } : {}), ...(items ? { items } : {}) };
       });
     }
     const data = JSON.stringify({ ...b, alerts: undefined });

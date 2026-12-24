@@ -27,7 +27,8 @@ test('talabat: monitor key, orders with details, Apex match (auto and manual), a
       { id: '3977400003', status: 'CANCELLED', detail: { receivedAt: at(5), acceptSeconds: 9, acceptedAt: at(5.2), pickedUpAt: at(7), cancelledAt: at(25), cancelOwner: 'Owner: Customer', cancelReason: 'Unable to find or reach customer', items: [], subtotal: 323 } }]);
     assert.deepEqual(r.body.want, [], 'just read');
     t.advance(61000);
-    assert.deepEqual((await push([])).body.want.sort(), ['3977400001', '3977400002'], 'open orders read again a minute later; the cancelled one is final');
+    assert.deepEqual((await push([])).body.want, [], 'a live screen is not asked to open orders');
+    assert.deepEqual((await push([{ id: '3977400001', status: 'ACCEPTED', listAt: at(0) }])).body.want.sort(), ['3977400001', '3977400002'], 'open orders read again a minute later; the cancelled one is final');
     // Apex: one Talabat order entered at Tagamoa 3 minutes after acceptance; nothing for Madinaty.
     const ot = (await admin('POST', '/api/orders/token')).body.token;
     await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': ot }, body: { v: 1, day: '2026-10-22', online: [
