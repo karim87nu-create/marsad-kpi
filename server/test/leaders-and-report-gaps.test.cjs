@@ -46,7 +46,10 @@ test('reports: empty baskets do not wipe the day, and every Apex cancellation is
     assert.equal(rep.branches[0].offers.talabat, 2);
     const { list } = (await admin('GET', '/api/reports/platform-cancels?from=' + day + '&to=' + day)).body;
     const got = list.map(x => [x.orderNo, x.platform, x.area, x.reason]).sort((a, b) => a[0].localeCompare(b[0]));
-    assert.deepEqual(got, [['3941', 'Talabat', 'النرجس', 'تأخير'], ['5', 'Whatsapp', 'الرحاب', 'تأخير'], ['6', 'Talabat', null, 'تأخير'], ['77', 'WEB', 'النرجس', 'تأخير']]);
+    assert.deepEqual(got, [['3941', 'Talabat', 'النرجس', null], ['5', 'Whatsapp', 'الرحاب', 'تأخير'], ['77', 'WEB', 'النرجس', 'تأخير']], 'a Talabat cancellation is Talabat\'s own, never Apex\'s reason');
+    const m = (await admin('GET', '/api/reports/cancel-match?from=' + day + '&to=' + day)).body;
+    assert.deepEqual(m.rows.map(x => [x.orderNo, x.result, x.apexNo]), [['3941', 'both', 4], [null, 'unknown', 6]]);
+    assert.equal(m.unread[0].branches.length, 3);
   } finally { await t.close(); }
 });
 

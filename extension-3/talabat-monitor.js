@@ -22,12 +22,13 @@
   const cairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const parts = ms => Object.fromEntries(cairo.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   const ymd = ms => { const p = parts(ms); return p.year + '-' + p.month + '-' + p.day; };
-  const day = () => { const p = parts(Date.now()); const d = p.year + '-' + p.month + '-' + p.day; return +p.hour < 9 ? ymd(Date.parse(d + 'T12:00:00Z') - 864e5) : d; };
+  const jobDay = typeof state !== 'undefined' && state.role === 'historyJob' ? state.job.day : null;   // a day the Marsad asked for (background.js)
+  const day = () => { if (jobDay) return jobDay; const p = parts(Date.now()); const d = p.year + '-' + p.month + '-' + p.day; return +p.hour < 9 ? ymd(Date.parse(d + 'T12:00:00Z') - 864e5) : d; };
   const next = d => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
   // Talabat refuses a date in the future (falls back to «Last 7 days») and shows nothing when from = to.
   // So the list runs from the day before the operating day to today (Cairo); only the operating day's rows are taken.
   const prev = d => new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
-  const listUrl = () => '/orders?from=' + prev(day()) + '&to=' + ymd(Date.now());
+  const listUrl = () => jobDay ? '/orders?from=' + jobDay + '&to=' + next(jobDay) : '/orders?from=' + prev(day()) + '&to=' + ymd(Date.now());
   // A Cairo wall-clock "HH:MM" on or after the order's placed time, as an ISO time.
   const offsetAt = ms => { const p = parts(ms); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000; };
   function clockAfter(hhmm, placedMs) {
@@ -41,11 +42,14 @@
   // The operating day as times: 9 ص Cairo to 9 ص the next day.
   const dayStart = () => { const d = day(); return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), 9, 0) - offsetAt(Date.now()); };
   // The time shown on a list row ("Today, 19:55", "Yesterday, 23:10", "Oct 24, 21:00"), as ms; null when there is none.
+  // Arabic months (the page in Arabic: «5 ديسمبر، 21:00»), as Egypt and as Talabat's own spelling write them.
+  const AR_MON = { يناير: 'jan', فبراير: 'feb', مارس: 'mar', أبريل: 'apr', ابريل: 'apr', إبريل: 'apr', مايو: 'may', يونيو: 'jun', يونيه: 'jun', يوليو: 'jul', يوليه: 'jul', أغسطس: 'aug', اغسطس: 'aug', سبتمبر: 'sep', أكتوبر: 'oct', اكتوبر: 'oct', نوفمبر: 'nov', ديسمبر: 'dec' };
+  const latin = s => s.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u0621-\u064a]+/g, w => AR_MON[w] || w).replace(/،/g, ',');
   const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
   function rowTime(l) {
     // Tolerant: the time may sit anywhere in a line, with invisible direction marks or an icon word before it.
     for (const raw of l) {
-      const x = String(raw).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\u202f]/g, ' ').toLowerCase();
+      const x = String(raw).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\u202f]/g, ' ').toLowerCase().replace(/^[\s\S]*$/, latin);
       const m = x.match(/(today|yesterday|اليوم|النهارده|أمس|امبارح|إمبارح|[a-z]{3,9}\.?\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\s+[a-z]{3,9}(?:,?\s*\d{4})?)\D{0,6}?(\d{1,2}):(\d{2})(?:\s*(am|pm|ص|م))?/);
       if (!m) continue;
       const p = parts(Date.now()), w = m[1].trim();
@@ -724,9 +728,18 @@
       else if (key === 'CANCELLED' || key === 'REJECTED') {
         d.cancelledAt = time;
         const after = l.slice(l.findIndex(x => /^\d{1,2}:\d{2}$/.test(x)) + 1);
-        const ownerLabel = /^(?:Owner|[إا]لغاء بواسطة|تم [إا]لغاء الطلب بواسطة|صاحب [اﻹل]*[إا]لغاء|المسؤول|ال[إا]لغاء على)\s*[:：]\s*/i;
-        d.cancelOwner = (after.find(x => ownerLabel.test(x)) || '').replace(ownerLabel, '') || null;
+        const ownerLabel = /^(?:Owner|المالك|[إا]لغاء بواسطة|تم [إا]لغاء الطلب بواسطة|صاحب [اﻹل]*[إا]لغاء|المسؤول|ال[إا]لغاء على)\s*[:：]\s*/i;
+        d.cancelOwner = (after.find(x => ownerLabel.test(x)) || '').replace(ownerLabel, '').trim() || null;
         d.cancelReason = after.filter(x => !ownerLabel.test(x)).join(' — ') || null;
+        // Not inside the step (12-24: 15 of 60 came with the time only): anywhere else in the order's own window, by its label.
+        if (!d.cancelOwner || !d.cancelReason) {
+          const all = lines(document.body), at = (re, i) => (all[i].replace(re, '').trim() || all[i + 1] || '').trim(), reasonLabel = /^(?:Reason|Cancellation reason|Reject(?:ion)? reason|السبب|سبب ال[إا]لغاء|سبب الرفض)\s*(?:[:：]\s*|$)/i, whoLabel = /^(?:Owner|Cancelled by|Rejected by|المالك|[إا]لغاء بواسطة|تم [إا]لغاء الطلب بواسطة)\s*(?:[:：]\s*|$)/i;
+          const w = all.findIndex(x => whoLabel.test(x)), r = all.findIndex(x => reasonLabel.test(x));
+          if (!d.cancelOwner && w >= 0) d.cancelOwner = at(whoLabel, w).slice(0, 60) || null;
+          if (!d.cancelReason && r >= 0) d.cancelReason = at(reasonLabel, r).slice(0, 200) || null;
+        }
+        // Still nothing: what the step itself says, word for word, so the next reading rule is written from it.
+        if (!d.cancelOwner) d.milestones = { [key]: l.join(' | ').slice(0, 300) };
       }
     }
     for (const p of document.querySelectorAll('[data-testid^="existing-product__"]')) {
@@ -876,14 +889,15 @@
   const known = new Map();        // id -> status last sent
   // The page reloads every minute; the whole day is loaded and sent again only every 10 minutes (kept across reloads).
   const FULL = 'marsadTalabatFull', fullAt = () => { try { return Number(sessionStorage.getItem(FULL)) || 0; } catch { return 0; } };
+  let need = [];
   let want = [], lastReload = Date.now(), failures = 0, phonesWanted = false;
-  async function push(orders) {
+  async function push(orders, history = null) {
     const timing = await bg({ type: 'TALABAT_CLOCK' }).catch(() => null);
     if (!Number.isFinite(timing?.offset)) { failures++; say('مستني مزامنة ساعة المرصد قبل الإرسال'); return false; }
     const observedAt = new Date(Date.now() + timing.offset).toISOString();
-    const r = await bg({ type: 'TALABAT_PUSH', orders: orders.map(o => ({ ...o, observedAt: o.observedAt || observedAt })) }).catch(e => ({ ok: false, error: e.message }));
+    const r = await bg({ type: 'TALABAT_PUSH', orders: orders.map(o => ({ ...o, observedAt: o.observedAt || observedAt })), ...(history ? { history } : {}) }).catch(e => ({ ok: false, error: e.message }));
     if (!r?.ok) { failures++; say('مش قادر يبعت للمرصد (' + (r?.error || r?.status || '?') + ')'); return false; }
-    failures = 0; want = r.want || []; phonesWanted = !!r.phones; return true;
+    failures = 0; need = r.need || []; want = r.want || []; phonesWanted = !!r.phones; return true;
   }
   // The table only draws the rows on screen: scroll it from the top to the bottom and gather every row on the way.
   const rowEl = id => [...document.querySelectorAll('.MuiDataGrid-row')].find(r => String(r.dataset.id || '').endsWith('|' + id));
@@ -966,6 +980,30 @@
     // The list itself does not refresh on its own: reload it every minute when nothing is pending.
     if (!want.length && Date.now() - lastReload > 60000) { lastReload = Date.now(); location.reload(); }
   }
+  // The day the Marsad asked for: the whole day's list, then each cancelled or rejected order whose reason is not known yet.
+  async function readDay() {
+    const until = Date.now() + 10 * 60000, start = Date.parse(jobDay + 'T09:00:00Z') - offsetAt(Date.parse(jobDay + 'T12:00:00Z')), end = start + 864e5;
+    const loadMore = () => [...document.querySelectorAll('button,div,span,p')].find(e => e.childElementCount === 0 && /^(Load more|عرض المزيد)$/i.test(e.textContent.trim()));
+    let rows = [];
+    for (let i = 0; i < 20 && !rows.length; i++) { await sleep(2000); rows = await scan(); }
+    const past = () => rows.some(o => o.at != null && o.at < start - 60000);
+    for (let i = 0; i < 60 && loadMore() && !past() && Date.now() < until; i++) { say('بيقرا سجل يوم ' + jobDay + '… ' + rows.length); loadMore().click(); await sleep(1500); rows = await scan(); }
+    const list = rows.filter(o => o.at != null && o.at >= start - 60000 && o.at < end), complete = past() || !loadMore();
+    if (!list.length) return { ok: false, rows: 0, seen: rows.length, note: rows.length ? lines(rowEl(rows[0].id)).slice(0, 5).join(' | ').slice(0, 160) : 'السجل ماحملش' };
+    if (!await push(list, {})) return { ok: false, rows: list.length, note: 'الإرسال فشل' };
+    let read = 0; const ids = need.slice(0, 100);
+    for (const id of ids) {
+      if (Date.now() > until) break;
+      const d = await openDetail(id), row = list.find(o => o.id === id); await closeDetail();
+      if (d && await push([{ ...d, status: d.status || row?.status, store: row?.store, total: row?.total }], {})) read++;
+    }
+    return { ok: complete && read === ids.length, rows: list.length, cancelled: ids.length, read };
+  }
   await sleep(4000);
+  if (jobDay) {
+    const done = await readDay().catch(e => ({ ok: false, rows: 0, note: String(e?.message || e).slice(0, 160) }));
+    await push([], { ...done, done: true });
+    return;
+  }
   for (;;) { try { await cycle(); } catch (e) { say('خطأ: ' + e.message); } await sleep(failures ? 30000 : 8000); }
 })();

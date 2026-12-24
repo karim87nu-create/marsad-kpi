@@ -98,6 +98,46 @@ export async function reportDay(app, day, now, keptCalls = null) {
 function setup(app) {
   const { db } = app;
   setupComplaintPerformance(app);
+  // The days Talabat's Order History has not been read whole for (every branch): their cancellations may be incomplete.
+  async function unreadDays(from, to) {
+    const read = app.talabatHistoryRead ? await app.talabatHistoryRead() : {}, out = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) { const missing = ['مدينة نصر', 'التجمع', 'مدينتي'].filter(b => !Object.entries(read[day] || {}).some(([n, x]) => x.ok && branchName(n) === b)); if (missing.length) out.push({ day, branches: missing }); }
+    return out;
+  }
+  // مطابقة إلغاءات طلبات بـ Apex (Karim 12-24): every Talabat order cancelled on either side, and what the other side says about it.
+  app.route('GET', '/api/reports/cancel-match', async ctx => {
+    await app.requireAdmin(ctx);
+    const today = businessDay(ctx.now), to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
+    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
+    const jobs = await jobsByApexNo(db, from, to), byRef = new Map();
+    for (const [no, j] of jobs) if (j.source === 'talabat') byRef.set(j.ref, no);
+    const orders = await db.prepare(`SELECT id, day, code, vendor_id, store, status, placed_at, cancelled_at, cancel_owner, cancel_reason, total, subtotal FROM talabat_orders WHERE day BETWEEN ? AND ?`).all(from, to);
+    const byId = new Map(orders.map(o => [o.id, o])), byCode = new Map();
+    for (const o of orders) if (o.code) { const k = o.day + '|' + o.code; byCode.set(k, byCode.has(k) ? null : o); }   // the same code twice in a day ties nothing
+    const branchOfOrder = x => branchName(TALABAT_BRANCHES.find(b => b.outlet.split(';').at(-1) === String(x.vendor_id || '').split(';').at(-1))?.name || x.store);
+    const isOff = o => o.status === 'CANCELLED' || o.status === 'REJECTED', rows = [];
+    for (const r of await db.prepare(`SELECT day, json_extract(data, '$.online') online, json_extract(data, '$.cancels') cancels FROM orders_days WHERE day BETWEEN ? AND ? ORDER BY day`).all(from, to)) {
+      const live = new Map(), off = new Map(), tie = a => {
+        const j = jobs.get(String(a.no)); if (j) return j.source === 'talabat' ? byId.get(j.ref) || { id: j.ref } : null;
+        const code = String(a.tag || String(a.customer?.name || '').match(/#(\d{2,6})/)?.[1] || '');
+        return code ? byCode.get(r.day + '|' + code) || null : null;
+      };
+      for (const a of parseJson(r.online, []) || []) if (a.kind === 'طلبات') { const o = tie(a); if (o) live.set(o.id, [...(live.get(o.id) || []), a]); }
+      const loose = [];
+      for (const a of parseJson(r.cancels, []) || []) if (a.kind === 'طلبات') { const o = tie(a); if (o) off.set(o.id, [...(off.get(o.id) || []), a]); else loose.push(a); }
+      const add = (o, a, result) => rows.push({ day: r.day, result, branch: a ? branchName(a.branch) : branchOfOrder(o), orderNo: o?.id || null, code: o?.code || null, talabat: o?.status || null, talabatAt: iso(o?.cancelled_at), owner: o && isOff(o) ? o.cancel_owner : null,
+        reason: o && isOff(o) ? o.cancel_reason : null, talabatAmount: o?.total ?? o?.subtotal ?? null, apexNo: a?.no ?? (o && byRef.get(o.id)) ?? null, apexSn: a?.sn ?? null, apexAt: a && off.get(o?.id)?.includes(a) || !o ? a?.at || null : null,
+        apexReason: a && (!o || off.get(o.id)?.includes(a)) ? a.reasonName || a.reason || null : null, by: a && (!o || off.get(o.id)?.includes(a)) ? a.by || null : null, pilot: a?.pilot || null, apexAmount: a ? r2(a.amount) : null });
+      for (const o of orders) if (o.day === r.day && isOff(o)) {
+        const c = off.get(o.id), l = live.get(o.id);
+        // Written twice and cancelled once: the one still there is what matters.
+        if (l) add(o, l[0], 'live'); else if (c) add(o, c[0], 'both'); else add(o, null, byRef.has(o.id) ? 'gone' : 'never');
+      }
+      for (const [id, list] of off) { const o = byId.get(id); if (o && isOff(o)) continue; if (live.has(id)) continue; add(o || { id }, list[0], o?.status ? 'apexOnly' : 'unread'); }
+      for (const a of loose) add(null, a, 'unknown');
+    }
+    return { rows, unread: await unreadDays(from, to) };
+  });
   app.route('GET', '/api/reports/platform-cancels', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
@@ -137,9 +177,9 @@ function setup(app) {
         ...(x.reviewed_owner ? { owner: ['branch', 'employee'].includes(x.reviewed_owner) ? 'Vendor' : x.reviewed_owner } : cancellationOwner(null, x.reason)) })),
     ];
     const reviewed = new Map(apexReviews.map(x => [x.day + '|' + x.ref, x.owner]));
-    // 12-24: Talabat's and the website's own cancellations are read from their pages, and on many days that page was not open: 7–26
-    // cancelled Talabat orders a day were on Apex and none in the sheet. Every cancellation on Apex is now in it, on its real platform:
-    // tied by the Marsad's own record of the order, once only, and with Talabat's reason when it was read.
+    // Karim 12-24 «الالغاءات انا عايزها من طلبات، الأسباب اللي على المطعم»: a Talabat cancellation, its reason and whom it is on are Talabat's
+    // own; Apex only adds the area. What the two disagree on is the matching report's (/api/reports/cancel-match). A website order cancelled
+    // on Apex as «Hotline» is a website one, tied by the Marsad's own record of the order and listed once.
     const jobs = await jobsByApexNo(db, from, to), byRef = new Map([...jobs.values()].map(j => [j.source + ':' + j.ref, j])), listed = new Map(list.map(x => [x.platform === 'Talabat' ? 'talabat:' + x.orderNo : 'site:' + x.orderNo, x])), used = new Set();
     const placesOf = new Map(apexDays.map(x => [x.day, new Map((parseJson(x.locations, []) || []).map(l => [Number(l.no), l.name]))]));
     // Cancelled on the platform and still counted on Apex: its area from our own record.
@@ -157,15 +197,15 @@ function setup(app) {
       for (const [no, c] of orders) {
         const job = jobs.get(no), kind = job?.source === 'talabat' || (!job && c.kind === 'طلبات') ? 'Talabat' : job?.source === 'site' || c.kind === 'الموقع' ? 'site' : null;
         const area = String(c.area || places.get(Number(job?.loc)) || '').replace(/\.$/, '') || null;
+        if (kind === 'Talabat') { const known = job && listed.get('talabat:' + job.ref); if (known) known.area ||= area; continue; }
         if (kind) {
-          const key = (kind === 'site' ? 'site:' : 'talabat:') + (job?.ref || '');
-          let known = job ? listed.get(key) : null;
+          let known = job ? listed.get('site:' + job.ref) : null;
           // Entered by hand (no record of ours): the same branch's cancelled order of the same amount, not taken twice.
-          if (!job) known = list.find(x => !x.apex && !used.has(x) && x.day === day && (x.platform === 'Talabat') === (kind === 'Talabat') && x.branch === branchName(c.branch) && Math.abs(Number(x.amount) - Number(c.amount)) < 1);
+          if (!job) known = list.find(x => !x.apex && !used.has(x) && x.day === day && ['WEB', 'APP'].includes(x.platform) && x.branch === branchName(c.branch) && Math.abs(Number(x.amount) - Number(c.amount)) < 1);
           if (known) { used.add(known); known.area ||= area; if (known.reason && known.owner) continue; }
           const reason = [c.reasonName, c.reason].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(' — ') || null, owner = apexReportCancelOwner(c, reviewed.get(day + '|' + no));
           if (known) { if (!known.reason) known.reason = reason; if (!known.owner) { known.owner = owner; known.ownerEvidence = 'سبب الإلغاء على Apex'; } continue; }
-          list.push({ day, orderNo: job?.ref || no, apex: true, branch: branchName(c.branch), platform: kind === 'Talabat' ? 'Talabat' : 'WEB', at: c.at, amount: c.amount, area, reason, owner });
+          list.push({ day, orderNo: job?.ref || no, apex: true, branch: branchName(c.branch), platform: 'WEB', at: c.at, amount: c.amount, area, reason, owner });
           continue;
         }
         if (c.kind !== 'Hotline') continue;
@@ -181,7 +221,7 @@ function setup(app) {
     for (let day = from; day <= to; day = addDays(day, 1)) dates.set(day, { day, closedAt: {} });
     const closures = await db.prepare('SELECT day, branch, name, outlet, started_at FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at').all(from, to);
     for (const row of closures) dates.get(row.day).closedAt[talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet })] = row.started_at;
-    return { days: [...dates.values()], ratingSnapshots, list: list.sort((a, b) => b.day.localeCompare(a.day) || (b.at || '').localeCompare(a.at || '')), platformTotals };
+    return { days: [...dates.values()], talabatUnread: await unreadDays(from, to), ratingSnapshots, list: list.sort((a, b) => b.day.localeCompare(a.day) || (b.at || '').localeCompare(a.at || '')), platformTotals };
   });
   app.route('GET', '/api/reports/sales', async ctx => {
     await app.requireAdmin(ctx);

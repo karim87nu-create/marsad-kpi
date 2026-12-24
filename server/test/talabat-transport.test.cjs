@@ -34,8 +34,8 @@ test('Talabat clock reaches the actual background listener and enables a timesta
   const h = background();
   await assert.rejects(h.send('CLOCK'), /invalid_sender/, 'the generic Arabicss clock remains restricted');
   const source = fs.readFileSync(path.join(ext, 'talabat-monitor.js'), 'utf8');
-  const code = source.slice(source.indexOf('  async function push(orders)'), source.indexOf('  // The table only draws'));
-  const push = new Function('bg', 'say', 'let failures=0,want=[],phonesWanted=false;' + code + ';return push;')(
+  const code = source.slice(source.indexOf('  async function push(orders'), source.indexOf('  // The table only draws'));
+  const push = new Function('bg', 'say', 'let failures=0,want=[],need=[],phonesWanted=false;' + code + ';return push;')(
     m => h.send(m.type, undefined, m), () => {});
   assert.equal(await push([{ id: '12345678' }]), true);
   const pushed = h.requests.find(x => x.url.endsWith('/api/talabat/push'));

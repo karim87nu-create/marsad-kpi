@@ -6,7 +6,7 @@ import { apexOrderNumber, talabatReference } from './order-identifiers.js';
 // every branch) reads Order History and each order's details, and pushes them here. Per order we keep the times
 // (received, accepted and how fast, picked up, delivered, cancelled), the cancellation owner and reason, the items and
 // the subtotal. Customer matching fields are kept separately, for matching only. Each order is then tied to its Apex order (who entered it and when).
-import { businessDay, iso, validDate, isOperating } from './time.js';
+import { addDays, businessDay, iso, validDate, isOperating } from './time.js';
 import { sha256, randomToken } from './security.js';
 import { compareItems, itemKey, SEED } from './items.js';
 import { perDish } from './transfer.js';
@@ -187,6 +187,8 @@ function setup(app) {
       if (o.observedAt && (!observed || observed > now + 300000)) continue;
       if (meta?.observed_at && (!observed || observed < meta.observed_at)) continue;
       const incoming = talabatStatus(o.status);
+      // A whole day read again: only what changed is written.
+      if (ctx.body?.history && !o.detail && prior?.status && prior.status === incoming) continue;
       if (prior?.status && incoming && statusRank(incoming) != null && statusRank(prior.status) != null && statusRank(incoming) < statusRank(prior.status)) continue;
       if (FINAL.has(prior?.status) && incoming && incoming !== prior.status) continue;
       // Optimistic guard makes the observation + order + profile one atomic update.
@@ -273,7 +275,7 @@ function setup(app) {
     // Only Order History can open an order: a live screen's push neither asks for one nor uses up its five tries (12-24: 8 of the 11
     // cancelled orders of 23 December were given up without ever being opened).
     const history = list.some(o => o && (o.listAt || o.placedAt || o.status));
-    const want = !history ? [] : await db.prepare(`SELECT t.id FROM talabat_orders t LEFT JOIN order_ingest i ON i.source = 'talabat' AND i.ref = t.id
+    const want = !history || ctx.body?.history ? [] : await db.prepare(`SELECT t.id FROM talabat_orders t LEFT JOIN order_ingest i ON i.source = 'talabat' AND i.ref = t.id
       WHERE t.updated_at >= ? AND (((${cancellationPending}) AND COALESCE(i.detail_attempts,0) < 5 AND COALESCE(i.detail_retry_at,0) <= ?)
       OR (t.status IS NOT 'CANCELLED' AND t.day = ? AND (t.detail_at IS NULL OR (t.status NOT IN ('COMPLETED','REJECTED','DELIVERED','PICKED UP') AND t.detail_at < ?))))
       ORDER BY t.status = 'CANCELLED' DESC, t.detail_at IS NOT NULL, t.placed_at DESC LIMIT 4`).all(now - 12 * 3600000, now, businessDay(now), now - 60000);
@@ -286,14 +288,71 @@ function setup(app) {
     else await alertWork;
     // WhatsApp (when on): the customers' numbers for the welcome and the survey; «phones» tells the screen to read them.
     await app.whatsapp?.take(accepted, now);
+    // A day of Order History read by a branch's screen: what is still missing from it, or that it is finished.
+    let need = [];
+    const past = ctx.body?.history;
+    if (past && validDate(String(past.day || ''))) {
+      if (past.done) await historyDone(past, now);
+      else if (list.length > 1) need = await cancelsToOpen(ids);
+    }
     // This screen's live page shows a branch whose new orders it does not receive: the extension opens the page again (3.1.99).
     let reload = false;
     if (sc && isOperating(now)) {
       const shows = new Set([...(Array.isArray(ctx.body?.availability) ? ctx.body.availability : []).map(a => storeName(a?.name)), ...(Array.isArray(ctx.body?.codes) ? ctx.body.codes : []).map(c => storeName(c?.store))].filter(Boolean));
       if (shows.size) reload = (await frozenNow(now).catch(() => [])).some(f => shows.has(f.branch));
     }
-    return { ok: true, ...(reload ? { reload } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
+    const job = sc && !past ? await nextHistory(sc, now).catch(() => null) : null;
+    return { ok: true, ...(reload ? { reload } : {}), ...(job ? { historyJob: job } : {}), ...(past ? { need } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
   }, { limit: 1024 * 1024 });
+
+  // ---- Order History, a day at a time (12-24) ----
+  // «ok» only when the list held (nearly) all the day's orders the live screens had seen and every cancelled one was opened.
+  const HISTORY_DAYS = 31, versionOf = v => String(v || '').split('.').reduce((n, x) => n * 1000 + (Number(x) || 0), 0), READS_HISTORY = versionOf('3.1.100');
+  const historyState = async () => { const s = parseJson(await setting('talabat_history'), null); return { days: {}, lease: {}, ...(s && typeof s === 'object' ? s : {}) }; };
+  async function nextHistory(sc, now) {
+    if (versionOf(sc.version) < READS_HISTORY) return null;
+    const branches = parseJson(await setting('talabat_screens'), {})[sc.id]?.branches || [];
+    if (!branches.length) return null;
+    const s = await historyState(), today = businessDay(now), hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(now)));
+    if (Object.values(s.lease).some(l => l.until > now && (l.screen === sc.id || l.branches.some(b => branches.includes(b))))) return null;
+    const row = (day, b) => s.days[day]?.[b], open = day => branches.some(b => { const x = row(day, b); return !x?.ok && !((x?.tries || 0) >= 3) && !(x?.at > now - 20 * 60000); });
+    let day = open(addDays(today, -1)) ? addDays(today, -1) : null;
+    // The rush (4 م to 1 ص): only yesterday's, once. Today's is read every two hours outside it, the older days one after another.
+    if (!day && hour >= 1 && hour < 16) {
+      if (hour >= 11 && branches.some(b => !(row(today, b)?.at > now - 2 * 3600000))) day = today;
+      for (let i = 2; !day && i <= HISTORY_DAYS; i++) if (open(addDays(today, -i))) day = addDays(today, -i);
+    }
+    if (!day) return null;
+    s.lease[sc.id] = { screen: sc.id, branches, day, until: now + 13 * 60000 };
+    await put('talabat_history', JSON.stringify(s));
+    return { day };
+  }
+  async function historyDone(m, now) {
+    const s = await historyState(), lease = s.lease[String(m.screen || '')];
+    if (!lease || lease.day !== m.day) return;
+    delete s.lease[lease.screen];
+    const known = (await db.prepare('SELECT store, COUNT(*) n FROM talabat_orders WHERE day = ? GROUP BY store').all(m.day)).filter(r => lease.branches.includes(storeName(r.store))).reduce((n, r) => n + r.n, 0);
+    const rows = Number(m.rows) || 0, ok = m.ok === true && rows >= known * 0.9;
+    for (const b of lease.branches) {
+      const d = s.days[m.day] ||= {}, was = d[b];
+      d[b] = { at: now, ok: ok || (!!was?.ok && m.day !== businessDay(now)), rows, known, cancelled: Number(m.cancelled) || 0, tries: (was?.tries || 0) + 1, ...(m.note ? { note: String(m.note).slice(0, 160) } : {}) };
+      // Today's reading is never the last one for the day.
+      if (m.day === businessDay(now)) { d[b].ok = false; d[b].tries = 0; }
+    }
+    for (const day of Object.keys(s.days)) if (day < addDays(businessDay(now), -HISTORY_DAYS - 31)) delete s.days[day];
+    await put('talabat_history', JSON.stringify(s));
+  }
+  async function cancelsToOpen(ids) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      out.push(...(await db.prepare(`SELECT id FROM talabat_orders WHERE id IN (${part.map(() => '?').join(',')}) AND status IN ('CANCELLED','REJECTED')
+        AND (NULLIF(TRIM(cancel_owner),'') IS NULL OR NULLIF(TRIM(cancel_reason),'') IS NULL)`).all(...part)).map(r => r.id));
+    }
+    return out.slice(0, 100);
+  }
+  // For the reports: the days whose cancellations Talabat's own page has not given yet, by branch.
+  app.talabatHistoryRead = async () => (await historyState()).days;
 
   // ---- Talabat order ↔ Apex order ----
   // Resolve links only from unique, full-evidence matches. Manual choices remain proposals.

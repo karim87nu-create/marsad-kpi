@@ -298,7 +298,30 @@ window.MarsadExports = function MarsadExports(ctx) {
     sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
     X().grid('الالغاءات ' + fileLabel(), sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
-    return [coverage, incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
+    return [coverage, unreadNote(platforms.talabatUnread), incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
+  }
+
+  const unreadNote = l => l?.length ? 'سجل طلبات لسه ماتقراش كامل لـ: ' + l.slice(0, 6).map(x => dmy(x.day).slice(0, 5) + (x.branches.length < 3 ? ' (' + x.branches.join('، ') + ')' : '')).join('، ') + (l.length > 6 ? ' و' + (l.length - 6) + ' أيام تانية' : '') : '';
+  // ---------- مطابقة إلغاءات طلبات بـ Apex (Karim 12-24) ----------
+  const MATCH = { live: 'ملغي على طلبات ولسه محسوب على Apex', never: 'ملغي على طلبات وماتسجلش على Apex', gone: 'ملغي على طلبات واتشال من Apex قبل الخروج', both: 'ملغي على الاتنين', apexOnly: 'ملغي على Apex ومش ملغي على طلبات',
+    unread: 'ملغي على Apex وحالته على طلبات لسه ماتقرتش', unknown: 'ملغي على Apex ومش معروف رقمه على طلبات' };
+  async function cancelMatch() {
+    const d = await api('/api/reports/cancel-match?from=' + state.day + '&to=' + state.to, { timeout: 120000 });
+    const H = v => ({ v, s: 'head', b: true }), DS = q('التفاصيل'), C = X().col, kinds = Object.keys(MATCH);
+    const OWNER = { vendor: 'المطعم', restaurant: 'المطعم', customer: 'العميل', platform: 'المنصة', rider: 'الطيار', transport: 'الطيار' }, owner = v => OWNER[String(v || '').replace(/^Owner:\s*/i, '').trim().toLowerCase()] || v || null;
+    const status = s => ({ CANCELLED: 'ملغي', REJECTED: 'مرفوض', COMPLETED: 'مكتمل', DELIVERED: 'اتسلم', 'PICKED UP': 'مع الطيار', ACCEPTED: 'مقبول' })[s] || s || null;
+    const clock = v => v ? { v: new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v)), t: 'time' } : null;
+    const rows = d.rows.map(x => ({ ...x, short: branchOf(x.branch)?.short || 'فرع غير معروف' })).sort((a, b) => kinds.indexOf(a.result) - kinds.indexOf(b.result) || a.day.localeCompare(b.day)), end = Math.max(2, rows.length + 1);
+    const R = c => DS + '!$' + c + '$2:$' + c + '$' + end, names = [...BRANCHES.map(b => b.short), ...(rows.some(x => x.short === 'فرع غير معروف') ? ['فرع غير معروف'] : [])];
+    const top = [['النتيجة', ...names, 'الإجمالي', 'القيمة على طلبات', 'القيمة على Apex'].map(H)], last = kinds.length + 1, n = names.length;
+    kinds.forEach((k, i) => { const r = i + 2, l = rows.filter(x => x.result === k);
+      top.push([MATCH[k], ...names.map((b, j) => F('COUNTIFS(' + R('C') + ',$A' + r + ',' + R('B') + ',' + C(1 + j) + '$1)', l.filter(x => x.short === b).length)), F('SUM(B' + r + ':' + C(n) + r + ')', l.length),
+        F('SUMIFS(' + R('J') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.talabatAmount))), F('SUMIFS(' + R('P') + ',' + R('C') + ',$A' + r + ')', round(sum(l, x => x.apexAmount)))]); });
+    top.push([{ v: 'الإجمالي', b: true }, ...Array.from({ length: n + 3 }, (_, j) => F('SUM(' + C(1 + j) + '2:' + C(1 + j) + last + ')', sum(top.slice(1), t => t[1 + j].v), { b: true }))]);
+    const detail = [['التاريخ', 'الفرع', 'النتيجة', 'رقم أوردر طلبات', 'هاشتاج طلبات', 'حالته على طلبات', 'وقت الإلغاء على طلبات', 'الإلغاء على مين', 'السبب على طلبات', 'القيمة على طلبات', 'رقم أوردر Apex', 'وقت الإلغاء على Apex', 'السبب على Apex', 'لغاه على Apex', 'الطيار', 'القيمة على Apex'].map(H),
+      ...rows.map(x => [{ v: x.day, t: 'date' }, x.short, MATCH[x.result], x.orderNo == null ? null : String(x.orderNo), x.code, status(x.talabat), clock(x.talabatAt), owner(x.owner), x.reason, x.talabatAmount, x.apexNo, clock(x.apexAt), x.apexReason, x.by, x.pilot, x.apexAmount])];
+    X().grid('مطابقة إلغاءات طلبات مع Apex ' + fileLabel(), [{ name: 'الملخص', widths: [44, ...names.map(() => 12), 12, 16, 16], rows: top, freeze: 1 }, { name: 'التفاصيل', widths: [12, 12, 40, 22, 12, 14, 14, 14, 30, 14, 14, 14, 24, 20, 18, 14], rows: detail, freeze: 1 }]);
+    return ['إجمالي ' + rows.length, ...kinds.filter(k => k !== 'both').map(k => [MATCH[k], rows.filter(x => x.result === k).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]), unreadNote(d.unread)].filter(Boolean).join(' · ');
   }
 
   // ---------- 5. خدمة العملاء (شيتين: طلبات والموقع) ----------
@@ -381,7 +404,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     return list.length ? '' : 'مفيش تقييمات جودة في الفترة دي';
   }
 
-  const RUN = { callCenter, sales, qaDaily, bySource, cancels, customerService, quality };
+  const RUN = { callCenter, sales, qaDaily, bySource, cancels, cancelMatch, customerService, quality };
   let opened = false;
   function render(setRange, today) {
     // The report of the day before by default (Karim: «لليوم الي قبله»), once per visit of the page.

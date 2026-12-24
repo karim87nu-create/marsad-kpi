@@ -60,7 +60,7 @@ test('customer service and management users', async () => {
   } finally { await t.close(); }
 });
 
-test('admin «التقارير Excel»: the seven files of a period, right to left', async () => {
+test('admin «التقارير Excel»: the eight files of a period, right to left', async () => {
   const t = await start({ at: cairoToUtc(2026, 11, 16, 12, 0) });
   let dom;
   try {
@@ -128,9 +128,9 @@ test('admin «التقارير Excel»: the seven files of a period, right to le
     w.document.getElementById('day').value = '2026-11-14'; w.document.getElementById('dayTo').value = '2026-11-15'; w.document.getElementById('applyRange').click();
     await until(() => /14-11-2026.*15-11-2026/.test(w.document.getElementById('expPeriod').textContent), 'period');
     for (const b of w.document.querySelectorAll('[data-exp]')) { const n = files.length; b.click(); await until(() => files.length > n, b.textContent); }
-    assert.equal(files.length, 7);
+    assert.equal(files.length, 8);
     assert.equal(JSON.stringify(files.map(f => f.sheets.map(x => x.name))), JSON.stringify([['التقرير', 'كل يوم'], ['إجمالي الفترة', '2026-11-14', '2026-11-15'], ['النسبه'], ['المتابعة اليومية'],
-      ['تحليل الأسباب', 'تفاصيل الإلغاءات', 'نسبه الالغاءات', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
+      ['تحليل الأسباب', 'تفاصيل الإلغاءات', 'نسبه الالغاءات', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['الملخص', 'التفاصيل'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
     const cc = files[0].sheets[0].rows;
     assert.equal(cc[3][1].v, DAYS['2026-11-14'].full.totals.kinds.Hotline + DAYS['2026-11-15'].full.totals.kinds.Hotline, 'the Hotline orders of the two days');
     const aggregate = Object.values(DAYS).map(d => d.report);
