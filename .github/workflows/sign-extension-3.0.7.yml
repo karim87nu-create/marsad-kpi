@@ -32,7 +32,7 @@ jobs:
         run: npm ci
       - name: Verify Talabat transport and readers before signing
         working-directory: server
-        run: node --test --test-force-exit test/site-board-recovery.test.cjs test/site-driver-name-match.test.cjs test/site-panel-backoff.test.cjs test/talabat-transport.test.cjs test/talabat-auto-actions.test.cjs test/talabat-time-chips.test.cjs test/talabat-reader.test.cjs test/talabat-history-job.test.cjs test/talabat-state-discounts.test.cjs test/whatsapp-sender.test.cjs test/audit-whatsapp.test.cjs
+        run: node --test --test-force-exit test/site-board-recovery.test.cjs test/site-driver-name-match.test.cjs test/site-panel-backoff.test.cjs test/talabat-transport.test.cjs test/talabat-auto-actions.test.cjs test/talabat-time-chips.test.cjs test/talabat-reader.test.cjs test/talabat-history-job.test.cjs test/talabat-accept-opened.test.cjs test/talabat-state-discounts.test.cjs test/whatsapp-sender.test.cjs test/audit-whatsapp.test.cjs
       - name: Validate extension 3 source
         run: |
           for f in extension-3/*.js; do node --check "$f"; done

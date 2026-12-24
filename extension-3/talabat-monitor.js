@@ -331,6 +331,7 @@
       const clickable = e.matches('button,[role="button"],[role="option"],[role="radio"],[role="menuitem"]');
       return { tag: e.tagName.toLowerCase(), testid: e.dataset?.testid || '', role: e.getAttribute('role') || '', aria: e.getAttribute('aria-label') || '',
         text: clickable ? (e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60) : '',
+        ...(e.closest('[data-testid="prep-time"],[data-testid="time-picker"]') ? { text: [...e.querySelectorAll('*'), e].filter(x => !x.children.length).map(x => x.tagName.toLowerCase() + ':' + (x.innerText || '').trim()).filter(x => /\d|[+\-−–]$/.test(x)).join(' ').slice(0, 60) } : {}),   // how the time is shown (minutes only)
         value: e.matches('input[type="number"],[role="spinbutton"],[role="slider"]') ? String(e.value || e.getAttribute('aria-valuenow') || '').slice(0, 6) : '' };
     });
     const uiSent = {};
@@ -400,7 +401,18 @@
       return { ok: false, note: 'وقت ' + minutes + ' دقيقة مش ظاهر في اختيارات طلبات (' + seen() + ')' };
     }
     async function pickMinutes(dlg, minutes) {
-      const picker = dlg.querySelector('[data-testid="time-picker"]'); if (picker) return pickChip(dlg, picker, minutes);
+      // The green button already says the branch's time: nothing to choose (Karim 12-24 «القبول مش شغال»: refused even then, for want of a picker).
+      if (deliverIn(dlg) === minutes) return { ok: true };
+      const pickerNow = () => dlg.querySelector('[data-testid="time-picker"]') || document.querySelector('[data-testid="time-picker"]');
+      const minutesIn = el => !!el && [...el.querySelectorAll('*')].filter(e => !e.children.length && minutesOf(txtOf(e)) >= 5).length >= 2;
+      let picker = pickerNow(); const prep = dlg.querySelector('[data-testid="prep-time"]');
+      // The order's window of December has «prep-time» and no «time-picker»: its choices may be in it, or open when it is pressed.
+      if (!picker && minutesIn(prep)) picker = prep;
+      if (!picker && prep && deliverIn(dlg) != null && ![...prep.querySelectorAll('button,[role="button"]')].some(x => /^[+\-−–]$/.test(txtOf(x)))) {
+        (prep.querySelector('button,[role="button"],[role="combobox"]') || prep).click(); await sleep(800);
+        picker = pickerNow() || (minutesIn(prep) ? prep : null);
+      }
+      if (picker) return pickChip(dlg, picker, minutes);
       for (const sel of dlg.querySelectorAll('select')) {
         const opt = [...sel.options].find(o => minutesOf((o.textContent || '').trim()) === minutes || Number(o.value) === minutes);
         if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(400); return { ok: true }; }
@@ -464,7 +476,43 @@
         && !/cancel (?:this |the )?order|reject (?:this |the )?order|[إا]لغاء (?:هذا )?الطلب|رفض (?:هذا )?الطلب/i.test(text)
         && /accept (?:the |this )?order|قبول (?:هذا )?(?:الأوردر|الطلب)/i.test(text) ? ok : null;
     };
+    // A new order shows its time and «قبول» only once it is opened, and nobody but the staff opened it: the page did nothing and said nothing
+    // (12-24). It is opened here by its number, one at a time, never over a window or an order someone has open.
+    const WAITING = state => { const s = actionWord(state); return !!s && !accepted(s) && !terminal(s) && !/ACCEPT|PREORDER|SCHEDUL|PREPAR|READY|DELIVER|PICK/.test(s); };
+    const someoneBusy = () => dialogs().length > 0 || !!T('order-details-header') || !!T('details-order-id') || !!T('order-details-drawer__content');
+    const closeSheet = () => (T('close-sidesheet-icon')?.closest('button') || T('order-details-header')?.querySelector('button') || T('close-button'))?.click();
+    async function openWaiting(live, accept) {
+      if (acceptButtons().length) return null;
+      const o = (live || []).find(x => WAITING(x.state) && acceptTimeFor(accept, x.vendorName) && !(tried.get('o' + x.externalId) > Date.now()) && !(tried.get('a' + x.externalId) > Date.now()));
+      if (!o) return null;
+      if (someoneBusy()) {
+        // Left alone, but said once when it lasts: a window forgotten open must not stop the accepting in silence.
+        const k = 'b' + o.externalId; if (!tried.has(k)) tried.set(k, Date.now() + 45000);
+        if (tried.get(k) > Date.now()) return null;
+        tried.set(k, Date.now() + 10 * 60000); return { id: String(o.externalId), ok: false, note: 'أوردر مستني القبول وفيه أوردر أو شباك تاني مفتوح على الشاشة' };
+      }
+      const id = String(o.externalId), code = String(o.shortCode || ''), others = (live || []).filter(x => x !== o);
+      tried.set('o' + id, Date.now() + 30000);
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), hits = [];
+      for (let n; (n = w.nextNode());) {
+        const el = n.parentElement; if (!el || el.closest('button,a,nav,script,style,[hidden],[aria-hidden="true"]') && !el.closest('[data-testid*="order"]')) continue;
+        if (exactOrder(n.nodeValue, id)) hits.unshift(el); else if (/^\d{2,8}$/.test(code) && new RegExp('^\\s*#\\s*' + code + '\\s*$').test(n.nodeValue)) hits.push(el);
+      }
+      const target = hits.find(el => !ACTION.test(txtOf(el)) && !others.some(x => exactOrder(txtOf(el), x.externalId)));
+      if (!target) return { id, ok: false, note: 'أوردر جديد مستني القبول ورقمه مش ظاهر على الشاشة' };
+      target.click();
+      for (let i = 0; i < 20; i++) { await sleep(250); if (acceptButtons().some(x => String(cardOf(x, live)?.o?.externalId) === id)) return { opened: id }; }
+      closeSheet();
+      return { id, ok: false, note: 'اتفتح أوردر جديد بس زرار القبول ماظهرش' };
+    }
+    // What was opened here is closed here, accepted or not: the next order needs the screen.
     async function acceptFromCard(live, accept) {
+      const waiting = await openWaiting(live, accept); if (waiting?.id) return waiting;
+      const done = await acceptShown(live, accept);
+      if (waiting?.opened && T('order-details-header')) closeSheet();
+      return done;
+    }
+    async function acceptShown(live, accept) {
       for (const btn of acceptButtons()) {
         const hit = cardOf(btn, live); if (!hit) continue;
         const id = String(hit.o.externalId), minutes = acceptTimeFor(accept, hit.o.vendorName);
