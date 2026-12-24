@@ -30,7 +30,8 @@ const TICK_MS = 60000, ALERT_MS = 2 * 60000, LATE_MAX_MS = 60 * 60000;
 // Waits on the system, not on a person: staff are not asked to enter the order for these in its first 10 minutes.
 const CARD_WAIT = 'مستني قراءة بطاقة العميل من Apex';
 const LEGACY_NEW_ORDER_HOLD = 'لسه واصل';
-const SYSTEM_WAIT = new Set([CARD_WAIT, 'تفاصيل الأوردر لسه ماوصلتش', 'هاشتاج طلبات لسه ماظهرش', 'لسه ما اتقبلش على طلبات']);
+const DETAILS_WAIT = 'تفاصيل الأوردر لسه ماوصلتش';
+const SYSTEM_WAIT = new Set([CARD_WAIT, DETAILS_WAIT, 'هاشتاج طلبات لسه ماظهرش', 'لسه ما اتقبلش على طلبات']);
 const LEGACY_LANGUAGE_HOLD = 'فيه كلمات إنجليزي في العنوان — راجع التعريب قبل التسجيل';
 const POSSIBLE_APEX_MATCH = new Set(['tentative', 'ambiguous']);
 const CARD_QUIET_MS = 10 * 60000;
@@ -157,7 +158,8 @@ function decideCore(o, x, fixBranch) {
   // Older orders can already have been handled outside Marsad. A recent order sent to a website
   // branch can still need Apex; do not write when reconciliation finds a possible existing order.
   if (age > TUNE.autoMaxAgeMin * 60000 && !(age <= LATE_MAX_MS && x.waitedOnSystem?.(o))) why.push('أوردر قديم — غالباً اتسجل بإيد');
-  if ((o.sentToBranch || !Number.isFinite(age) || age > TUNE.autoMaxAgeMin * 60000) && POSSIBLE_APEX_MATCH.has(o.matching?.state))
+  // Without its dishes and phone an order looks like any other of that hour: the match is judged once the details come (12-24, #4129).
+  if ((o.items?.length || o.detailRead) && (o.sentToBranch || !Number.isFinite(age) || age > TUNE.autoMaxAgeMin * 60000) && POSSIBLE_APEX_MATCH.has(o.matching?.state))
     why.push('فيه أوردر محتمل يكون هو على Apex — راجع الربط');
   // Karim 11-19 «ميبقاش محتاج تحويل من الموظف غير العميل الي ليه ملاحظه»: a booked order goes by itself an hour before
   // its time (the booking time is written next to the name, as staff do); one with no time stays with staff.
@@ -355,7 +357,8 @@ function setup(app) {
           || /^(?:كاتب Apex مش بيسجل|مجموع الأصناف على Apex .*اتأكد من العدد)/.test(w);
         if (reasons.some(removedHold) && reasons.every(w => removedHold(w) || SYSTEM_WAIT.has(w) || BEFORE.has(w))) return true;
         // A notification about a slow card read is not a claim, and the newly read card can unblock the order.
-        if (reasons.includes(CARD_WAIT) && reasons.every(w => SYSTEM_WAIT.has(w) || BEFORE.has(w))) return true;
+        // The same for details that came late (12-24, #4124…#4130): the cashier's writer still refuses an order entered by hand with its #code.
+        if ((reasons.includes(CARD_WAIT) || reasons.includes(DETAILS_WAIT)) && reasons.every(w => SYSTEM_WAIT.has(w) || BEFORE.has(w))) return true;
         if (r.alerted || !(Number(r.first_at) - Date.parse(o.at || 0) <= 5 * 60000)) return false;
         return reasons.every(w => SYSTEM_WAIT.has(w) || w === 'أوردر قديم — غالباً اتسجل بإيد' || /^(?:كاتب Apex مش بيسجل|D1_|.*server|.*timeout|.*fetch)/i.test(w));
       };

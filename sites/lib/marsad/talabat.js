@@ -310,6 +310,12 @@ function setup(app) {
       const shows = new Set([...(Array.isArray(ctx.body?.availability) ? ctx.body.availability : []).map(a => storeName(a?.name)), ...(Array.isArray(ctx.body?.codes) ? ctx.body.codes : []).map(c => storeName(c?.store))].filter(Boolean));
       if (shows.size) reload = (await frozenNow(now).catch(() => [])).some(f => shows.has(f.branch));
     }
+    // Karim 12-24: orders this page shows and whose details never reached the Marsad. A page sends each order once; opened again, it sends them all
+    // (the extension: at most every 5 minutes, never over an open window). Only the last half hour, so a page is not reloaded for nothing.
+    if (sc && !reload && Array.isArray(ctx.body?.codes) && ctx.body.codes.length) {
+      const shown = [...new Set(ctx.body.codes.map(c => String(c?.id || '').replace(/\D/g, '').slice(0, 20)).filter(id => id.length >= 6))].slice(0, 50);
+      if (shown.length) reload = !!await db.prepare(`SELECT 1 AS x FROM talabat_orders WHERE id IN (${shown.map(() => '?').join(',')}) AND (items IS NULL OR items = '[]') AND first_seen BETWEEN ? AND ? LIMIT 1`).get(...shown, now - 30 * 60000, now - 90000);
+    }
     const job = sc && !past ? await nextHistory(sc, now).catch(() => null) : null;
     return { ok: true, ...(reload ? { reload } : {}), ...(job ? { historyJob: job } : {}), ...(past ? { need } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
   }, { limit: 1024 * 1024 });
@@ -491,13 +497,16 @@ function setup(app) {
     }
     // Karim 11-19 «راجع رسائل التيليجرام أنها تناسب اخر حاجه وصلنالها»: with the automatic transfer, «not on Apex» says
     // where the order stands on the transfer page (waiting for the cashier PC, stopped and why, taken by someone).
-    const where = app.transferWhere ? await app.transferWhere('talabat', m.rows.filter(o => o.accepted_at && !m.matches.get(o.id) && o.status !== 'CANCELLED').map(o => o.id)) : () => '';
+    // Karim 12-24: an order whose details never came has no acceptance time, so nobody was told and he found it himself. It counts from its arrival.
+    const waitingSince = o => o.accepted_at || (!parseJson(o.items, [])?.length && !['CANCELLED', 'REJECTED', 'NEW', 'PENDING'].includes(o.status) ? o.received_at || o.placed_at : null);
+    const where = app.transferWhere ? await app.transferWhere('talabat', m.rows.filter(o => waitingSince(o) && !m.matches.get(o.id) && o.status !== 'CANCELLED').map(o => o.id)) : () => '';
     for (const o of m.rows) {
       const store = o.store ? '\nالفرع: ' + storeName(o.store) : '', ref = o.id; // the short #code staff use; the long id only when there is no code
       // Written by the Marsad and Apex gave its number = entered, even while its row is not matched yet (12-24: 37 of 42 alerts said
       // «ولسه ماتضربش على Apex» and «اتسجل على Apex برقم 742» in the same message).
-      if (m.hasApex && !where.done?.(o.id) && o.accepted_at && !m.matches.get(o.id) && o.status !== 'CANCELLED' && now - o.accepted_at > TUNE.talabatNotEnteredMin * 60000 && now - o.accepted_at < 3 * 3600000)
-        out.push({ key: 'talabat:notEntered:' + o.id, kind: 'talabatNotEntered', target: 'online', text: '🛵 طلبات | ⚠️ أوردر اتقبل على طلبات ولسه ماتضربش على Apex\n' + talabatReference(o) + store + '\nاتقبل الساعة ' + clock(o.accepted_at) + '، وبقاله ' + Math.round((now - o.accepted_at) / 60000) + ' دقيقة' + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') + where(o.id) });
+      const since = waitingSince(o);
+      if (m.hasApex && !where.done?.(o.id) && since && !m.matches.get(o.id) && o.status !== 'CANCELLED' && now - since > TUNE.talabatNotEnteredMin * 60000 && now - since < 3 * 3600000)
+        out.push({ key: 'talabat:notEntered:' + o.id, kind: 'talabatNotEntered', target: 'online', text: '🛵 طلبات | ⚠️ أوردر ' + (o.accepted_at ? 'اتقبل على طلبات' : 'وصل على طلبات من غير تفاصيل') + ' ولسه ماتضربش على Apex\n' + talabatReference(o) + store + '\n' + (o.accepted_at ? 'اتقبل' : 'وصل') + ' الساعة ' + clock(since) + '، وبقاله ' + Math.round((now - since) / 60000) + ' دقيقة' + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') + where(o.id) + (o.accepted_at ? '' : '\nافتحه على طلبات، ودوس «أنا هسجله بإيدي» في صفحة التحويل وسجله، واكتب الهاشتاج جنب الاسم') });
       if (cancelReady(o) && now - o.cancelled_at < 3 * 3600000) {
         const match = m.matches.get(o.id), apex = apexOrderNumber(match);
         out.push({ key: 'talabat:cancel:' + o.id + (apex ? '' : ':online'), kind: 'talabatCancel', target: apex ? 'branches' : 'online', branch: match?.branch || o.store || null, text: '🛵 طلبات | ❌ أوردر اتلغى على طلبات\n' + (apex ? 'رقم أوردر Apex: #' + apex : talabatReference(o)) + store + '\nاتلغى الساعة ' + clock(o.cancelled_at) + (o.cancel_owner ? '\nالإلغاء على: ' + o.cancel_owner : '') + (o.cancel_reason ? '\nالسبب: ' + o.cancel_reason : '') + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') +
