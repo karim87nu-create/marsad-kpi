@@ -187,7 +187,10 @@ function setup(app) {
       const prior = priorRows.get(id), meta = prior;
       const observed = ms(o.observedAt);
       if (o.observedAt && (!observed || observed > now + 300000)) continue;
-      if (meta?.observed_at && (!observed || observed < meta.observed_at)) continue;
+      // Karim 12-24 (#4124…#4130 had only a code): a live screen's details carry no reading time, so once Order History had seen the order they
+      // were thrown away and the screen never sent them again. They still fill an order that has no dishes or no phone; a status is never taken so.
+      const fills = !o.observedAt && !o.status && o.detail && !ctx.body?.history && (!parseJson(prior?.items, [])?.length || !parseJson(prior?.profile, {})?.phone);
+      if (meta?.observed_at && !fills && (!observed || observed < meta.observed_at)) continue;
       const incoming = talabatStatus(o.status);
       // The cancelled list read again: only what changed is written.
       if (ctx.body?.history && !o.detail && prior?.status === incoming && (!o.owner || prior.cancel_owner === o.owner) && (o.earnings == null || parseJson(prior.milestones, {})?.EARNINGS === o.earnings)) continue;
@@ -224,7 +227,7 @@ function setup(app) {
         orderWrites.push(db.prepare("INSERT INTO match_profiles (source, ref, data) SELECT 'talabat',?,? WHERE " + guard + " ON CONFLICT(source, ref) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(old), id, guardTime));
       }
       const previousItems = parseJson(prior?.items, []);
-      const incomingItems = Array.isArray(d?.items) ? d.items.slice(0, 60) : null;
+      const incomingItems = Array.isArray(d?.items) ? d.items.filter(x => x && typeof x === 'object').slice(0, 60) : null;
       // Karim 12-08 (#8512, #8516): a screen that reads the order from the page's look (no product ids) must never replace the same
       // order already read whole from the page's data (product ids, add-ons, prices). The earlier full read is kept as it was.
       const downgrade = !!incomingItems?.length && !incomingItems.some(x => x?.productId) && previousItems.some(x => x?.productId);
@@ -278,11 +281,13 @@ function setup(app) {
     const cancellationPending = "t.status = 'CANCELLED' AND (t.cancelled_at IS NULL OR NULLIF(TRIM(t.store),'') IS NULL OR NULLIF(TRIM(t.cancel_owner),'') IS NULL OR NULLIF(TRIM(t.cancel_reason),'') IS NULL)";
     // Only Order History can open an order: a live screen's push neither asks for one nor uses up its five tries (12-24: 8 of the 11
     // cancelled orders of 23 December were given up without ever being opened).
+    // Today's only: the past days' cancellations are read by their own job (12-24: the month's 468 filled this list, and the live orders waiting
+    // for their details were not opened). An order still to be made comes before a cancelled one.
     const history = list.some(o => o && (o.listAt || o.placedAt || o.status));
     const want = !history || ctx.body?.history ? [] : await db.prepare(`SELECT t.id FROM talabat_orders t LEFT JOIN order_ingest i ON i.source = 'talabat' AND i.ref = t.id
-      WHERE t.updated_at >= ? AND (((${cancellationPending}) AND COALESCE(i.detail_attempts,0) < 5 AND COALESCE(i.detail_retry_at,0) <= ?)
-      OR (t.status IS NOT 'CANCELLED' AND t.day = ? AND (t.detail_at IS NULL OR (t.status NOT IN ('COMPLETED','REJECTED','DELIVERED','PICKED UP') AND t.detail_at < ?))))
-      ORDER BY t.status = 'CANCELLED' DESC, t.detail_at IS NOT NULL, t.placed_at DESC LIMIT 4`).all(now - 12 * 3600000, now, businessDay(now), now - 60000);
+      WHERE t.updated_at >= ? AND t.day = ? AND (((${cancellationPending}) AND COALESCE(i.detail_attempts,0) < 5 AND COALESCE(i.detail_retry_at,0) <= ?)
+      OR (t.status IS NOT 'CANCELLED' AND (t.detail_at IS NULL OR (t.status NOT IN ('COMPLETED','REJECTED','DELIVERED','PICKED UP') AND t.detail_at < ?))))
+      ORDER BY (t.status IS NOT 'CANCELLED' AND t.detail_at IS NULL) DESC, t.status = 'CANCELLED' DESC, t.detail_at IS NOT NULL, t.placed_at DESC LIMIT 4`).all(now - 12 * 3600000, businessDay(now), now, now - 60000);
     // Retry only requested incomplete cancellations, bounded and persisted across restarts.
     if (want.length) await db.batch(want.map(({ id }) => db.prepare(`INSERT INTO order_ingest (source,ref,detail_attempts,detail_retry_at,updated_at)
       SELECT 'talabat',id,1,?,? FROM talabat_orders WHERE id=? AND status='CANCELLED'
