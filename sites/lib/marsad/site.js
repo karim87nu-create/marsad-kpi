@@ -1,3 +1,4 @@
+import { channelOf } from './site-channel.js';
 import { TUNE, prepStart } from './tune.js';
 import { withDeliveryPlaces } from './delivery-fields.js';
 import { wheelPrizeLabel } from './site-items.js';
@@ -279,6 +280,7 @@ function setup(app) {
       const cancelled = siteCancelled(status, label);
       const done = !cancelled && siteDelivered(stage, status, label);
       const old = olds.get(id) || null;
+      if (!old) { const via = channelOf(o.customer?.note, id); if (via) writes.push(db.prepare('INSERT OR IGNORE INTO site_channels (id, via) VALUES (?, ?)').bind(id, via)); }
       const assigned = Number(o.branchAssignedAt) > 1e9 ? Number(o.branchAssignedAt) * 1000 : null;
       const scheduledAt = scheduledOrderAt(o, created) || old?.scheduled_at || null;
       const scheduled = isScheduledOrder(o) || !!scheduledAt || !!old?.scheduled ? 1 : 0;

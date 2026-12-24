@@ -8,6 +8,8 @@ import { parseJson } from './order-match.js';
 import { apexReportCancelOwner } from './cancels.js';
 import { branchName } from './cs.js';
 import { setupComplaintPerformance } from './complaint-performance.js';
+import { siteNo, siteVia } from './site-channel.js';
+import { closingTimes } from './branch-closures.js';
 import { reclassifySales } from './sales-platform.js';
 import { BRANCHES as TALABAT_BRANCHES } from './stock.js';
 import { APEX_NAMES } from './menu-seed.js';
@@ -50,7 +52,7 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-const BUILT = 2;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+const BUILT = 3;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
 // Talabat's reasons for what it charges to the restaurant, in the words of the sheets.
 const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (العميل لغى)'], [/spilled/i, 'انسكاب الأكل'], [/wrong order|delivered incorrectly/i, 'أوردر غلط وصل للعميل'], [/missing/i, 'صنف ناقص'], [/item.*(?:unavailable|out of stock)|not available/i, 'صنف غير متوفر'],
   [/closed/i, 'الفرع مقفول'], [/too busy/i, 'الفرع مشغول'], [/unable to (?:find|reach)|unable to find or reach/i, 'العميل مش موجود أو مبيردش'], [/change of mind/i, 'العميل غيّر رأيه'], [/incorrect address/i, 'عنوان غلط من العميل'], [/duplicate order/i, 'أوردر متكرر من العميل'],
@@ -73,19 +75,14 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
   for (const s of full?.sales || []) B(s.branch).sales.push({ kind: s.kind, pay: s.pay, trans: s.trans, orders: s.orders, sales: r2(s.sales), discounts: r2(s.discounts) });
   // Offers: Talabat's offer lines («عرض … طلبات», each one), the website's orders with an offer (Karim's sheets).
   const online = full?.online || [];
-  const via = new Map();
-  const siteIds = online.filter(o => o.kind === 'الموقع' && /^\d+$/.test(String(o.tag || ''))).map(o => Number(o.tag));
-  for (let i = 0; i < siteIds.length; i += 90) {
-    const part = siteIds.slice(i, i + 90);
-    for (const r of await db.prepare('SELECT id, via FROM site_channels WHERE id IN (' + part.map(() => '?').join(',') + ')').all(...part).catch(() => [])) via.set(r.id, r.via);
-  }
+  const via = await siteVia(db, online.filter(o => o.kind === 'الموقع').map(o => siteNo(o.tag, o.customer?.name)));
   const written = await offersFromJobs(db, day, online);
   for (const o of online) {
     const items = written?.get(String(o.no)) || (o.items || []).filter(Boolean), b = B(o.branch);
     if (o.kind === 'طلبات') b.offers.talabat += items.filter(i => /عرض/.test(i.name) && /طلبات/.test(i.name)).reduce((n, i) => n + (Number(i.qty) || 0), 0);
     if (o.kind === 'الموقع') {
       if (items.some(i => /عرض/.test(i.name) || /موقع/.test(i.name))) b.offers.site++;
-      const v = String(via.get(Number(o.tag)) || '');
+      const v = String(via.get(siteNo(o.tag, o.customer?.name)) || '');
       b.site[/rest-api|app/i.test(v) ? 'app' : /checkout|store-api|admin/i.test(v) ? 'web' : 'other']++;
     }
   }
@@ -96,8 +93,7 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
     const nm = String(c.customer?.name || ''), src = c.kind !== 'Hotline' ? null : /وات?س|whats/i.test(nm) ? 'whatsapp' : /بيدج|بيج|فيس|page|facebook/i.test(nm) ? 'page' : null;
     return { no: c.no, sn: c.sn, kind: c.kind, src, branch: c.branch, amount: r2(c.amount), at: c.at, reason: c.reasonName || c.reason || null, area: String(c.area || det[c.no]?.loc || places.get(Number(job?.loc)) || '').replace(/\.$/, '') || null }; });
   // Talabat's closing time: the last time each branch closed or went busy that day.
-  const closes = await db.prepare('SELECT branch, name, outlet, started_at FROM talabat_closures WHERE day = ? ORDER BY started_at').all(day).catch(() => []);
-  const closedAt = {}; for (const c of closes) closedAt[c.branch || c.name || c.outlet] = c.started_at;
+  const closedAt = closingTimes(await db.prepare('SELECT branch, name, outlet, state, started_at, ended_at FROM talabat_closures WHERE day = ? ORDER BY started_at').all(day).catch(() => []), day, now, c => c.branch || c.name || c.outlet);
   return { v: BUILT, day, linked: !!full, calls, hotline: full?.totals?.kinds?.Hotline ?? null, orders: full?.totals?.orders ?? null, sales: full ? r2(full.totals?.sales) : null, branches: [...branches.values()], cancels, closedAt };
 }
 
@@ -155,15 +151,11 @@ function setup(app) {
     if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
     // 12-16 (Karim: «كل ارقامنا المفروض من ابيكس»): the orders of each platform, the ratio's denominator, are Apex's — Talabat's and the
     // site's orders as the day's Apex report counts them; the website orders only say app or web (the website's own record of the channel).
-    const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.tag') AS tag
+    const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.tag') AS tag, json_extract(o.value, '$.customer.name') AS name
       FROM orders_days d, json_each(d.data, '$.online') o WHERE d.day BETWEEN ? AND ? AND json_extract(o.value, '$.kind') = 'الموقع'`).all(from, to).catch(() => []);
-    const viaOf = new Map(), siteIds = [...new Set(siteRows.map(r => String(r.tag || '')).filter(t => /^\d+$/.test(t)).map(Number))];
-    for (let i = 0; i < siteIds.length; i += 90) {
-      const part = siteIds.slice(i, i + 90);
-      for (const r of await db.prepare('SELECT id, via FROM site_channels WHERE id IN (' + part.map(() => '?').join(',') + ')').all(...part).catch(() => [])) viaOf.set(r.id, r.via);
-    }
+    const viaOf = await siteVia(db, siteRows.map(r => siteNo(r.tag, r.name)));
     const siteApp = new Map();   // day|branch → how many of the site's orders came from the app
-    for (const r of siteRows) if (/rest-api|app/i.test(String(viaOf.get(Number(r.tag)) || ''))) siteApp.set(r.day + '|' + r.branch, (siteApp.get(r.day + '|' + r.branch) || 0) + 1);
+    for (const r of siteRows) if (/rest-api|app/i.test(String(viaOf.get(siteNo(r.tag, r.name)) || ''))) siteApp.set(r.day + '|' + r.branch, (siteApp.get(r.day + '|' + r.branch) || 0) + 1);
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
       db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
         FROM talabat_orders t LEFT JOIN cancel_owners o ON o.key = 'talabat:' || t.id
@@ -177,6 +169,7 @@ function setup(app) {
       db.prepare(`SELECT day, json_extract(data, '$.branches') AS branches, json_extract(data, '$.cancels') AS cancels, json_extract(data, '$.locations') AS locations FROM orders_days WHERE day BETWEEN ? AND ?`).all(from, to),
       db.prepare("SELECT day, ref, owner FROM cancel_owners WHERE source = 'apex' AND day BETWEEN ? AND ?").all(from, to),
     ]);
+    const cancelVia = await siteVia(db, siteCancels.filter(x => !x.via).map(x => x.id)); for (const x of siteCancels) x.via ||= cancelVia.get(Number(x.id)) || null;
     const talBranch = x => branchName(TALABAT_BRANCHES.find(b => b.outlet.split(';').at(-1) === String(x.vendor_id || '').split(';').at(-1))?.name || x.store);
     const sitePlatform = x => /rest-api|app/i.test(x.via || '') ? 'APP' : 'WEB';
     const platformTotals = [
@@ -230,8 +223,9 @@ function setup(app) {
     }
     const dates = new Map();
     for (let day = from; day <= to; day = addDays(day, 1)) dates.set(day, { day, closedAt: {} });
-    const closures = await db.prepare('SELECT day, branch, name, outlet, started_at FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at').all(from, to);
-    for (const row of closures) dates.get(row.day).closedAt[talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet })] = row.started_at;
+    const closures = await db.prepare('SELECT day, branch, name, outlet, state, started_at, ended_at FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at').all(from, to), closedBy = new Map();
+    for (const row of closures) (closedBy.get(row.day) || closedBy.set(row.day, []).get(row.day)).push(row);
+    for (const [day, rows] of closedBy) dates.get(day).closedAt = closingTimes(rows, day, ctx.now, row => talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet }));
     return { days: [...dates.values()], talabatUnread: await unreadDays(from, to), ratingSnapshots, list: list.sort((a, b) => b.day.localeCompare(a.day) || (b.at || '').localeCompare(a.at || '')), platformTotals };
   });
   app.route('GET', '/api/reports/sales', async ctx => {

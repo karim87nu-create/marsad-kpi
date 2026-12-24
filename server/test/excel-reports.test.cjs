@@ -51,3 +51,68 @@ test('the QA and the orders sheets do not make the server work out calls they do
     await admin('GET', '/api/reports/days?from=2026-12-23&to=2026-12-23'); assert.ok(heavy > 0);
   } finally { await t.close(); }
 });
+
+// Karim 12-25: «تقسيم اوردرات الويب والابلكيشن».
+test('a website order is the app\'s or the website\'s by the line the website writes in its note', async () => {
+  const { channelOf } = await import('../src/site-channel.js');
+  assert.equal(channelOf('مصدر الطلب: موقع الدهان الجديد', 34000), 'checkout');
+  assert.equal(channelOf('الأكل سخن | مصدر الطلب: موقع الدهان الجديد', 34000), 'checkout');
+  assert.equal(channelOf('مصدر الطلب: تطبيق الدهان', 34000), 'app');
+  assert.equal(channelOf('', 34000), 'app'); assert.equal(channelOf('موعد التوصيل: اليوم - 9:00 مساءً', 34000), 'app');
+  const { siteNo } = await import('../src/site-channel.js');
+  assert.deepEqual([siteNo('34001', null), siteNo(null, 'محمد/موقع/كاش/#33149'), siteNo(null, 'أحمد/موقع/مدفوع'), siteNo(null, 'مصطفى/موقع/#33')], [34001, 33149, null, null]);
+  assert.equal(channelOf('', 30000), null, 'before the line began nothing tells them apart');
+  const { cairoToUtc } = await import('../src/time.js');
+  const t = await start({ at: cairoToUtc(2026, 12, 24, 14, 0, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/talabat/token')).body, raw = t.app.db.raw, sec = Math.floor(t.clock.now / 1000);
+    const o = (id, note) => ({ id, number: String(id), status: 'app-preparing', statusLabel: 'جاري التنفيذ', createdAt: sec - 600, stage: 1, branchId: 'tagamoa-cloud', branchName: 'التجمع', branchAssignedAt: sec - 500, fulfillment: 'delivery', total: 100, paymentMethod: 'كاش عند الاستلام', customer: { name: 'س', phone: '01000000000', address: 'ش', note }, financial: { rows: [], total: 100, onlinePaid: 0, due: 100, dueLabel: 'المطلوب تحصيله' }, items: [] });
+    const orders = [o(34001, 'كلام طويل '.repeat(70) + '\nمصدر الطلب: موقع الدهان الجديد'), o(34002, '')];
+    assert.equal((await t.call('POST', '/api/site/panel', { headers: { 'x-talabat-token': token }, body: { board: 'central', orders } })).status, 200);
+    assert.deepEqual(raw.prepare('SELECT id, via FROM site_channels ORDER BY id').all().map(x => ({ ...x })), [{ id: 34001, via: 'checkout' }, { id: 34002, via: 'app' }]);
+    // Orders read before 12-25: from the order the panel gave.
+    raw.prepare('DELETE FROM site_channels').run();
+    raw.prepare("INSERT INTO match_profiles (source, ref, data) VALUES ('site', '34003', ?)").run(JSON.stringify({ customer: { name: 'قديم' } }));
+    const { siteVia } = await import('../src/site-channel.js');
+    const via = await siteVia(t.app.db, ['34002', 34003, 'x']);
+    assert.deepEqual([...via], [[34002, 'app']], 'an order the panel did not give says nothing');
+  } finally { await t.close(); }
+});
+
+// Karim 12-25: «وقت غلق الفروع».
+test('the closing time is when the branch closed for the night, not the last of the screens\' disagreements or a stop in the day', async () => {
+  const { closingTimes } = await import('../src/branch-closures.js'), { cairoToUtc } = await import('../src/time.js');
+  const at = (h, m, s = 0) => cairoToUtc(2026, 12, h < 9 ? 24 : 23, h, m, s), row = (branch, state, a, b) => ({ branch, state, started_at: a, ended_at: b });
+  const night = b => [row(b, 'OUTSIDE_SCHEDULE', at(2, 0, 48), at(2, 1, 18)), row(b, 'OUTSIDE_SCHEDULE', at(2, 1, 52), at(2, 2, 41)), row(b, 'CHECKIN', at(2, 2, 46), at(8, 59))];
+  const rows = [row('ن', 'CLOSED', at(20, 45), at(20, 57)), row('ن', 'CHECKOUT', at(1, 15), at(2, 0, 48)), ...night('ن'), row('ت', 'CLOSED', at(23, 47), at(23, 48))];
+  const now = cairoToUtc(2026, 12, 24, 14, 0), got = closingTimes(rows, '2026-12-23', now, r => r.branch);
+  assert.deepEqual(got, { 'ن': at(2, 0, 48) }, 'a branch with only a stop in the day has no closing time');
+  // The day still running: stopped now at 9 م is not the closing; closed at 2 is.
+  assert.deepEqual(closingTimes([row('ن', 'CLOSED', at(21, 0), null)], '2026-12-23', at(21, 30), r => r.branch), {});
+  assert.deepEqual(closingTimes([row('ن', 'OUTSIDE_SCHEDULE', at(2, 0), null)], '2026-12-23', at(2, 30), r => r.branch), { 'ن': at(2, 0) });
+});
+test('a screen whose page is behind does not close and open the branch every minute', async () => {
+  const { cairoToUtc } = await import('../src/time.js');
+  const t = await start({ at: cairoToUtc(2026, 12, 24, 20, 0, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/talabat/token')).body;
+    const say = async (id, state) => { await t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes: [], availability: [{ outlet: '760858', name: 'التجمع', state, raw: { state } }], screen: { id, version: '3.1.100', kind: 'main', live: 0 } } }); t.advance(20000); };
+    const list = () => t.app.db.raw.prepare('SELECT state, ended_at FROM talabat_closures ORDER BY id').all(), told = () => t.app.db.raw.prepare("SELECT COUNT(*) n FROM telegram_log WHERE kind = 'talabatClosed'").get().n;
+    await say('aaaa', 'OPEN'); await say('bbbb', 'OPEN'); assert.equal(list().length, 0);
+    await say('aaaa', 'CLOSED');                                              // it saw the branch close: at once
+    for (let i = 0; i < 6; i++) { await say('bbbb', 'OPEN'); await say('aaaa', 'CLOSED'); }
+    assert.equal(list().length, 1); assert.equal(list()[0].ended_at, null); assert.equal(told(), 1, 'one message, not one a minute');
+    await say('bbbb', 'CLOSED'); await say('aaaa', 'OPEN');                   // opened again: at once
+    for (let i = 0; i < 4; i++) { await say('bbbb', 'CLOSED'); await say('aaaa', 'OPEN'); }
+    assert.equal(list().length, 1); assert.ok(list()[0].ended_at); assert.equal(told(), 2);
+    // The other screen is gone: the one left is believed.
+    t.advance(5 * 60000); await say('bbbb', 'CLOSED'); assert.equal(list().length, 2);
+    // «CHECKOUT» then the closing: the closing has its own time.
+    await say('bbbb', 'OPEN'); await say('bbbb', 'CHECKOUT'); await say('bbbb', 'OUTSIDE_SCHEDULE');
+    assert.deepEqual(list().slice(-2).map(x => x.state), ['CHECKOUT', 'OUTSIDE_SCHEDULE']); assert.ok(list().at(-2).ended_at);
+  } finally { await t.close(); }
+});
+test('the comments workbook holds the reviews the extension read, not what was typed by hand', async () => {
+  const { sheets } = await run('customerService', () => ({ entries: [{ id: 7, day: '2026-12-23', platform: 'طلبات', branch: 'التجمع', complaint: 'بارد' }], platformFeedback: [{ day: '2026-12-23', platform: 'طلبات', branch: 'التجمع', orderNo: '5', rating: 1, comment: 'وحش' }] }));
+  assert.equal(sheets[0].rows.slice(6).length, 1); assert.equal(sheets[0].rows.at(-1)[1], 'وحش');
+});

@@ -108,6 +108,7 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
     db.prepare('INSERT INTO site_cancel_notes (site_id, reason, at) VALUES (?, ?, ?)').run(10001, 'تم الإلغاء من قبل الفرع: الصنف غير متاح', t.clock.now);
     db.prepare('INSERT INTO site_ratings (order_id,rating,comment,at) VALUES (?,?,?,?)').run(10001, 2, 'تقييم من الموقع', t.clock.now);
     await admin('POST', '/api/cs', { day: '2026-11-14', platform: 'طلبات', branch: 'مدينة نصر', orderNo: '10001', rating: 5, action: 'تمت المتابعة' });
+    await admin('POST', '/api/cs', { day: '2026-11-14', platform: 'الكول سنتر', branch: 'التجمع', complaint: 'الأكل بارد', action: 'اعتذار' });
     const lookup = '/api/cs/order?day=2026-11-14&no=10001&platform=';
     assert.equal((await admin('GET', lookup + encodeURIComponent('طلبات'))).body.order.platform, 'طلبات');
     assert.equal((await admin('GET', lookup + encodeURIComponent('الموقع'))).body.order.platform, 'الموقع');
@@ -155,8 +156,8 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
     assert.equal(summary[5][13].v, (22 * 60 + 30) / 1440, 'latest closure stays visible when the final day has none');
     assert.equal(summary[3][9].v, '', 'no reading in the period: empty');
     const comments = cancellationBook[4].rows;
-    assert.ok(comments.some(r => r[0] === 'تقييم من طلبات' && r[3] === 'تمت المتابعة' && r[5] === 'طلبات'));
-    assert.ok(comments.some(r => r[0] === 'تقييم من الموقع' && r[5] === 'الموقع'), 'separate platforms retain the same order ID');
+    // 12-25 (Karim: «ده بيتاخد من شيت خدمه العملاء.. مش التعليقات»): only the complaints customer service wrote, no customer's review.
+    assert.deepEqual(Array.from(comments.slice(2), r => [r[3], r[4], r[5], r[6]].join('|')), ['اعتذار|الأكل بارد|الكول سنتر|التجمع']);
     assert.ok(platform.list.some(r => r.orderNo === '10001' && r.platform === 'APP'));
     assert.equal(platform.list.find(r => r.orderNo === '11115').owner, null, 'contradictory Apex evidence remains unsettled');
     const rates = cancellationBook[2].rows;

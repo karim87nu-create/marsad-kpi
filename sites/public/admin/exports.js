@@ -249,14 +249,9 @@ window.MarsadExports = function MarsadExports(ctx) {
     }
     sheets.push({ name: 'وقت غلق طلبات والتقييم', widths: [10.4, 8.9, 10.1, 15.2, 19.3, 15.2], zoom: 130, rows: close });
     // «الكومنتات والشكاوي»: the date, then Karim's eight columns.
-    const manual = cs.entries || [], byId = new Map(manual.map(e => [e.id, e]));
-    const online = (cs.platformFeedback || []).filter(e => String(e.comment || '').trim());
-    const linked = new Set(online.map(e => e.followupId).filter(id => id != null));
-    const ent = [...manual.filter(e => !linked.has(e.id)), ...online.map(e => {
-      const followup = byId.get(e.followupId);
-      const notes = [e.comment, followup?.comment].filter(Boolean);
-      return { ...e, branch: e.branch || followup?.branch, comment: [...new Set(notes)].join('\n') };
-    })];
+    // Karim 12-25 «تقرير الشكاوي ده بيتاخد من شيت خدمه العملاء.. مش التعليقات»: the complaints customer service wrote (its sheet, or the page);
+    // the customers' reviews are the comments' own workbook («خدمة العملاء»).
+    const ent = (cs.entries || []).filter(e => String(e.complaint || '').trim());
     sheets.push({ name: 'الكومنتات والشكاوي', widths: [47.1, 28.9, 37.4, 87.1, 31.3, 35.1, 35.1, 47.3], zoom: 40, merges: ['A1:H1'], rows: [[{ v: state.to, t: 'date', s: 'mint', b: true, big: true }],
       ['الملاحظات', 'المنطقه', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه', 'الفرع', 'اسم العميل '].map(HM),
       ...ent.map(e => [e.comment, null, e.customer, e.action, e.complaint, e.platform, shortBranch(e.branch), null])] });
@@ -298,7 +293,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
     X().grid('الالغاءات ' + fileLabel(), sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
-    return [coverage, unreadNote(platforms.talabatUnread), incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة'].filter(Boolean).join(' · ');
+    return [coverage, unreadNote(platforms.talabatUnread), incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة', ent.length ? '' : 'مفيش شكاوى من شيت خدمة العملاء للفترة دي: ارفع الشيت من صفحة «العملاء والشكاوى»'].filter(Boolean).join(' · ');
   }
 
   const unreadNote = l => l?.length ? 'سجل طلبات لسه ماتقراش كامل لـ: ' + l.slice(0, 6).map(x => dmy(x.day).slice(0, 5) + (x.branches.length < 3 ? ' (' + x.branches.join('، ') + ')' : '')).join('، ') + (l.length > 6 ? ' و' + (l.length - 6) + ' أيام تانية' : '') : '';
@@ -353,9 +348,9 @@ window.MarsadExports = function MarsadExports(ctx) {
       return { name, widths: [12, 44, 9, 12, 12, 14, 16, 30, 8], rows };
     };
     const sourced = cs.platformFeedback || [];
-    const linked = new Set(sourced.map(e => e.followupId).filter(Boolean));
-    const by = p => [...sourced.filter(e => e.platform === p),
-      ...cs.entries.filter(e => e.platform === p && !linked.has(e.id) && (e.complaint || e.action || e.comment)).map(e => ({ ...e, rating: null }))];
+    // Karim 12-25: the comments come from the extension's reading only; a complaint customer service wrote is in the complaints sheet
+    // (what was done with the customer stays beside his own comment).
+    const by = p => sourced.filter(e => e.platform === p);
     X().grid('خدمة العملاء ' + fileLabel(), [sheetOf('طلبات', by('طلبات')), sheetOf('الموقع', by('الموقع'))]);
     return by('طلبات').length + by('الموقع').length ? '' : 'مفيش تقييمات للفترة دي';
   }
