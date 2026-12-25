@@ -8,7 +8,8 @@ import { parseJson } from './order-match.js';
 import { entrySignature } from './reviews.js';
 
 const KINDS = ['ordersLate', 'ordersCancel', 'ordersComment', 'ordersDiscount', 'ordersEntry', 'ordersEntryLate', 'ordersStale'];
-const STALE_MS = 3 * 60000, CHECK_MS = 60000;
+// Karim 12-26: a reading comes every ~2 minutes at the rush, so one lost reading passed 3 minutes and was announced as a stop.
+const STALE_MS = 10 * 60000, CHECK_MS = 60000;
 // Which group: delays leaving the branch and all cancellations go to the branch managers.
 const BRANCH_KINDS = new Set(['ordersLate', 'ordersCancel']);
 const DELAY_KINDS = new Set(['ordersLate', 'ordersEntryLate']);

@@ -59,8 +59,15 @@ test('orders: a switched-off kind is logged but not sent; the monitor stopping i
     await push(payload({ alerts: [{ key: 'disc:9', kind: 'ordersDiscount', text: 'خصم' }, { key: 'late:9', kind: 'ordersLate', text: 'تأخير' }] }));
     const rows = await t.app.db.prepare("SELECT kind, sent_at, target FROM telegram_log WHERE kind LIKE 'orders%' ORDER BY kind").all();
     assert.deepEqual(rows.map(r => [r.kind, r.sent_at != null, r.target]), [['ordersDiscount', true, 'online'], ['ordersLate', false, 'branches']]);
-    // 4 minutes of silence during operating hours (12:00 Cairo): one "stopped" alert.
-    t.advance(4 * 60000);
+    const stops = async () => (await t.app.db.prepare("SELECT key FROM telegram_log WHERE key LIKE 'orders:stale:%'").all()).length;
+    // One lost reading (5 minutes, 12-26 at midnight) is not a stop: no message, and no «back» either.
+    t.advance(5 * 60000);
+    await admin('GET', '/api/orders/token');
+    assert.equal(await stops(), 0);
+    await push(payload());
+    assert.equal((await t.app.db.prepare("SELECT COUNT(*) n FROM telegram_log WHERE kind = 'ordersStale'").get()).n, 0);
+    // 11 minutes of silence during operating hours: one "stopped" alert.
+    t.advance(11 * 60000);
     await t.call('GET', '/health');            // health is answered before routes, so use a routed request
     await admin('GET', '/api/orders/token');
     t.advance(61000);
