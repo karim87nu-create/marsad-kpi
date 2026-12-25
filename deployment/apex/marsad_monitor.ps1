@@ -1602,5 +1602,10 @@ while ($true) {
   if ((Get-Date).Hour -ge 9) { $script:compressDone = $false }
   if (-not $script:diskAt -or ((Get-Date) - $script:diskAt).TotalMinutes -ge 60) { $script:diskAt = Get-Date; Write-DiskStatus }
   try { $pt = Join-Path $here 'print_trace.txt'; if ((Test-Path $pt) -and (Get-Item $pt).Length -gt 5MB) { Move-Item $pt ($pt + '.old') -Force } } catch {}
-  if ($script:cycleSqlMs -ge 3000) { L "Apex slow (SQL sum=$($script:cycleSqlMs) ms) - next read in 3 minutes"; Start-Sleep -Seconds 180 } else { Start-Sleep -Seconds $PollSeconds }
+  # 12-26: one slow read (3-4 s) made it rest 3 minutes and Telegram said it stopped. It rests only when two reads in a row are slow;
+  # and a first failed push is tried again after 10 seconds, not a minute (a second failure waits the usual minute).
+  if ($script:cycleSqlMs -ge 3000) { $script:slowReads = [int]$script:slowReads + 1 } else { $script:slowReads = 0 }
+  if ($script:slowReads -ge 2) { L "Apex slow twice (SQL sum=$($script:cycleSqlMs) ms) - next read in 3 minutes"; Start-Sleep -Seconds 180 }
+  elseif ($script:pushFails -eq 1) { Start-Sleep -Seconds 10 }
+  else { Start-Sleep -Seconds $PollSeconds }
 }
