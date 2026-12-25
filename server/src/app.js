@@ -1,9 +1,9 @@
 // HTTP layer on the Fetch API (Request → Response), so the same app runs under Node and on Cloudflare.
-import { createSigner, createLimiter, hashPassword, randomToken } from './security.js';
+import { createSigner, createLimiter, hashPassword, randomToken, sha256 } from './security.js';
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-12-26.2';
+const BUILD = '2026-12-26.3';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -115,7 +115,10 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
       // 12-16 (security review): the errors and the slowest statements are for the admin only, not for anyone who knows the address.
       let who = null;
       try { await app.init(); who = await app.adminFromHeader({ header: n => String(request.headers.get(n) || ''), ip: String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || ip).split(',')[0].trim(), now: now() }); } catch {}
-      if (!who || who.role === 'cs') return send(401, { error: 'كلمة المرور غير صحيحة أو انتهى الدخول' });
+      // 12-26: the admin (or whoever has the settings permission), and the cashier PC with its own key.
+      const key = who ? '' : String(request.headers.get('x-orders-token') || ''), kept = key ? (await db.prepare("SELECT value FROM settings WHERE key = 'orders_token_hash'").get())?.value : null;
+      if (!who && !(kept && sha256(key) === kept)) return send(401, { error: 'كلمة المرور غير صحيحة أو انتهى الدخول' });
+      if (who && !(who.perms ? who.perms.includes('settings') : who.role === 'admin')) return send(403, { error: 'مش عندك صلاحية تشوف سجل الأخطاء' });
       let slow = []; try { slow = JSON.parse((await db.prepare("SELECT value FROM settings WHERE key = 'slow_requests'").get())?.value || '[]'); } catch {}
       return send(200, { build: BUILD, since: startedAt, errors: recentErrors, slow, heaviest: db.heaviest ? db.heaviest() : null, transferBuilds: app.transferBuildStats ? app.transferBuildStats() : null });
     }

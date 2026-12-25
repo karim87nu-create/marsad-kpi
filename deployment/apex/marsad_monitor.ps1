@@ -169,7 +169,7 @@ function Note-ServerError($err, [string]$what) {
   if ($script:healthAt -and ((Get-Date) - $script:healthAt).TotalMinutes -lt 5) { return }
   $script:healthAt = Get-Date
   try {
-    $h = Invoke-WebRequest -UseBasicParsing -Uri "$ServerUrl/api/health/errors" -TimeoutSec 15
+    $h = Invoke-WebRequest -UseBasicParsing -Uri "$ServerUrl/api/health/errors" -Headers @{ 'x-orders-token' = $OrdersKey } -TimeoutSec 15
     Set-Content (Join-Path $here 'health_errors.txt') ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "`r`n" + $h.Content) -Encoding UTF8
   } catch {}
 }
@@ -1538,7 +1538,7 @@ while ($true) {
       if ($free -ne $null -and $free -lt $MinFreeGb) { throw "المساحة الفاضية على الجهاز $free جيجا بس (أقل من $MinFreeGb) — النسخة اتأجلت" }
       [void](New-Item -ItemType Directory -Force -Path $bdir)
       $hdr = @{ 'x-orders-token' = $OrdersKey }
-      $grow = @('events', 'history_calls', 'audit', 'telegram_log', 'live_snapshots', 'employee_sessions', 'learning_evidence', 'order_ingest')
+      $grow = @('events', 'history_calls', 'audit', 'telegram_log', 'live_snapshots', 'learning_evidence')   # 12-26: employee_sessions and order_ingest change after they are copied: whole, every night
       $curFile = Join-Path $here 'backups\cursor.json'
       $cursor = @{}; if (Test-Path $curFile) { (Get-Content $curFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $cursor[$_.Name] = [int64]$_.Value } }
       $tabs = (Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/backup" -Headers $hdr -Body '{}' -ContentType 'application/json' -TimeoutSec 30).tables
@@ -1559,6 +1559,16 @@ while ($true) {
             $all = New-Object System.Collections.ArrayList
           }
         } while ($after)
+        # 12-26: a message is copied before it is sent; the last two days are read again with what became of them.
+        if ($tb -eq 'telegram_log') {
+          $rec = New-Object System.Collections.ArrayList; $ra = 0
+          do {
+            $rr = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/backup" -Headers $hdr -Body ((@{ table = $tb; after = $ra; sinceDays = 2 }) | ConvertTo-Json -Compress) -ContentType 'application/json' -TimeoutSec 60
+            foreach($row in $rr.rows){ [void]$rec.Add($row) }
+            $ra = $rr.next
+          } while ($ra)
+          Write-Gz (Join-Path $bdir 'telegram_log_recent.json.gz') (@($rec) | ConvertTo-Json -Depth 6 -Compress)
+        }
         if (-not $isGrow) { Write-Gz (Join-Path $bdir ($tb + '.json.gz')) (@($all) | ConvertTo-Json -Depth 6 -Compress) }
       }
       Set-Content -Path (Join-Path $bdir 'done.txt') -Value (Get-Date).ToString('s')

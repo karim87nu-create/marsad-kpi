@@ -24,7 +24,9 @@ function setup(app) {
     if (!table) return { tables: list };
     if (!list.includes(table)) fail(400, 'invalid_table');
     const after = Number(ctx.body?.after) || 0, page = PAGES[table] || PAGE;
-    const rows = await db.prepare(`SELECT rowid AS _rowid, * FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT ${page}`).all(after);
+    // sinceDays (12-26): a message is copied before it is sent and its row changes afterwards; the last days' rows are asked for again.
+    const since = table === 'telegram_log' && Number(ctx.body?.sinceDays) > 0 ? ctx.now - Math.min(7, Number(ctx.body.sinceDays)) * 86400000 : 0;
+    const rows = await db.prepare(`SELECT rowid AS _rowid, * FROM "${table}" WHERE rowid > ?${since ? ' AND created_at >= ' + Math.floor(since) : ''} ORDER BY rowid LIMIT ${page}`).all(after);
     const clean = table === 'settings' ? rows.filter(r => !SECRET.test(String(r.key || ''))) : rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET.test(k))));
     return { table, rows: clean, next: rows.length === page ? rows[rows.length - 1]._rowid : null };
   });

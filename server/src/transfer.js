@@ -1574,9 +1574,13 @@ function setup(app) {
     // The current mode is an execution instruction for the installed cashier writer.
     // Resume only a job frozen in that exact mode; a previous mode needs reconciliation,
     // not a new write or a retry in today's database.
-    const inFlight = await db.prepare("SELECT source, ref, payload FROM transfer_jobs WHERE state = 'auto_sending' AND json_extract(payload, '$.db') = ? ORDER BY at LIMIT 8").all(mode);
+    const me = String(ctx.header('x-apex-writer-id') || '').slice(0, 60);
+    const inFlight = await db.prepare("SELECT source, ref, payload, at, result FROM transfer_jobs WHERE state = 'auto_sending' AND json_extract(payload, '$.db') = ? ORDER BY at LIMIT 8").all(mode);
     for (const stuck of inFlight) {
       if (!await sourceCanTransfer(db, stuck.source, stuck.ref)) continue;
+      // 12-26: the job in one PC's hands is not given to another one asking meanwhile; after 5 minutes of silence it may be taken over.
+      const holder = parseJson(stuck.result, {})?.writer;
+      if (me && holder && holder !== me && ctx.now - stuck.at < 5 * 60000) return { mode, job: null };
       return { mode, job: { ...parseJson(stuck.payload, {}), resume: true } };
     }
     const j = await db.prepare("SELECT source, ref, payload FROM transfer_jobs WHERE state = 'auto_pending' ORDER BY at LIMIT 1").get();
@@ -1587,7 +1591,7 @@ function setup(app) {
       }
       const job = parseJson(j.payload, {});
       if (job.db !== mode) { await db.prepare("UPDATE transfer_jobs SET state = 'auto_failed', result = ? WHERE source = ? AND ref = ?").run(JSON.stringify({ ok: false, error: 'وضع التحويل اتغير؛ ابعته تاني' }), j.source, j.ref); return { mode, job: null }; }
-      const r = await handoffPending(db, j.source, j.ref, 'auto_pending', ctx.now);
+      const r = await handoffPending(db, j.source, j.ref, 'auto_pending', ctx.now, { mode, writer: me });
       return { mode, job: r.changes ? job : null };
     }
     // A known pre-connection failure is safe to retry: no order could have been written.
@@ -1600,7 +1604,7 @@ function setup(app) {
       }
       const retryJob = parseJson(retry.payload, {});
       if (retryJob.db !== mode) { await db.prepare("UPDATE transfer_jobs SET state = 'auto_failed', result = ? WHERE source = ? AND ref = ?").run(JSON.stringify({ ok: false, error: 'وضع التحويل اتغير؛ ابعته تاني' }), retry.source, retry.ref); return { mode, job: null }; }
-      const claimed = await handoffPending(db, retry.source, retry.ref, 'auto_retry_pending', ctx.now);
+      const claimed = await handoffPending(db, retry.source, retry.ref, 'auto_retry_pending', ctx.now, { mode, writer: me });
       if (claimed.changes) return { mode, job: { ...retryJob, resume: true } };
     }
     // Recover connection failures already shown to the team before this retry was deployed.

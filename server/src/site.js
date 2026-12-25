@@ -281,6 +281,9 @@ function setup(app) {
       const cancelled = siteCancelled(status, label);
       const done = !cancelled && siteDelivered(stage, status, label);
       const old = olds.get(id) || null;
+      // 12-26: a reading older than the one that closed the order (another screen sending late) never opens it again.
+      const acted = Number(o.lastActionAt) > 1e9 ? Number(o.lastActionAt) * 1000 : null;
+      if (old && acted && acted < Number(old.modified_at) && !cancelled && !done && (EXCLUDED.has(old.status) || old.status === 'completed')) continue;
       if (!viaKept.has(id) && (!old || o.appNote || o.appChecked === true)) { const via = channelOf(o.customer?.note, id, o.appNote, o.appChecked === true); if (via) { if (viaKept.size > 3000) viaKept.clear(); viaKept.add(id); } if (via) writes.push(db.prepare('INSERT OR IGNORE INTO site_channels (id, via) VALUES (?, ?)').bind(id, via)); }
       const assigned = Number(o.branchAssignedAt) > 1e9 ? Number(o.branchAssignedAt) * 1000 : null;
       const scheduledAt = scheduledOrderAt(o, created) || old?.scheduled_at || null;
@@ -321,7 +324,7 @@ function setup(app) {
         discount: minus.length ? Math.abs(minus.reduce((a, r) => a + num(r.amount), 0)) : 0, discountLines: minus.map(r => ({ text: String(r.label || '').slice(0, 80), amount: Math.abs(num(r.amount)) })),
         shipping: shipping || null, total: num(o.total), coupons: [], fees: [], note: String(o.customer?.note || '').slice(0, 500) || null };
       const pay = Array.isArray(f.rows) || !previousProfile.payment ? panelPay : previousProfile.payment;
-      const items = (Array.isArray(o.items) ? o.items : []).slice(0, 80).map(x => {
+      const read = (Array.isArray(o.items) ? o.items : []).slice(0, 80).map(x => {
         const details = Array.isArray(x?.details) ? x.details : [], price = num(x?.total);
         const gift = price === 0 && details.some(d => wheelPrizeLabel(d?.label));
         const choices = details.filter(d => !wheelPrizeLabel(d?.label)).slice(0, 20);
@@ -334,6 +337,7 @@ function setup(app) {
             return { name: (/^(?:الوزن|الحجم|الكمية|weight|size)$/i.test(label) ? value : (label ? label + ': ' : '') + value).slice(0, 160), price: 0 };
           }).filter(v => v.name) };
       });
+      const items = read.length ? read : previousProfile.items || [];   // a reading without the dishes keeps the ones already read
       const c = o.customer || {}, customer = customerOf({ name: String(c.name || '').slice(0, 120), phone: String(c.phone || '').slice(0, 30), address: panelAddress(o), area: panelArea(o) });
       const oldCustomer = previousProfile.customer || {};
       const delivery = { ...oldCustomer, ...Object.fromEntries(Object.entries(customer).filter(([, v]) => v)) };
@@ -549,7 +553,8 @@ function setup(app) {
     const day = businessDay(now), window = dayWindow(day);
     const rows = await db.prepare(`SELECT * FROM site_orders WHERE status NOT IN ('cancelled','failed','wallet-failed') AND delivered_at IS NULL
       AND ((created_at >= ? AND scheduled = 0) OR (scheduled_at >= ? AND scheduled_at < ? AND scheduled_at <= ?))`)
-      .all(now - OPEN_HOURS * 3600000, window.start, window.end, now);
+      // A set-time order is late when it has not left the prep limit (half an hour) before its time, as in the report: looked at from then on, not from its time.
+      .all(now - OPEN_HOURS * 3600000, window.start, window.end, now + TUNE.sitePrepMin * 60000);
     const c = await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get();
     let r = {}; try { r = JSON.parse(c?.rules || '{}'); } catch {}
     const list = [], clock = ms => new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
@@ -565,7 +570,7 @@ function setup(app) {
         list.push({ key: 'site:transfer:' + o.id, kind: 'siteTransfer', target: 'online', text: '🌐 الموقع | ⏳ أوردر وصل على الموقع ولسه ماتحوّلش لأي فرع\nرقم أوردر الموقع: #' + o.id + '\nوصل الساعة ' + clock(o.received_at) + '، وبقاله ' + Math.round((now - o.received_at) / 60000) + ' دقيقة' + more(o) + where(o.id) });
       if (o.fulfillment === 'delivery' && o.transfer_at && !o.out_at && now - prepStart(o.transfer_at, o.scheduled_at) > TUNE.sitePrepMin * 60000) {
         const apex = apexOrderNumber(mt.get(o.id));
-        list.push({ key: 'site:prep:' + o.id + (apex ? '' : ':online'), kind: 'sitePrep', target: apex ? 'branches' : 'online', branch: o.branch || null, text: '🌐 الموقع | 🟠 أوردر عدّى 30 دقيقة من التحويل ولسه ماخرجش للتوصيل\nالفرع: ' + (o.branch || 'غير معروف') + '\n' + (apex ? 'رقم أوردر Apex: #' + apex : 'رقم أوردر الموقع: #' + o.id) + '\nاتحوّل للفرع الساعة ' + clock(o.transfer_at) + '، وبقاله ' + Math.round((now - o.transfer_at) / 60000) + ' دقيقة' + more(o) });
+        list.push({ key: 'site:prep:' + o.id + (apex ? '' : ':online'), kind: 'sitePrep', target: apex ? 'branches' : 'online', branch: o.branch || null, text: '🌐 الموقع | 🟠 أوردر عدّى 30 دقيقة من التحويل ولسه ماخرجش للتوصيل\nالفرع: ' + (o.branch || 'غير معروف') + '\n' + (apex ? 'رقم أوردر Apex: #' + apex : 'رقم أوردر الموقع: #' + o.id) + '\nاتحوّل للفرع الساعة ' + clock(o.transfer_at) + '، وبقاله ' + Math.round((now - prepStart(o.transfer_at, o.scheduled_at)) / 60000) + ' دقيقة' + more(o) });
       }
     }
     // Each warning is answered when the order moves on: transferred, out for delivery, delivered, or cancelled.

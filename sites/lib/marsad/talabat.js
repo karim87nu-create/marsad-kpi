@@ -227,7 +227,11 @@ function setup(app) {
         orderWrites.push(db.prepare("INSERT INTO match_profiles (source, ref, data) SELECT 'talabat',?,? WHERE " + guard + " ON CONFLICT(source, ref) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(old), id, guardTime));
       }
       const previousItems = parseJson(prior?.items, []);
-      const incomingItems = Array.isArray(d?.items) ? d.items.filter(x => x && typeof x === 'object').slice(0, 60) : null;
+      const readItems = Array.isArray(d?.items) ? d.items.filter(x => x && typeof x === 'object').slice(0, 60) : null;
+      // 12-26: a reading without dishes, or one taken only for the missing phone (no reading time), never replaces dishes already read;
+      // only a fuller one (Talabat's product ids where there were none) does.
+      const keepItems = previousItems.length && (!readItems?.length || (fills && meta?.observed_at && !(readItems.some(x => x?.productId) && !previousItems.some(x => x?.productId))));
+      const incomingItems = keepItems ? null : readItems;
       // Karim 12-08 (#8512, #8516): a screen that reads the order from the page's look (no product ids) must never replace the same
       // order already read whole from the page's data (product ids, add-ons, prices). The earlier full read is kept as it was.
       const downgrade = !!incomingItems?.length && !incomingItems.some(x => x?.productId) && previousItems.some(x => x?.productId);

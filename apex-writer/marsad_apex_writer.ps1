@@ -210,7 +210,7 @@ function Open-Db([string]$mode){
 function Api([string]$path, $body){
   $json = ($body | ConvertTo-Json -Depth 8 -Compress)
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
-  return Invoke-RestMethod -Method Post -Uri ($ServerUrl + $path) -Headers @{ 'x-apex-writer' = $Token } -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
+  return Invoke-RestMethod -Method Post -Uri ($ServerUrl + $path) -Headers @{ 'x-apex-writer' = $Token; 'x-apex-writer-id' = [string]$env:COMPUTERNAME } -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
 }
 
 # One T-SQL batch per order. @Exec = 0: only the reads (preview). @Exec = 1: the reads, then the writes, in one transaction.

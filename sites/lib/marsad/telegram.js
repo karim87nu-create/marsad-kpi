@@ -100,6 +100,8 @@ function setup(app) {
   // For the branch bot (branch-bot.js): the same bot, token and groups.
   app.telegramCall = call; app.telegramConfig = config; app.telegramBranchGroups = () => branchGroups();
 
+  // What really happened to a message: Telegram gave it a number / no answer came back / left out on purpose / not sent.
+  const logState = r => r.message_id ? 'sent' : /^delivery_unconfirmed/.test(r.error || '') ? 'unconfirmed' : r.sent_at || /^(?:skipped|expired)/.test(r.error || '') ? 'skipped' : r.error || r.tries >= 5 ? 'failed' : 'waiting';
   // ---------- admin ----------
   app.route('GET', '/api/telegram', async ctx => {
     await app.requireAdmin(ctx, 'admin');
@@ -107,7 +109,7 @@ function setup(app) {
     if (ctx.query.log === '1') {
       const w = dayWindow(ctx.query.date || businessDay(ctx.now));
       return { log: (await db.prepare("SELECT * FROM telegram_log WHERE created_at >= ? AND created_at < ? AND IFNULL(error, '') <> 'routed:branch' ORDER BY created_at DESC LIMIT 500").all(w.start, w.end))
-        .map(r => ({ kind: r.kind, group: r.target?.startsWith('branch:') ? 'فرع ' + r.target.slice(7) : r.target === 'manager' ? 'المتابعة' : r.target === 'branches' ? 'الفروع' : r.target === 'online' || r.kind.startsWith('orders') && !['ordersLate','ordersLate:resolved'].includes(r.kind) ? 'الأونلاين وضرب الأوردر' : 'المكالمات', label: RULE_LIST[r.kind] || RECOVERY_LABELS[r.kind.replace(':resolved', '')] || r.kind, text: r.text, createdAt: iso(r.created_at), sentAt: iso(r.sent_at), error: r.sent_at ? null : r.error })) };
+        .map(r => ({ state: logState(r), kind: r.kind, group: r.target?.startsWith('branch:') ? 'فرع ' + r.target.slice(7) : r.target === 'manager' ? 'المتابعة' : r.target === 'branches' ? 'الفروع' : r.target === 'online' || r.kind.startsWith('orders') && !['ordersLate','ordersLate:resolved'].includes(r.kind) ? 'الأونلاين وضرب الأوردر' : 'المكالمات', label: RULE_LIST[r.kind] || RECOVERY_LABELS[r.kind.replace(':resolved', '')] || r.kind, text: r.text, createdAt: iso(r.created_at), sentAt: iso(r.sent_at), error: r.sent_at ? null : r.error })) };
     }
     return { configured: !!c.token, botName: c.bot_name || null, chat: c.chat_id ? { id: c.chat_id, title: c.chat_title } : null,
       onlineChat: c.online_chat_id ? { id: c.online_chat_id, title: c.online_chat_title } : null,

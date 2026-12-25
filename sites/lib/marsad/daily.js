@@ -44,8 +44,8 @@ async function one(app, day, now) {
 async function oneKept(app, day, now) {
   const { db } = app, done = day < businessDay(now);
   if (done) {
-    const hit = await db.prepare('SELECT data FROM daily_kpi WHERE day = ?').get(day).catch(() => null);
-    const v = hit && parseJson(hit.data, null); if (v) return v;
+    const hit = await db.prepare('SELECT k.data, k.at, o.received_at FROM daily_kpi k LEFT JOIN orders_days o ON o.day = k.day WHERE k.day = ?').get(day).catch(() => null);
+    const v = hit && !(hit.received_at > hit.at) && parseJson(hit.data, null); if (v) return v;
   }
   const v = await one(app, day, now);
   if (done && (v.calls || v.orders)) await db.prepare('INSERT INTO daily_kpi (day, data, at) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, at = excluded.at').run(day, JSON.stringify(v), now).catch(() => {});

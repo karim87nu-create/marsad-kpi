@@ -54,7 +54,7 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-const BUILT = 7;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+const BUILT = 8;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
 // Talabat's reasons for what it charges to the restaurant, in the words of the sheets.
 const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (العميل لغى)'], [/spilled/i, 'انسكاب الأكل'], [/wrong order|delivered incorrectly/i, 'أوردر غلط وصل للعميل'], [/missing/i, 'صنف ناقص'], [/item.*(?:unavailable|out of stock)|not available/i, 'صنف غير متوفر'],
   [/closed/i, 'الفرع مقفول'], [/too busy/i, 'الفرع مشغول'], [/unable to (?:find|reach)|unable to find or reach/i, 'العميل مش موجود أو مبيردش'], [/change of mind/i, 'العميل غيّر رأيه'], [/incorrect address/i, 'عنوان غلط من العميل'], [/duplicate order/i, 'أوردر متكرر من العميل'],
@@ -91,6 +91,8 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
       b.site[/rest-api|app/i.test(v) ? 'app' : /checkout|store-api|admin/i.test(v) ? 'web' : 'other']++;
     }
   }
+  // Website orders Apex counts and whose lines did not come: their source is unknown too.
+  for (const b of branches.values()) b.site.other += Math.max(0, (Number(b.kinds['الموقع']) || 0) - b.site.app - b.site.web - b.site.other);
   const det = full?.details || {};
   const jobs = full?.cancels?.length ? await jobsByApexNo(db, day, day) : new Map(), places = new Map((full?.locations || []).map(l => [Number(l.no), l.name]));
   const cancels = (full?.cancels || []).map(raw => { const job = jobs.get(String(raw.no)), c = raw.kind === 'Hotline' && job?.source === 'site' ? { ...raw, kind: 'الموقع' } : raw; B(c.branch).cancels[c.kind] = (B(c.branch).cancels[c.kind] || 0) + 1;
@@ -160,8 +162,8 @@ function setup(app) {
       FROM orders_days d, json_each(d.data, '$.online') o WHERE d.day BETWEEN ? AND ? AND json_extract(o.value, '$.kind') = 'الموقع'`).all(from, to).catch(() => []);
     const jobs = await jobsByApexNo(db, from, to), numberOf = r => siteNo(r.tag, r.name) || siteRef(jobs.get(String(r.no)));
     const viaOf = await siteVia(db, siteRows.map(numberOf));
-    const siteApp = new Map(), siteUnknown = new Map();   // day|branch → how many of the site's orders came from the app / from we do not know where
-    for (const r of siteRows) { const v = viaOf.get(numberOf(r)), m = !v ? siteUnknown : /rest-api|app/i.test(v) ? siteApp : null, k = r.day + '|' + r.branch; m?.set(k, (m.get(k) || 0) + 1); }
+    const siteApp = new Map(), siteWeb = new Map();   // day|branch → how many of the site's orders surely came from the app / from the web
+    for (const r of siteRows) { const v = viaOf.get(numberOf(r)), k = r.day + '|' + r.branch; if (!v) continue; const m = /rest-api|app/i.test(v) ? siteApp : siteWeb; m.set(k, (m.get(k) || 0) + 1); }
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
       db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
         FROM talabat_orders t LEFT JOIN cancel_owners o ON o.key = 'talabat:' || t.id
@@ -202,7 +204,7 @@ function setup(app) {
         const branch = branchName(b.name), whatsapp = Number(b.sources?.whatsapp) || 0;
         const hotline = Math.max(0, (Number(b.kinds?.Hotline) || 0) - whatsapp - (Number(b.sources?.page) || 0));
         const siteAll = Number(b.kinds?.['الموقع']) || 0, app = Math.min(siteAll, siteApp.get(day + '|' + b.name) || 0);
-        platformTotals.push({ day, branch, platform: 'Talabat', orders: Number(b.kinds?.['طلبات']) || 0 }, { day, branch, platform: 'WEB', orders: siteAll - app, unknown: Math.min(siteAll - app, siteUnknown.get(day + '|' + b.name) || 0) }, { day, branch, platform: 'APP', orders: app });
+        platformTotals.push({ day, branch, platform: 'Talabat', orders: Number(b.kinds?.['طلبات']) || 0 }, { day, branch, platform: 'WEB', orders: siteAll - app, unknown: Math.max(0, siteAll - app - (siteWeb.get(day + '|' + b.name) || 0)) }, { day, branch, platform: 'APP', orders: app });
         platformTotals.push({ day, branch, platform: 'Hotline', orders: hotline }, { day, branch, platform: 'Whatsapp', orders: whatsapp }, { day, branch, platform: 'Page', orders: Number(b.sources?.page) || 0 });
       }
       const orders = new Map(parseJson(cancels, []).map(c => [String(c.no), c]));
@@ -291,12 +293,15 @@ function setup(app) {
     const today = businessDay(ctx.now), to = validDate(String(ctx.query.to || '')) ? ctx.query.to : addDays(today, -1);
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to || to > today) app.fail(400, 'اختار فترة صحيحة');
-    const days = []; for (let d = from; d <= to && days.length < 62; d = addDays(d, 1)) days.push(d);
+    if (to >= addDays(from, 62)) app.fail(400, 'أكبر فترة للتقرير 62 يوم؛ قسّمها على مرتين');   // it answered the first 62 days under the whole period's name
+    const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
     const out = [];
     for (const d of days) {
       const done = d < today;
       let calls = null;
-      if (done) { const hit = parseJson((await db.prepare('SELECT data FROM report_days WHERE day = ?').get(d).catch(() => null))?.data, null); if (hit?.calls?.recordedCalls != null) { if (hit.v === BUILT) { out.push(hit); continue; } calls = hit.calls; } }
+      if (done) { const kept = await db.prepare('SELECT r.data, r.at, o.received_at FROM report_days r LEFT JOIN orders_days o ON o.day = r.day WHERE r.day = ?').get(d).catch(() => null), hit = parseJson(kept?.data, null);
+        // Apex sent the day again after it was kept: its part is built again (the calls stay).
+        if (hit?.calls?.recordedCalls != null) { if (hit.v === BUILT && !(kept.received_at > kept.at)) { out.push(hit); continue; } calls = hit.calls; } }
       const v = await reportDay(app, d, ctx.now, calls, ctx.query.calls !== '0');   // calls=0: the orders' sheet has no calls in it (12-25)
       // Kept only when the day is complete (Apex and the calls both there), so a day read early is built again.
       if (done && v.linked && v.calls) await db.prepare('INSERT INTO report_days (day, data, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, at = excluded.at').run(d, JSON.stringify(v), ctx.now).catch(() => {});

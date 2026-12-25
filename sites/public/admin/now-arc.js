@@ -198,6 +198,8 @@ window.MarsadArc = function MarsadArc(ctx) {
 
     // The queue in the middle.
     const ringNames = ringList().map(r => { const pp = list.find(x => String(x.ext) === String(r.ext)); return pp ? pp.name : r.ext; }).join('، ');
+    // Two customers waiting ring at different people: each card shows only the rings of its own number (12-26).
+    const tail = v => String(v || '').replace(/\D/g, '').slice(-9), ringFor = r => tail(r.phone) && ringList().filter(x => tail(x.phone) === tail(r.phone)).map(x => list.find(p => String(p.ext) === String(x.ext))?.name || x.ext).join('، ');
     queueList.replaceChildren();
     if (past) queueList.append(el('span', 'arc-empty', q.known ? (q.waiting ? q.waiting + ' في الانتظار · أطولهم ' + short(q.longest) + (ringNames ? ' · كانت بترن على: ' + ringNames : '') : 'الطابور كان فاضي') : 'مفيش لقطة انتظار للدقيقة دي'));
     else if (!q.known) queueList.append(el('span', 'arc-empty', S.live.queue ? 'آخر بيانات انتظار ' + hm(S.live.queue.observedAt) + ' — قديمة' : 'الموصل مش باعت بيانات الانتظار'));
@@ -207,7 +209,7 @@ window.MarsadArc = function MarsadArc(ctx) {
         const lt = r.wait > LATE_S, red = lt && !cnt.ready, card = el('div', 'arc-cap' + (red ? ' red' : lt ? ' late' : ''));
         const top = el('div', 'arc-cap-top'); top.append(el('span', '', r.queue + ' · ' + r.phone), el('span', 'w', short(r.wait)));
         const bar = el('div', 'arc-cap-bar'), fillBar = el('span'); fillBar.style.width = Math.min(100, r.wait / 20 * 100).toFixed(1) + '%'; bar.append(fillBar, el('span', 'tick'));
-        card.append(top, bar, el('span', 'who', ringNames ? 'بترن على: ' + ringNames : !lt ? 'لسه في أول الانتظار' : cnt.ready ? 'فاضيين: ' + readyNames : 'محدش فاضي — كله في مكالمة أو بريك'));
+        card.append(top, bar, el('span', 'who', ringFor(r) ? 'بترن على: ' + ringFor(r) : ringNames && q.list.length > 1 ? 'الرنين مش متسجل للمكالمة دي' : ringNames ? 'بترن على: ' + ringNames : !lt ? 'لسه في أول الانتظار' : cnt.ready ? 'فاضيين: ' + readyNames : 'محدش فاضي — كله في مكالمة أو بريك'));
         queueList.append(card);
       }
       if (q.list.length > 3) queueList.append(el('span', 'arc-empty', 'و' + (q.list.length - 3) + ' كمان في الانتظار'));

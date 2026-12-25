@@ -1204,7 +1204,7 @@
     $('tgRules').replaceChildren(...box('الكول سنتر', t.rules.filter(r => !orderish(r.key))), ...box('الفروع', t.rules.filter(r => BR.includes(r.key))), ...box('الأونلاين وضرب الأوردر والسيستم', t.rules.filter(r => orderish(r.key) && !BR.includes(r.key))));
     const log = (await api('/api/telegram?log=1&date=' + cairoToday())).log;
     table('tgLog', [{ title: 'الوقت', get: x => x.createdAt, show: x => clock(x.createdAt), type: 'datetime' }, { title: 'الجروب', get: x => x.group || 'الكول سنتر' }, { title: 'النوع', get: x => x.label }, { title: 'الرسالة', get: x => x.text.split('\n')[0] },
-      { title: 'اتبعت', get: x => x.sentAt ? 'أيوه' : 'لأ' + (x.error ? ' — ' + x.error : '') }], log, { empty: 'مفيش تنبيهات النهارده', limit: 100 });
+      { title: 'اتبعت', get: x => ({ sent: 'أيوه', unconfirmed: 'مش مؤكد (تليجرام ماردش)', skipped: 'اتقفلت من غير إرسال', waiting: 'مستنية' })[x.state] || 'لأ' + (x.error ? ' — ' + x.error : '') }], log, { empty: 'مفيش تنبيهات النهارده', limit: 100 });
   }
   let tgBranchNames = [];
   async function tgTest(target) { try { await api('/api/telegram', { method: 'POST', body: { action: 'test', target } }); say('tgNote', 'اتبعتت رسالة تجربة لجروب ' + (target === 'branches' ? 'الفروع' : target === 'online' ? 'الأونلاين وضرب الأوردر' : target === 'manager' ? 'المتابعة' : 'المكالمات') + '.'); } catch (x) { say('tgNote', x.message); } }

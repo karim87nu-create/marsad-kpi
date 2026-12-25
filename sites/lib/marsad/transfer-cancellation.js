@@ -17,10 +17,12 @@ export async function sourceCanTransfer(db, source, ref) {
   return !!row && !isCancelled(row.status);
 }
 // Single statement: cancellation arriving after the caller's check still wins.
-export async function handoffPending(db, source, ref, state, now) {
+// `mode`: the bridge's mode is read again in the same statement; `writer`: which PC took it (the job stays with it).
+export async function handoffPending(db, source, ref, state, now, { mode = null, writer = '' } = {}) {
   const table = source === 'site' ? 'site_orders' : 'talabat_orders';
-  return db.prepare(`UPDATE transfer_jobs SET state='auto_sending', at=?
+  return db.prepare(`UPDATE transfer_jobs SET state='auto_sending', at=?, result=CASE WHEN ?<>'' THEN json_set(COALESCE(result,'{}'),'$.writer',?) ELSE result END
     WHERE source=? AND ref=? AND state=? AND at<=?
-    AND EXISTS (SELECT 1 FROM ${table} WHERE id=? AND NOT (${CANCELLED_SQL}))`)
-    .run(now,source,ref,state,now,ref);
+    AND EXISTS (SELECT 1 FROM ${table} WHERE id=? AND NOT (${CANCELLED_SQL}))
+    AND (? IS NULL OR COALESCE((SELECT value FROM settings WHERE key='apex_bridge_mode'),'shadow')=?)`)
+    .run(now,writer,writer,source,ref,state,now,ref,mode,mode);
 }

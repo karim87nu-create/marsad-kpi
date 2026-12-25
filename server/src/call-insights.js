@@ -23,7 +23,7 @@ export function missCause(t, { quickSec = 10 } = {}) {
   const s = t.team || {}, loggedIn = (s.available || 0) + (s.onCall || 0) + (s.onBreak || 0) + (s.other || 0);
   if (t.at && !isOperating(t.at)) return 'afterHours';   // Karim 12-12: «مفيش موظف داخل» at 4 AM is just closing time
   if (t.gave != null && t.gave <= quickSec) return 'quick';
-  if (loggedIn === 0) return 'nobody';
+  if (loggedIn === 0 && !(t.rang || []).length) return 'nobody';   // it rang someone: the team's state is what is missing, not the team
   // Karim 12-18: a refusal means someone FREE was rung and did not answer; if everyone rung was already on a call, nobody was free to refuse it.
   const rang = t.rang || [], busy = busyOf(t), allBusy = rang.length > 0 && rang.every(e => busy.includes(e));
   if ((t.refused || 0) + (t.declined || 0) > 0 && !allBusy) return 'refused';
@@ -36,7 +36,13 @@ export function missCause(t, { quickSec = 10 } = {}) {
 }
 // Each lost call with its ring path: who it rang at (and who of them was already on a call), for the missed-calls page.
 // Karim 12-15: a call that rang a FREE (not busy) employee who did not answer, then went on and someone else answered, is listed with the refusals too.
-export const passedOn = t => !!t && !!t.ext && (t.rang || []).some(e => e !== t.ext && !busyOf(t).includes(e));
+// 12-26: only when what that employee was doing is known (his own ring step, or the team's state); a ring with neither proves no refusal.
+export const passedOn = t => {
+  if (!t || !t.ext) return false;
+  const s = t.team || {}, teamKnown = ['available', 'onCall', 'onBreak', 'out', 'other'].some(k => s[k] > 0), busy = busyOf(t);
+  const said = new Set((t.path || []).filter(x => x && x.kind === 'ring' && x.st).map(x => String(x.ext)));
+  return (t.rang || []).some(e => e !== t.ext && !busy.includes(e) && (teamKnown || said.has(String(e))));
+};
 export function lostCalls(traces, names = {}, opts = {}) {
   return traces.filter(t => t && ((!t.ext && t.by !== 'agent') || passedOn(t))).map(t => {
     const nm = e => (opts.nameAt && opts.nameAt(String(e), t.at)) || names[e] || '';   // who held that extension at that moment (extensions are shared between people)

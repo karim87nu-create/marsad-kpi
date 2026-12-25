@@ -134,12 +134,12 @@ function setup(app) {
     const team = { calls: rep.calls ?? null, recordedCalls: rep.recordedCalls ?? rep.calls ?? null, shortAbandoned: rep.shortAbandoned ?? null, answered: rep.answered ?? null, abandoned: rep.abandoned ?? null, sla: r1(rep.sla), abandon: r1(rep.abandonmentRate), asa: r1(rep.asa),
       meanCall: rep.meanCallSeconds != null ? Math.round(rep.meanCallSeconds) : null, complete: !!rep.verifiedTotal };
     const days = Math.max(1, daysOf(from, to).length);
-    const employees = (r.employees || []).filter(e => (e.workSeconds || 0) > 0).map(e => {
+    const employees = (r.employees || []).filter(e => (e.workSeconds || 0) > 0 || (e.answered ?? e.calls ?? 0) > 0).map(e => {   // 12-26: calls taken without recorded hours still count; the hourly rate stays empty
       const worked = e.daysWorked || (from === to ? 1 : 1);
       const busy = (e.callSeconds || 0), ready = (e.readySeconds || 0);
       return { id: e.employeeId, name: e.name, daysWorked: worked, calls: e.answered ?? e.calls ?? 0, callsPerDay: r1((e.answered ?? e.calls ?? 0) / worked),
         meanCall: e.averageCallSeconds ?? (e.answered ? Math.round((e.talkSeconds || 0) / e.answered) : null), longCalls: e.longCalls || 0,
-        occupancy: busy + ready ? r1(busy / (busy + ready) * 100) : null, workSeconds: e.workSeconds || 0, workHours: r1((e.workSeconds || 0) / 3600), breakPerDay: r1((e.breakSeconds || 0) / 60 / worked),
+        occupancy: busy + ready ? r1(busy / (busy + ready) * 100) : null, workSeconds: e.workSeconds || 0, workHours: r1((e.workSeconds || 0) / 3600), breakPerDay: e.workSeconds || e.breakSeconds ? r1((e.breakSeconds || 0) / 60 / worked) : null,
         overBreakDays: e.overBreakDays ?? ((e.breakSeconds || 0) > 1800 ? 1 : 0) };
     }).sort((a, b) => b.calls - a.calls);
     return { team, employees, days };

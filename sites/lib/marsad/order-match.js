@@ -78,8 +78,10 @@ export function resolveOrders(rows, apex, { manual = new Map(), branchOk = () =>
       const time = Number(a.t ?? Date.parse(a.at)), gap = time - o.anchor, branch = branchOk(o.branch, a.branch);
       // The platform's full order ID on Apex is the order wherever and whenever it was entered; a #code typed in the name
       // (a Talabat code is 3–4 digits and can repeat in another branch) counts only in the order's own branch.
-      const identifier = !reference.conflict && (reference.exact || (tagExact && branch !== false));
       const withinTime = Number.isFinite(time) && gap >= -120000 && gap <= windowFor(o);
+      // 12-26: outside the order's time, a short code whose branch is not known needs something else to agree (phone, dishes or value).
+      const looseCode = tagExact && !reference.exact && o.source === 'talabat' && branch !== true && branch !== false && !withinTime;
+      let identifier = !reference.conflict && (reference.exact || (tagExact && branch !== false));
       if (!Number.isFinite(time) || (!identifier && !reference.conflict && !withinTime)) continue;
       const ac = customerOf(a.customer), ap = new Set([ac.phone, ac.mobile].filter(Boolean));
       const phone = cp.size && ap.size ? [...cp].some(p => ap.has(p)) : null;
@@ -90,6 +92,7 @@ export function resolveOrders(rows, apex, { manual = new Map(), branchOk = () =>
       for (const t of T) { const ids = A.filter(x => textKey(x.name) === textKey(t.name)).map(x => [String(x.no), 2]); if (ids.length) direct.set(itemKey(t.name), new Map([...(direct.get(itemKey(t.name)) || []), ...ids])); }
       const item = T.length && A.length ? compareItems(T, A, { learned: direct, ratio }) : null;
       const money = Number(o.amount) > 0 && Number(a.amount) > 0 ? Math.abs(o.amount - a.amount) / Math.max(o.amount, a.amount) : null;
+      if (looseCode && !(phone === true || item?.ok === true || (money != null && money < .15 && phone !== false && item?.ok !== false))) identifier = false;
       // Apex's name and address fields hold the staff's own text (name\\area\\landmark.#code, cut at 20): they support a match
       // but never contradict it when the phone or the #code agrees (Karim 01-11: entered orders were never confirmed).
       const identity = phone === true || tagExact;
