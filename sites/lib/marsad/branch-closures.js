@@ -6,7 +6,7 @@ import { parseJson } from './order-match.js';
 
 // Talabat outlet → Apex branch name (the branch groups are named after Apex's branches).
 export const OUTLET_BRANCH = { '760858': 'التجمع', '608556': 'مدينة نصر', '802223': 'مدينتى' };
-const STATE_AR = { OPEN: 'مفتوح', CLOSED: 'مقفول', CLOSED_TODAY: 'مقفول النهارده', BUSY: 'مشغول', PAUSED: 'موقوف مؤقتًا', OFFLINE: 'أوفلاين', UNAVAILABLE: 'مش متاح' };
+const STATE_AR = { OPEN: 'مفتوح', CLOSED: 'مقفول', CLOSED_TODAY: 'مقفول النهارده', BUSY: 'مشغول', PAUSED: 'موقوف مؤقتًا', OFFLINE: 'أوفلاين', UNAVAILABLE: 'مش متاح', OUTSIDE_SCHEDULE: 'خارج مواعيد العمل', CHECKOUT: 'قبل قفل آخر اليوم', CHECKIN: 'مستني تأكيد الفتح' };
 const stateAr = s => STATE_AR[String(s || '').toUpperCase()] || String(s || 'غير معروف');
 const clock = ms => new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
 const mins = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' دقيقة' : Math.floor(m / 60) + ' ساعة' + (m % 60 ? ' و' + (m % 60) + ' دقيقة' : ''); };
@@ -18,15 +18,19 @@ const untilText = v => { if (!v) return null; const t = Date.parse(v); return Nu
 
 // «وقت الغلق» (Karim 12-25: «مده الغلق… قفلنا قد اي في اليوم بسبب الضغط، يعني عدم الاتاحه أثناء مواعيد العمل»): how many minutes each branch did not
 // take Talabat orders inside the working hours. Not counted: Talabat's own closing at the end of its schedule, its step before it (CHECKOUT) and
-// the morning before the branch starts (CHECKIN). Under two minutes is not a closing: until 12-25 screens that disagreed wrote one every minute.
+// the morning before the branch starts. Under two minutes is not a closing: until 12-25 screens that disagreed wrote one every minute.
 // rows: every record that touches the day. A branch with no record at all that day is left out (it was not read), one that only closed for the night is 0.
 const NOT_PRESSURE = /^(?:OUTSIDE_SCHEDULE|CHECKOUT|CHECKIN|OPEN)$/;
 export function closedSpells(rows, day, now, nameOf) {
-  const w = dayWindow(day), by = new Map(), out = {};
-  for (const r of rows) {
-    const end = r.ended_at ?? now; if (r.started_at >= w.end || end <= w.start) continue;
-    const k = nameOf(r); if (!by.has(k)) by.set(k, []);
-    if (NOT_PRESSURE.test(r.state || '') || end - r.started_at < 2 * 60000) continue;
+  const w = dayWindow(day), by = new Map(), out = {}, chain = new Map();
+  for (const r of [...rows].sort((a, b) => a.started_at - b.started_at)) {
+    const end = r.ended_at ?? now, k = nameOf(r), state = r.state || '';
+    // CHECKIN (Talabat waits for the branch to say it is there) follows the night every morning; one that begins in the middle of the day is a
+    // stop like the others (Nasr City 24 December, 4:42 to 4:53 م). The night: everything on end with Talabat's own closing, or begun before opening.
+    if (/^(?:OUTSIDE_SCHEDULE|CHECKIN)$/.test(state)) { const c = chain.get(k), on = c && r.started_at - c.end <= 15 * 60000; chain.set(k, { end: Math.max(end, on ? c.end : 0), night: (on && c.night) || state === 'OUTSIDE_SCHEDULE' || r.started_at < w.open }); }
+    if (r.started_at >= w.end || end <= w.start) continue;
+    if (!by.has(k)) by.set(k, []);
+    if ((NOT_PRESSURE.test(state) && !(state === 'CHECKIN' && !chain.get(k).night)) || end - r.started_at < 2 * 60000) continue;
     const a = Math.max(r.started_at, w.open), b = Math.min(end, w.operatingEnd, now); if (b > a) by.get(k).push([a, b]);
   }
   for (const [k, l] of by) {   // two records over the same time are one stop
@@ -102,7 +106,12 @@ function setup(app) {
     const to = validDate(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now), from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     const rows = await db.prepare('SELECT * FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at DESC LIMIT 500').all(from, to);
     const now = parseJson(await setting('talabat_availability'), {});
-    return { from, to, now: Object.entries(now).map(([outlet, v]) => ({ outlet, branch: OUTLET_BRANCH[outlet] || outlet, state: v.state, stateAr: stateAr(v.state), since: iso(v.since) })),
+    // What the report counts: the stops inside the working hours, per branch.
+    const near = await closureRows(db, from, to), counted = {};
+    for (let day = from, n = 0; day <= to && n < 93; day = addDays(day, 1), n++) for (const [k, l] of Object.entries(closedSpells(near, day, ctx.now, r => r.branch || r.name || r.outlet))) {
+      const c = counted[k] ||= { stops: 0, minutes: 0 }; c.stops += l.length; c.minutes += l.reduce((t, [a, b]) => t + b - a, 0) / 60000;
+    }
+    return { from, to, counted: Object.entries(counted).map(([branch, c]) => ({ branch, stops: c.stops, minutes: Math.round(c.minutes) })), now: Object.entries(now).map(([outlet, v]) => ({ outlet, branch: OUTLET_BRANCH[outlet] || outlet, state: v.state, stateAr: stateAr(v.state), since: iso(v.since) })),
       list: rows.map(r => ({ branch: r.branch || r.name || r.outlet, state: r.state, stateAr: stateAr(r.state), reason: r.reason, until: r.until_text, from: iso(r.started_at), to: iso(r.ended_at),
         minutes: Math.round(((r.ended_at || ctx.now) - r.started_at) / 60000), open: !r.ended_at, raw: parseJson(r.raw, {}) })) };
   });

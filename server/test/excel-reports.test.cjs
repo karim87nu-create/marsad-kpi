@@ -91,6 +91,9 @@ test('the closing is how long a branch did not take orders inside the working ho
   assert.equal(closedSpells(rows, '2026-12-23', now, r => r.branch)['ن'].length, 2);
   assert.deepEqual(closedMinutes(rows, '2026-12-21', now, r => r.branch), {}, 'a day nobody read is empty, not zero');
   assert.deepEqual(closedMinutes([row('ن', 'CLOSED', at(21, 0), null)], '2026-12-23', at(21, 30), r => r.branch), { 'ن': 30 }, 'still closed: until now');
+  // Nasr City on 24 December: Talabat waited for the branch to confirm in the middle of the day; every morning it does so after the night.
+  assert.deepEqual(closedMinutes([row('ن', 'OUTSIDE_SCHEDULE', at(2, 0) - 86400000, at(8, 0) - 86400000 + 7200000), row('ن', 'CHECKIN', at(10, 0), at(10, 18)), row('ن', 'CHECKIN', at(16, 41, 50), at(16, 41, 52)), row('ن', 'CHECKIN', at(16, 42, 34), at(16, 53, 58)),
+    row('ت', 'CHECKIN', at(2, 2) - 86400000, at(10, 18)), ...night('ن')], '2026-12-23', now, r => r.branch), { 'ن': 11, 'ت': 0 });
   // The sheet: hours and minutes, and the summary adds the days.
   const { sheets } = await run('cancels', u => u.startsWith('/api/cs') ? {} : { days: [{ day: '2026-12-23', closedMin: { 'مدينة نصر': 52, 'التجمع': 0 } }, { day: '2026-12-24', closedMin: { 'مدينة نصر': 70 } }], list: [], platformTotals: [] });
   const close = sheets.find(s => s.name === 'وقت غلق طلبات والتقييم').rows, of = (d, b) => close.slice(1).find(r => r[0].v === d && r[1] === b)[4];

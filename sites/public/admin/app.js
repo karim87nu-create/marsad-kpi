@@ -843,9 +843,9 @@
     if (!isAdmin()) return;
     const d = await api('/api/talabat/closures?' + periodQuery());
     closureRows = d.list;
-    const by = new Map(); for (const x of d.list) { const o = by.get(x.branch) || { n: 0, m: 0 }; o.n++; o.m += x.minutes; by.set(x.branch, o); }
+    const long = m => m < 60 ? m + ' دقيقة' : Math.floor(m / 60) + ' ساعة' + (m % 60 ? ' و' + (m % 60) + ' دقيقة' : '');
     $('closureCards').replaceChildren(...d.now.map(n => kpi('طلبات — ' + n.branch, n.stateAr, n.state === 'OPEN' ? 'good' : 'bad', n.state === 'OPEN' ? '' : 'من ' + clock(n.since))),
-      ...[...by].map(([b, o]) => kpi('اتقفل في الفترة — ' + b, o.n + ' مرة', o.n ? 'warn' : 'good', 'إجمالي ' + o.m + ' دقيقة')));
+      ...(d.counted || []).map(c => kpi('وقف جوه مواعيد الشغل — ' + c.branch, c.stops ? long(c.minutes) : '0', c.stops ? 'warn' : 'good', c.stops ? c.stops + ' مرة' : '')));
     table('closureTable', closureColumns, d.list, { empty: 'مفيش فرع اتقفل على طلبات في الفترة دي' });
   }
 
