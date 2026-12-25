@@ -11,7 +11,7 @@ test('server: one reader per branch, the restaurant\'s own reasons first, and a 
   try {
     const admin = await t.admin(), { token } = (await admin('POST', '/api/talabat/token')).body, store = 'الدهان، التجمع الخامس - البنفسج';
     const push = body => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders: [], ...body } }).then(r => r.body);
-    const live = (id, version = '3.1.100') => push({ codes: [{ id: '39500001', code: '11', store }], screen: { id, version, kind: 'device', live: 1 } }).then(r => r.historyJob);
+    const live = (id, version = '3.1.101') => push({ codes: [{ id: '39500001', code: '11', store }], screen: { id, version, kind: 'device', live: 1 } }).then(r => r.historyJob);
     assert.equal(await live('screen0o', '3.1.99'), undefined, 'an older extension is not asked');
     assert.deepEqual(await live('screen0a'), { range: 'last_30_days' });
     assert.equal(await live('screen0b'), undefined, 'the same branch is being read');
@@ -108,7 +108,7 @@ for (const lang of ['en', 'ar']) test('extension: the cancelled orders of 30 day
     if (m.type === 'TALABAT_PUSH') { sent.push(JSON.parse(JSON.stringify(m))); if (m.history?.done) finish(); return { ok: true, need: m.orders.length > 1 ? ['394000001', '394000004'] : [] }; }
     return {};
   } } };
-  w.MARSAD = { VERSION: '3.1.100' };
+  w.MARSAD = { VERSION: '3.1.101' };
   w.eval(src); await over;
   const times = ['2026-12-23T14:35:00.000Z', '2026-12-10T21:12:00.000Z', '2026-11-25T08:46:00.000Z'];
   assert.deepEqual(sent[0].orders.map(o => [o.id, o.listAt, o.status, o.owner, o.total, o.earnings]), [['394000001', times[0], 'CANCELLED', 'Vendor', 1100, -97.61], ['394000002', times[1], 'CANCELLED', 'Customer', 1100, undefined],

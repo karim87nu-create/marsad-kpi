@@ -279,8 +279,12 @@
         const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
         const list = doc.querySelector('.order_notes');
         if (!list) continue;
-        const hit = [...list.querySelectorAll('.note_content')].map(n => n.textContent.replace(/\s+/g, ' ').trim()).find(t => /موعد\s*التوصيل/.test(t));
-        return hit ? hit.slice(0, 200) : '';
+        // 12-25: the same note also says where the order came from («مصدر الطلب: موقع …») when the customer wrote a note of his own.
+        const notes = [...list.querySelectorAll('.note_content')].map(n => n.textContent.replace(/\s+/g, ' ').trim());
+        const hit = notes.find(t => /^ملاحظات التطبيق/.test(t)) || notes.find(t => /موعد\s*التوصيل/.test(t));
+        if (hit) return hit.slice(0, 400);
+        // The page shows ten notes at a time: a longer list may keep it on another page, so «none» is not known.
+        return notes.length >= 10 ? null : '';
       } catch {}
     }
     return null;
@@ -299,7 +303,7 @@
     if (e.source !== window || !e.data || e.data.__marsadSite !== 1 || !Array.isArray(e.data.data?.orders)) return;
     seenAt = Date.now();
     const orders = e.data.data.orders.slice(0, 300);
-    for (const o of orders) { const n = appNotes.get(Number(o.id)); if (n) o.appNote = n; }
+    for (const o of orders) { const n = appNotes.get(Number(o.id)); if (n) o.appNote = n; if (n !== undefined) o.appChecked = true; }
     setTimeout(() => wantNotes(orders), 1500);
     currentOrders = new Map(orders.map(o => [Number(o.id), o]));
     const now = Date.now();

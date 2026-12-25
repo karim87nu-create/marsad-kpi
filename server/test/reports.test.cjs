@@ -106,7 +106,7 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
       .run(10002, '2026-11-14', 'cancelled', 'مدينتي', 125, t.clock.now);
     db.prepare('INSERT INTO site_channels (id,via) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET via=excluded.via').run(10002, 'checkout');
     db.prepare('INSERT INTO site_cancel_notes (site_id, reason, at) VALUES (?, ?, ?)').run(10001, 'تم الإلغاء من قبل الفرع: الصنف غير متاح', t.clock.now);
-    db.prepare('INSERT INTO site_ratings (order_id,rating,comment,at) VALUES (?,?,?,?)').run(10001, 2, 'تقييم من الموقع', t.clock.now);
+    db.prepare('INSERT INTO site_ratings (order_id,rating,comment,at) VALUES (?,?,?,?)').run(10001, 2, 'تقييم من الموقع', Date.UTC(2026, 10, 14, 12));
     await admin('POST', '/api/cs', { day: '2026-11-14', platform: 'طلبات', branch: 'مدينة نصر', orderNo: '10001', rating: 5, action: 'تمت المتابعة' });
     await admin('POST', '/api/cs', { day: '2026-11-14', platform: 'الكول سنتر', branch: 'التجمع', complaint: 'الأكل بارد', action: 'اعتذار' });
     const lookup = '/api/cs/order?day=2026-11-14&no=10001&platform=';

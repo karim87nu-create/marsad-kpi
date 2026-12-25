@@ -52,7 +52,7 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-const BUILT = 3;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+const BUILT = 4;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
 // Talabat's reasons for what it charges to the restaurant, in the words of the sheets.
 const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (العميل لغى)'], [/spilled/i, 'انسكاب الأكل'], [/wrong order|delivered incorrectly/i, 'أوردر غلط وصل للعميل'], [/missing/i, 'صنف ناقص'], [/item.*(?:unavailable|out of stock)|not available/i, 'صنف غير متوفر'],
   [/closed/i, 'الفرع مقفول'], [/too busy/i, 'الفرع مشغول'], [/unable to (?:find|reach)|unable to find or reach/i, 'العميل مش موجود أو مبيردش'], [/change of mind/i, 'العميل غيّر رأيه'], [/incorrect address/i, 'عنوان غلط من العميل'], [/duplicate order/i, 'أوردر متكرر من العميل'],

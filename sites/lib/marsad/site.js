@@ -56,7 +56,8 @@ function scheduledOrderAt(order, anchor = Date.now()) {
   }
   // Karim 11-20 (receipt #31688 «T15 الموعد المطلوب: 2026-11-20…»): the central panel sends the appointment only inside the customer's
   // note, as «الموعد المطلوب: 2026-11-20T15:00» (Cairo time).
-  const m = String(order?.customer?.note || '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).match(/الموعد\s+المطلوب\s*[:：]?\s*(\d{4})-(\d{2})-(\d{2})[T\s]+(\d{1,2}):(\d{2})/);
+  // 12-25: when the customer wrote a note of his own, that line is only in the internal one (appNote).
+  const m = (String(order?.customer?.note || '') + '\n' + String(order?.appNote || '').slice(0, 400)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).match(/الموعد\s+المطلوب\s*[:：]?\s*(\d{4})-(\d{2})-(\d{2})[T\s]+(\d{1,2}):(\d{2})/);
   if (m) { const at = cairoToUtc(+m[1], +m[2], +m[3], +m[4], +m[5]); if (Number.isFinite(at) && at > 0) return at; }
   // Karim 12-18 (#34434): the app writes the appointment only in the website's internal order note («ملاحظات التطبيق: موعد التوصيل: اليوم - 3:00 مساءً»);
   // the Marsad extension reads that note from the order's WordPress page and sends it as appNote.
@@ -280,7 +281,7 @@ function setup(app) {
       const cancelled = siteCancelled(status, label);
       const done = !cancelled && siteDelivered(stage, status, label);
       const old = olds.get(id) || null;
-      if (!old) { const via = channelOf(o.customer?.note, id); if (via) writes.push(db.prepare('INSERT OR IGNORE INTO site_channels (id, via) VALUES (?, ?)').bind(id, via)); }
+      if (!viaKept.has(id) && (!old || o.appNote || o.appChecked === true)) { const via = channelOf(o.customer?.note, id, o.appNote, o.appChecked === true); if (via) { if (viaKept.size > 3000) viaKept.clear(); viaKept.add(id); } if (via) writes.push(db.prepare('INSERT OR IGNORE INTO site_channels (id, via) VALUES (?, ?)').bind(id, via)); }
       const assigned = Number(o.branchAssignedAt) > 1e9 ? Number(o.branchAssignedAt) * 1000 : null;
       const scheduledAt = scheduledOrderAt(o, created) || old?.scheduled_at || null;
       const scheduled = isScheduledOrder(o) || !!scheduledAt || !!old?.scheduled ? 1 : 0;
@@ -398,6 +399,22 @@ function setup(app) {
   }
 
   let shapeAt = 0;
+  // The customers' ratings, from the website's own page when someone opens it (extension 3.1.101). The page writes the website's clock: UTC+3 all year.
+  app.route('POST', '/api/site/ratings', async ctx => {
+    await app.extensionAuth(ctx);
+    const writes = [];
+    for (const r of (Array.isArray(ctx.body?.rows) ? ctx.body.rows : []).slice(0, 200)) {
+      const id = Number(r?.orderId), rating = Number(r?.rating), t = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(r?.at || ''));
+      if (!Number.isSafeInteger(id) || id <= 0 || !(Number.isInteger(rating) && rating >= 1 && rating <= 5) || !t) continue;
+      const at = Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5]) - 3 * 3600000; if (!(at > 0) || at > ctx.now + 86400000) continue;
+      const comment = typeof r.comment === 'string' && r.comment.trim() ? r.comment.trim().slice(0, 1000) : null;
+      writes.push(db.prepare('INSERT INTO site_ratings (order_id, rating, comment, at) VALUES (?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, at = excluded.at WHERE site_ratings.rating IS NOT excluded.rating OR site_ratings.comment IS NOT excluded.comment')
+        .bind(id, rating, comment, Math.min(at, ctx.now)));
+    }
+    await writeBatches(writes);
+    return { ok: true, saved: writes.length };
+  });
+  const viaKept = new Set();   // orders whose app/website origin is already kept, so a repeated picture writes nothing
   const boardBeat = new Map();
   const dayRefs = new Map();   // day → { at, refs: site order ids already on Apex }, one snapshot read a minute at most
   app.route('POST', '/api/site/panel', async ctx => {

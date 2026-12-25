@@ -148,6 +148,7 @@ browser.runtime.onMessage.addListener(async (m, sender) => {
   }
   if (m?.type?.startsWith('TALABAT_')) return talabatMessage(m, sender);
   if (m?.type === 'SITE_PANEL') return siteMessage(m, sender);
+  if (m?.type === 'SITE_RATINGS') return siteRatings(m, sender);
   if (!fromArabicss(sender)) throw Error('invalid_sender');
   const tabId = String(sender.tab.id);
   await startup;
@@ -200,6 +201,14 @@ const waSender = sender => { try { return new URL(sender.url).hostname === 'web.
 // The website's central panel / branch boards (site-panel.js): what the panel itself loaded, to the Marsad. Signed with
 // this PC's Talabat link when it has one, else the extension's device key. Nothing goes to the website.
 let siteRejectedLink = null;
+// The website's customer ratings, read from its own page while someone has it open (site-ratings.js).
+async function siteRatings(m, sender) {
+  let u = null; try { u = new URL(sender.url); } catch {}
+  if (!sender.tab || u?.hostname !== 'eldahan.com.eg' || u.pathname !== '/wp-admin/admin.php') throw Error('invalid_sender');
+  const rows = Array.isArray(m.rows) ? m.rows.slice(0, 200) : [];
+  const r = await api('/api/site/ratings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-token': globalThis.MARSAD.DEVICE_TOKEN }, body: JSON.stringify({ rows }), timeout: 30000 });
+  return { ok: r.ok, status: r.status };
+}
 async function siteMessage(m, sender) {
   let host = ''; try { host = new URL(sender.url).hostname; } catch {}
   if (!sender.tab || host !== 'eldahan.com.eg') throw Error('invalid_sender');

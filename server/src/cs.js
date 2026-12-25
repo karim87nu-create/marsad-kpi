@@ -2,7 +2,7 @@
 // sheet the team fills by hand today — each comment, complaint or rating from Talabat, the website or a call, the branch,
 // the customer, whether they were reached and what was done — and each branch's Talabat rating of the day next to the
 // competitor's. Entered here; the reports and the Excel files count from it.
-import { businessDay, validDate, iso } from './time.js';
+import { addDays, businessDay, validDate, iso } from './time.js';
 import { fillCustomers } from './order-customer.js';
 
 export const PLATFORMS = ['طلبات', 'الموقع', 'الكول سنتر', 'وفرها'];
@@ -81,7 +81,8 @@ function setup(app) {
     for (const r of manual) { const x = ratings.get(key(r.day, r.branch)) || { day: r.day, branch: r.branch }; ratings.set(key(r.day, r.branch), { ...x, rating: r.rating ?? x.rating ?? null, competitor: r.competitor ?? x.competitor ?? null, by: r.by_name }); }
     // The website's customer ratings (the app's rating of each order, and the review form), with the order's branch.
     const site = [
-      ...(await db.prepare('SELECT r.order_id, r.rating, r.comment, o.day, o.branch FROM site_ratings r JOIN site_orders o ON o.id = r.order_id WHERE o.day BETWEEN ? AND ?').all(from, to))
+      ...(await db.prepare('SELECT r.order_id, r.rating, r.comment, r.at, o.branch FROM site_ratings r LEFT JOIN site_orders o ON o.id = r.order_id WHERE r.at >= ? AND r.at < ?').all(Date.parse(from + 'T00:00:00Z'), Date.parse(addDays(to, 2) + 'T00:00:00Z')))
+        .map(r => ({ ...r, day: businessDay(r.at) })).filter(r => r.day >= from && r.day <= to)   // the day it was given, like Talabat's
         .map(r => ({ day: r.day, platform: 'الموقع', branch: branchName(r.branch), orderNo: String(r.order_id), rating: r.rating, comment: r.comment, auto: 'rating' })),
       ...(await db.prepare('SELECT r.*, o.branch FROM site_reviews r LEFT JOIN site_orders o ON o.id = r.order_id WHERE r.day BETWEEN ? AND ?').all(from, to))
         .map(r => ({ day: r.day, platform: 'الموقع', branch: branchName(r.branch), orderNo: r.order_id == null ? null : String(r.order_id), customer: r.reviewer, phone: r.phone, rating: r.rating, comment: r.review ? [r.product, r.review].filter(Boolean).join(': ') : null, auto: 'review' }))];

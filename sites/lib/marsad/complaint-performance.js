@@ -1,4 +1,4 @@
-import { addDays, businessDay, validDate } from './time.js';
+import { addDays, businessDay, validDate, dayWindow } from './time.js';
 import { parseJson } from './order-match.js';
 import { branchName, COMPLAINT_TYPES, DEPARTMENTS } from './cs.js';
 
@@ -145,10 +145,10 @@ export function setupComplaintPerformance(app) {
         WHERE e.day BETWEEN ? AND ? AND NULLIF(TRIM(e.complaint),'') IS NOT NULL`).all(from, to),
       db.prepare(`SELECT branch, COUNT(*) n, SUM(rating) total, SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END) low FROM (
         SELECT branch,rating FROM talabat_reviews WHERE day BETWEEN ? AND ?
-        UNION ALL SELECT o.branch,r.rating FROM site_ratings r JOIN site_orders o ON o.id=r.order_id WHERE o.day BETWEEN ? AND ?
+        UNION ALL SELECT o.branch,r.rating FROM site_ratings r JOIN site_orders o ON o.id=r.order_id WHERE r.at >= ? AND r.at < ?
         UNION ALL SELECT o.branch,r.rating FROM site_reviews r LEFT JOIN site_orders o ON o.id=r.order_id WHERE r.day BETWEEN ? AND ?
           AND NOT EXISTS (SELECT 1 FROM site_ratings sr WHERE sr.order_id=r.order_id)
-      ) WHERE rating BETWEEN 1 AND 5 GROUP BY branch`).all(from, to, from, to, from, to),
+      ) WHERE rating BETWEEN 1 AND 5 GROUP BY branch`).all(from, to, dayWindow(from).start, dayWindow(to).end, from, to),
       db.prepare(`SELECT o.branch, COUNT(*) count,
         SUM(CASE WHEN o.out_at IS NOT NULL THEN 1 ELSE 0 END) dispatch,
         SUM(CASE WHEN o.out_at IS NOT NULL AND d.actor = 'branch' THEN 1 ELSE 0 END) branchDispatch,

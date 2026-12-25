@@ -62,11 +62,11 @@ function setup(app) {
       'افتح «واتساب» في الإدارة وراجع كل رسالة: لو اتبعتت اضغط «اتبعتت» عشان العميل ما يتبعتلوش تاني', { group: 'whatsapp', count: wa.n });
 
     // 4) Ratings: the website's, and Talabat's rating page for each branch today.
-    const siteErr = await setting('site_error'), siteLast = (await db.prepare('SELECT MAX(at) t FROM site_ratings').get())?.t || null;
+    const siteLast = (await db.prepare('SELECT MAX(at) t FROM site_ratings').get())?.t || null;
     const siteWeek = (await db.prepare('SELECT COUNT(*) n FROM site_ratings WHERE at > ?').get(now - 7 * 86400000)).n;
-    add('ratings-site', 'تقييمات الموقع', siteErr ? 'bad' : siteWeek ? 'ok' : 'warn',
-      siteErr ? 'آخر قراية فشلت: ' + String(siteErr).slice(0, 120) : siteWeek ? siteWeek + ' تقييم آخر 7 أيام' + (siteLast ? ' (آخر واحد من ' + Math.round((now - siteLast) / 3600000) + ' ساعة)' : '') : 'مفيش تقييمات اتقرت آخر 7 أيام',
-      'اتأكد إن إضافة فايرفوكس شغالة على موقع eldahan.com.eg — لو الخطأ "D1 overloaded" يبقى مؤقت وهيتعاد لوحده', { group: 'ratings' });
+    add('ratings-site', 'تقييمات الموقع', siteWeek ? 'ok' : 'warn',
+      siteWeek ? siteWeek + ' تقييم آخر 7 أيام' + (siteLast ? ' (آخر واحد من ' + Math.round((now - siteLast) / 3600000) + ' ساعة)' : '') : 'مفيش تقييمات اتقرت آخر 7 أيام',
+      'افتح من الجهاز اللي عليه الإضافة: إدارة الموقع ← El Dahan App ← تقييمات العملاء، والإضافة بتقراها لوحدها', { group: 'ratings' });
     const tr = await db.prepare("SELECT branch FROM talabat_ratings WHERE day = ? AND side = 'ours'").all(day);
     const have = new Set(tr.map(r => r.branch)), missing = BRANCHES.filter(b => !have.has(b));
     add('ratings-talabat', 'تقييم طلبات للفروع', missing.length ? 'warn' : 'ok',
