@@ -350,7 +350,7 @@ const REQUIRED_ADDED_COLUMNS = {
   talabat_orders: ['code', 'milestones'],
   site_orders: ['transfers', 'total', 'scheduled', 'scheduled_at', 'gone_at'],
   bot_cases: ['apex_code'],
-  cs_entries: ['complaint_type', 'department'],
+  cs_entries: ['complaint_type', 'department', 'area'],
   wa_messages: ['sending_at'],
   telegram_config: ['branch_chat_id', 'branch_chat_title'],
 };
@@ -377,7 +377,7 @@ async function migrate(db) {
   try { await db.prepare('SELECT wait_state FROM live_snapshots LIMIT 0').all(); } catch {
     try { await db.prepare('ALTER TABLE live_snapshots ADD COLUMN wait_state TEXT').run(); } catch {}
   }
-  for (const column of ['complaint_type', 'department']) {
+  for (const column of ['complaint_type', 'department', 'area']) {
     try { await db.prepare('SELECT ' + column + ' FROM cs_entries LIMIT 0').all(); }
     catch { try { await db.prepare('ALTER TABLE cs_entries ADD COLUMN ' + column + ' TEXT').run(); } catch {} }
   }

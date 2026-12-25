@@ -16,7 +16,7 @@ const prevDay = d => new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString(
 function setup(app) {
   const { db, fail } = app;
   const clean = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n) || null;
-  const shape = (r, l) => ({ id: r.id, day: r.day, platform: r.platform, branch: r.branch, customer: r.customer, phone: r.phone, orderNo: r.order_no, rating: r.rating,
+  const shape = (r, l) => ({ id: r.id, day: r.day, platform: r.platform, branch: r.branch, customer: r.customer, area: r.area || null, phone: r.phone, orderNo: r.order_no, rating: r.rating,
     comment: r.comment, complaint: r.complaint, complaintType: r.complaint_type, department: r.department, reached: r.reached, action: r.action, by: r.by_name, at: iso(r.updated_at),
     link: l ? { platform: l.platform, apexNo: l.apex_no, sn: l.sn, branch: l.branch, employee: l.employee, pilot: l.pilot, at: iso(l.at), out: iso(l.out_at) } : null });
 
@@ -181,15 +181,15 @@ function setup(app) {
       const key = ['cs', day, platform, branch, norm(x.customer), norm(text).slice(0, 120)].join('|');
       if (seen.has(key)) { out.skipped++; continue; }
       seen.add(key); keys.push(key);
-      writes.push({ key, day, platform, branch, customer: clean(x.customer, 80), text, type, dept, action });
+      writes.push({ key, day, platform, branch, customer: clean(x.customer, 80), text, type, dept, action, area: clean(x.area, 80), notes: clean(x.notes, 1000), phone: clean(String(x.phone ?? '').replace(/[^\d+]/g, ''), 20), orderNo: clean(x.orderNo, 30) });
     }
     if (writes.length) {
       const have = new Set();
       for (let i = 0; i < keys.length; i += 90) for (const r of await db.prepare('SELECT key FROM cs_import_keys WHERE key IN (' + keys.slice(i, i + 90).map(() => '?').join(',') + ')').all(...keys.slice(i, i + 90))) have.add(r.key);
       for (const w of writes) {
         if (have.has(w.key)) { out.skipped++; continue; }
-        const r = await db.prepare('INSERT INTO cs_entries (day, platform, branch, customer, phone, order_no, rating, comment, complaint, complaint_type, department, reached, action, by_name, created_at, updated_at) VALUES (?,?,?,?,NULL,NULL,NULL,NULL,?,?,?,NULL,?,?,?,?)')
-          .run(w.day, w.platform, w.branch, w.customer, w.text, w.type, w.dept, w.action, 'الشيت', ctx.now, ctx.now);
+        const r = await db.prepare('INSERT INTO cs_entries (day, platform, branch, customer, phone, order_no, rating, comment, complaint, complaint_type, department, reached, action, by_name, created_at, updated_at, area) VALUES (?,?,?,?,?,?,NULL,?,?,?,?,NULL,?,?,?,?,?)')
+          .run(w.day, w.platform, w.branch, w.customer, w.phone, w.orderNo, w.notes, w.text, w.type, w.dept, w.action, 'الشيت', ctx.now, ctx.now, w.area);
         await db.prepare('INSERT OR IGNORE INTO cs_import_keys (key, entry_id) VALUES (?, ?)').run(w.key, r.lastInsertRowid);
         out.added++;
       }

@@ -130,14 +130,16 @@ window.MarsadReasons = function MarsadReasons(ctx) {
     } catch (x) { msg(''); showError(x); }
   }
 
-  // The complaints sheet «COMPLAINS»: A action, B complaint, E type, F platform, G branch, H customer, I date.
+  // Customer service's sheet: its page is found by its columns whatever its name, and what was found is shown before anything is saved.
   async function importComplaints(file) {
     const msg = t => { $('csImportMsg').textContent = t; };
     try {
       msg('بيقرا الملف…');
-      const rows = await window.MarsadXlsxRead.rows(file, 'COMPLAINS');
-      const list = rows.map(r => ({ day: asDay(r[8]), action: r[0], complaint: r[1], type: r[4], platform: r[5], branch: r[6], customer: r[7] })).filter(x => x.day && String(x.complaint || '').trim());
-      if (!list.length) return msg('مالقيتش شكاوى في شيت COMPLAINS');
+      const { name, list, undated } = window.MarsadComplaintsSheet.read(await window.MarsadXlsxRead.all(file));
+      if (!list.length) return msg(undated ? 'لقيت ' + undated + ' شكوى في صفحة «' + name + '» بس من غير تاريخ' : 'مالقيتش في الملف صفحة فيها أعمدة الشكوى والمنصة والفرع');
+      const days = list.map(x => x.day).sort(), x = list.at(-1);
+      if (!confirm('صفحة «' + name + '»: ' + list.length + ' سطر، من ' + days[0] + ' لـ ' + days.at(-1) + (undated ? '\n' + undated + ' سطر من غير تاريخ هيتسابوا' : '') +
+        '\n\nآخر سطر:\nالشكوى: ' + String(x.complaint).slice(0, 80) + '\nالحل: ' + String(x.action ?? '—').slice(0, 80) + '\nالعميل: ' + (x.customer || '—') + ' · ' + (x.platform || '—') + ' · ' + (x.branch || '—') + '\n\nأنقلهم؟')) return msg('');
       const r = await sendAll('/api/cs/import', list, 250, msg);
       msg('اتنقل ' + r.added + ' شكوى' + (r.skipped ? ' (' + r.skipped + ' كانوا متنقلين قبل كده)' : '') + (r.cancellations ? ' · ' + r.cancellations + ' إلغاء اتسابوا (الإلغاءات من البورتال)' : '') + (r.bad ? ' · ' + r.bad + ' سطر مش مفهوم اتسابوا' : ''));
     } catch (x) { msg(''); showError(x); }

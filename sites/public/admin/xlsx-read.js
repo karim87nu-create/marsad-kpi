@@ -20,15 +20,15 @@ window.MarsadXlsxRead = (() => {
   }
   const unxml = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
   const colNo = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-  async function rows(file, sheetName) {
+  async function open(file) {
     const get = await unzip(new Uint8Array(await file.arrayBuffer()));
     const wb = await get('xl/workbook.xml'), rels = await get('xl/_rels/workbook.xml.rels');
     const sheets = [...wb.matchAll(/<sheet\b[^>]*>/g)].map(m => ({ name: unxml(/name="([^"]*)"/.exec(m[0])[1]), id: /r:id="([^"]*)"/.exec(m[0])[1] }));
-    const pick = sheets.find(s => s.name.trim() === sheetName) || sheets[0];
-    const target = new RegExp('Id="' + pick.id + '"[^>]*Target="([^"]*)"').exec(rels)?.[1] || new RegExp('Target="([^"]*)"[^>]*Id="' + pick.id + '"').exec(rels)?.[1];
-    const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
     const ss = await get('xl/sharedStrings.xml');
     const strings = ss ? [...ss.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => unxml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join(''))) : [];
+    return { sheets, read: async pick => {
+    const target = new RegExp('Id="' + pick.id + '"[^>]*Target="([^"]*)"').exec(rels)?.[1] || new RegExp('Target="([^"]*)"[^>]*Id="' + pick.id + '"').exec(rels)?.[1];
+    const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
     const xml = await get(path), out = [];
     for (const r of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
       const row = [];
@@ -41,6 +41,17 @@ window.MarsadXlsxRead = (() => {
       out.push(row);
     }
     return out;
+    } };
   }
-  return { rows };
+  async function rows(file, sheetName) {
+    const { sheets, read } = await open(file);
+    return read(sheets.find(s => s.name.trim() === sheetName) || sheets[0]);
+  }
+  // Every page of the file: [{ name, rows }]; a page that is a chart or cannot be read is left out.
+  async function all(file) {
+    const { sheets, read } = await open(file), out = [];
+    for (const s of sheets) try { out.push({ name: s.name.trim(), rows: await read(s) }); } catch {}
+    return out;
+  }
+  return { rows, all };
 })();
