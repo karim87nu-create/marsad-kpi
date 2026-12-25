@@ -16,6 +16,8 @@ import { APEX_NAMES } from './menu-seed.js';
 
 // The Marsad's own record of what it entered on Apex: which platform an Apex number came from, its area and its dishes. It fills what
 // Apex does not say — a website order cancelled on Apex carries no sign of the website, and on some days the baskets came empty (12-24).
+// The website number of an order the Marsad wrote on Apex.
+const siteRef = job => job?.source === 'site' ? Number(job.ref) || null : null;
 async function jobsByApexNo(db, from, to) {
   const out = new Map();
   for (const r of await db.prepare(`SELECT source, ref, json_extract(result, '$.orderNo') no, json_extract(payload, '$.locationNo') loc, json_extract(payload, '$.customer.address') address
@@ -52,7 +54,7 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-const BUILT = 6;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+const BUILT = 7;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
 // Talabat's reasons for what it charges to the restaurant, in the words of the sheets.
 const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (العميل لغى)'], [/spilled/i, 'انسكاب الأكل'], [/wrong order|delivered incorrectly/i, 'أوردر غلط وصل للعميل'], [/missing/i, 'صنف ناقص'], [/item.*(?:unavailable|out of stock)|not available/i, 'صنف غير متوفر'],
   [/closed/i, 'الفرع مقفول'], [/too busy/i, 'الفرع مشغول'], [/unable to (?:find|reach)|unable to find or reach/i, 'العميل مش موجود أو مبيردش'], [/change of mind/i, 'العميل غيّر رأيه'], [/incorrect address/i, 'عنوان غلط من العميل'], [/duplicate order/i, 'أوردر متكرر من العميل'],
@@ -75,14 +77,17 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
   for (const s of full?.sales || []) B(s.branch).sales.push({ kind: s.kind, pay: s.pay, trans: s.trans, orders: s.orders, sales: r2(s.sales), discounts: r2(s.discounts) });
   // Offers: Talabat's offer lines («عرض … طلبات», each one), the website's orders with an offer (Karim's sheets).
   const online = full?.online || [];
-  const via = await siteVia(db, online.filter(o => o.kind === 'الموقع').map(o => siteNo(o.tag, o.customer?.name)));
+  // An order without its website number on Apex takes it from the Marsad's own record of writing it (12-26).
+  const site = online.filter(o => o.kind === 'الموقع'), wrote = site.some(o => !siteNo(o.tag, o.customer?.name)) ? await jobsByApexNo(db, day, day) : new Map();
+  const numberOf = o => siteNo(o.tag, o.customer?.name) || siteRef(wrote.get(String(o.no)));
+  const via = await siteVia(db, site.map(numberOf));
   const written = await offersFromJobs(db, day, online);
   for (const o of online) {
     const items = written?.get(String(o.no)) || (o.items || []).filter(Boolean), b = B(o.branch);
     if (o.kind === 'طلبات') b.offers.talabat += items.filter(i => /عرض/.test(i.name) && /طلبات/.test(i.name)).reduce((n, i) => n + (Number(i.qty) || 0), 0);
     if (o.kind === 'الموقع') {
       if (items.some(i => /عرض/.test(i.name) || /موقع/.test(i.name))) b.offers.site++;
-      const v = String(via.get(siteNo(o.tag, o.customer?.name)) || '');
+      const v = String(via.get(numberOf(o)) || '');
       b.site[/rest-api|app/i.test(v) ? 'app' : /checkout|store-api|admin/i.test(v) ? 'web' : 'other']++;
     }
   }
@@ -151,11 +156,12 @@ function setup(app) {
     if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
     // 12-16 (Karim: «كل ارقامنا المفروض من ابيكس»): the orders of each platform, the ratio's denominator, are Apex's — Talabat's and the
     // site's orders as the day's Apex report counts them; the website orders only say app or web (the website's own record of the channel).
-    const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.tag') AS tag, json_extract(o.value, '$.customer.name') AS name
+    const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.no') AS no, json_extract(o.value, '$.tag') AS tag, json_extract(o.value, '$.customer.name') AS name
       FROM orders_days d, json_each(d.data, '$.online') o WHERE d.day BETWEEN ? AND ? AND json_extract(o.value, '$.kind') = 'الموقع'`).all(from, to).catch(() => []);
-    const viaOf = await siteVia(db, siteRows.map(r => siteNo(r.tag, r.name)));
-    const siteApp = new Map();   // day|branch → how many of the site's orders came from the app
-    for (const r of siteRows) if (/rest-api|app/i.test(String(viaOf.get(siteNo(r.tag, r.name)) || ''))) siteApp.set(r.day + '|' + r.branch, (siteApp.get(r.day + '|' + r.branch) || 0) + 1);
+    const jobs = await jobsByApexNo(db, from, to), numberOf = r => siteNo(r.tag, r.name) || siteRef(jobs.get(String(r.no)));
+    const viaOf = await siteVia(db, siteRows.map(numberOf));
+    const siteApp = new Map(), siteUnknown = new Map();   // day|branch → how many of the site's orders came from the app / from we do not know where
+    for (const r of siteRows) { const v = viaOf.get(numberOf(r)), m = !v ? siteUnknown : /rest-api|app/i.test(v) ? siteApp : null, k = r.day + '|' + r.branch; m?.set(k, (m.get(k) || 0) + 1); }
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
       db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
         FROM talabat_orders t LEFT JOIN cancel_owners o ON o.key = 'talabat:' || t.id
@@ -169,7 +175,9 @@ function setup(app) {
       db.prepare(`SELECT day, json_extract(data, '$.branches') AS branches, json_extract(data, '$.cancels') AS cancels, json_extract(data, '$.locations') AS locations FROM orders_days WHERE day BETWEEN ? AND ?`).all(from, to),
       db.prepare("SELECT day, ref, owner FROM cancel_owners WHERE source = 'apex' AND day BETWEEN ? AND ?").all(from, to),
     ]);
-    const cancelVia = await siteVia(db, siteCancels.filter(x => !x.via).map(x => x.id)); for (const x of siteCancels) x.via ||= cancelVia.get(Number(x.id)) || null;
+    // 12-26: a cancellation known only from Apex takes its app / web the same way as the orders it is divided by (it was always written WEB).
+    const cancelledOnApex = apexDays.flatMap(x => parseJson(x.cancels, []) || []), apexSiteNo = c => siteRef(jobs.get(String(c.no))) || siteNo(c.tag, c.customer?.name);
+    const cancelVia = await siteVia(db, [...siteCancels.filter(x => !x.via).map(x => x.id), ...cancelledOnApex.map(apexSiteNo)]); for (const x of siteCancels) x.via ||= cancelVia.get(Number(x.id)) || null;
     const talBranch = x => branchName(TALABAT_BRANCHES.find(b => b.outlet.split(';').at(-1) === String(x.vendor_id || '').split(';').at(-1))?.name || x.store);
     const sitePlatform = x => /rest-api|app/i.test(x.via || '') ? 'APP' : 'WEB';
     const platformTotals = [
@@ -177,14 +185,14 @@ function setup(app) {
     const list = [
       ...talabatCancels.map(x => ({ day: x.day, orderNo: x.id, code: x.code, branch: talBranch(x), platform: 'Talabat', status: x.status, at: iso(x.cancelled_at),
         amount: x.total ?? x.subtotal, reason: talabatReason(x.cancel_reason), ...cancellationOwner(x.cancel_owner, x.cancel_reason, x.reviewed_owner, x.status) })),
-      ...siteCancels.map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: sitePlatform(x), status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
+      ...siteCancels.map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: sitePlatform(x), ...(x.via ? {} : { platformUnknown: true }), status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
         ...(x.reviewed_owner ? { owner: ['branch', 'employee'].includes(x.reviewed_owner) ? 'Vendor' : x.reviewed_owner } : cancellationOwner(null, x.reason)) })),
     ];
     const reviewed = new Map(apexReviews.map(x => [x.day + '|' + x.ref, x.owner]));
     // Karim 12-24 «الالغاءات انا عايزها من طلبات، الأسباب اللي على المطعم»: a Talabat cancellation, its reason and whom it is on are Talabat's
     // own; Apex only adds the area. What the two disagree on is the matching report's (/api/reports/cancel-match). A website order cancelled
     // on Apex as «Hotline» is a website one, tied by the Marsad's own record of the order and listed once.
-    const jobs = await jobsByApexNo(db, from, to), byRef = new Map([...jobs.values()].map(j => [j.source + ':' + j.ref, j])), listed = new Map(list.map(x => [x.platform === 'Talabat' ? 'talabat:' + x.orderNo : 'site:' + x.orderNo, x])), used = new Set();
+    const byRef = new Map([...jobs.values()].map(j => [j.source + ':' + j.ref, j])), listed = new Map(list.map(x => [x.platform === 'Talabat' ? 'talabat:' + x.orderNo : 'site:' + x.orderNo, x])), used = new Set();
     const placesOf = new Map(apexDays.map(x => [x.day, new Map((parseJson(x.locations, []) || []).map(l => [Number(l.no), l.name]))]));
     // Cancelled on the platform and still counted on Apex: its area from our own record.
     for (const x of list) x.area ||= placesOf.get(x.day)?.get(Number(byRef.get((x.platform === 'Talabat' ? 'talabat:' : 'site:') + x.orderNo)?.loc)) || null;
@@ -194,7 +202,7 @@ function setup(app) {
         const branch = branchName(b.name), whatsapp = Number(b.sources?.whatsapp) || 0;
         const hotline = Math.max(0, (Number(b.kinds?.Hotline) || 0) - whatsapp - (Number(b.sources?.page) || 0));
         const siteAll = Number(b.kinds?.['الموقع']) || 0, app = Math.min(siteAll, siteApp.get(day + '|' + b.name) || 0);
-        platformTotals.push({ day, branch, platform: 'Talabat', orders: Number(b.kinds?.['طلبات']) || 0 }, { day, branch, platform: 'WEB', orders: siteAll - app }, { day, branch, platform: 'APP', orders: app });
+        platformTotals.push({ day, branch, platform: 'Talabat', orders: Number(b.kinds?.['طلبات']) || 0 }, { day, branch, platform: 'WEB', orders: siteAll - app, unknown: Math.min(siteAll - app, siteUnknown.get(day + '|' + b.name) || 0) }, { day, branch, platform: 'APP', orders: app });
         platformTotals.push({ day, branch, platform: 'Hotline', orders: hotline }, { day, branch, platform: 'Whatsapp', orders: whatsapp }, { day, branch, platform: 'Page', orders: Number(b.sources?.page) || 0 });
       }
       const orders = new Map(parseJson(cancels, []).map(c => [String(c.no), c]));
@@ -209,7 +217,8 @@ function setup(app) {
           if (known) { used.add(known); known.area ||= area; if (known.reason && known.owner) continue; }
           const reason = [c.reasonName, c.reason].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(' — ') || null, owner = apexReportCancelOwner(c, reviewed.get(day + '|' + no));
           if (known) { if (!known.reason) known.reason = reason; if (!known.owner) { known.owner = owner; known.ownerEvidence = 'سبب الإلغاء على Apex'; } continue; }
-          list.push({ day, orderNo: job?.ref || no, apex: true, branch: branchName(c.branch), platform: 'WEB', at: c.at, amount: c.amount, area, reason, owner });
+          const via = cancelVia.get(apexSiteNo(c)) || null;
+          list.push({ day, orderNo: job?.ref || no, apex: true, branch: branchName(c.branch), platform: sitePlatform({ via }), ...(via ? {} : { platformUnknown: true }), at: c.at, amount: c.amount, area, reason, owner });
           continue;
         }
         if (c.kind !== 'Hotline') continue;

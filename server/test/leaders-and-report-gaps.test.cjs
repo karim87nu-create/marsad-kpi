@@ -53,6 +53,28 @@ test('reports: empty baskets do not wipe the day, and every Apex cancellation is
   } finally { await t.close(); }
 });
 
+test('reports: a website cancellation known only from Apex keeps its app / web, and an order of unknown source is said, not hidden', async () => {
+  const t = await start({ at: cairoToUtc(2026, 12, 23, 20, 0) });
+  try {
+    const admin = await t.admin(), raw = t.app.db.raw, day = '2026-12-23';
+    const token = (await admin('POST', '/api/orders/token')).body.token;
+    const job = raw.prepare("INSERT INTO transfer_jobs (source, ref, day, state, at, payload, result) VALUES ('site',?,?,'auto_done',1,'{}',?)");
+    for (const [ref, no] of [['35001', 11], ['35002', 12], ['35003', 13], ['35004', 14]]) job.run(ref, day, JSON.stringify({ orderNo: no }));
+    for (const [id, via] of [[35001, 'app'], [35002, 'checkout'], [35004, 'app']]) raw.prepare('INSERT INTO site_channels (id, via) VALUES (?, ?)').run(id, via);
+    const c = (no, kind) => ({ no, kind, branch: 'التجمع', amount: 100 + no, reasonName: 'تأخير', customer: { name: '' }, items: [null] });
+    const o = (no, tag) => ({ no, tag, kind: 'الموقع', branch: 'التجمع', at: '2026-12-23T18:00:00+02:00', items: [{ name: 'x', qty: 1 }], customer: { name: 'أ' } });
+    const r = await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': token }, body: { day, generatedAt: '2026-12-23T19:00:00+02:00', branches: [{ name: 'التجمع', orders: 3, kinds: { 'الموقع': 3 } }],
+      online: [o(14, null), o(15, '35002'), o(16, null)], cancels: [c(11, 'Hotline'), c(12, 'الموقع'), c(13, 'Hotline')] } });
+    assert.equal(r.status, 200);
+    const d = (await admin('GET', '/api/reports/platform-cancels?from=' + day + '&to=' + day)).body;
+    assert.deepEqual(d.list.map(x => [x.orderNo, x.platform, !!x.platformUnknown]).sort(), [['35001', 'APP', false], ['35002', 'WEB', false], ['35003', 'WEB', true]]);
+    const of = p => d.platformTotals.find(x => x.platform === p && x.branch === 'التجمع');
+    assert.deepEqual([of('APP').orders, of('WEB').orders, of('WEB').unknown], [1, 2, 1], 'an order without its number takes it from our own record; the total stays Apex\'s');
+    const b = (await admin('GET', '/api/reports/days?calls=0&from=' + day + '&to=' + day)).body.days[0].branches.find(x => x.name === 'التجمع');
+    assert.deepEqual(b.site, { app: 1, web: 1, other: 1 });
+  } finally { await t.close(); }
+});
+
 test('Talabat: the Arabic «مُلغى» is a cancelled order, with its owner taken out of the reason', async () => {
   const t = await start({ at: cairoToUtc(2026, 12, 23, 20, 0) });
   try {

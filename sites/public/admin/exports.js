@@ -160,7 +160,8 @@ window.MarsadExports = function MarsadExports(ctx) {
     const t0 = s0 + 3;
     rows.push([{ v: 'الإجمالي', s: 'sub', b: true }, ...[0, 1, 2, 3, 4, 5].map(j => F('SUM(' + C(j + 1) + t0 + ':' + C(j + 1) + (t0 + 2) + ')', j < 5 ? sum([0, 1, 2], i => colSum(i * 5 + j)) : sum(grid, g => sum(g, v => v)), { s: 'sub', b: true }))]);
     X().grid('ElDahan_Daily_Orders_' + ym, [{ name: 'المتابعة اليومية', widths: [12, ...Array(15).fill(10), 12], rows, merges, freeze: 4 }]);
-    return 'الشهر ' + ym + ' لحد ' + dmy(to);
+    const unsure = sum(list, d => sum(d.branches, b => b.site?.other));
+    return 'الشهر ' + ym + ' لحد ' + dmy(to) + (unsure ? ' · ' + unsure + ' أوردر موقع مصدره مش معروف ومحسوب ويب' : '');
   }
 
   // ---------- 4. الإلغاءات ----------
@@ -291,7 +292,10 @@ window.MarsadExports = function MarsadExports(ctx) {
     sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
     X().grid('الالغاءات ' + fileLabel(), sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
-    return [coverage, unreadNote(platforms.talabatUnread), incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة', ent.length ? '' : 'مفيش شكاوى من شيت خدمة العملاء للفترة دي: ارفع الشيت من صفحة «العملاء والشكاوى»'].filter(Boolean).join(' · ');
+    // Said on the page only (nothing is added to Karim's file): the website orders nothing tells whether the app or the web took; they are in WEB.
+    const unsure = sum(platforms.platformTotals, x => x.unknown), siteCount = sum(platforms.platformTotals.filter(x => ['WEB', 'APP'].includes(x.platform)), x => x.orders), unsureOff = det.filter(x => x.platformUnknown).length;
+    const channelNote = unsure || unsureOff ? 'مصدرها مش معروف (أبلكيشن ولا ويب) ومحسوبة WEB: ' + unsure + ' من ' + siteCount + ' أوردر موقع، و' + unsureOff + ' إلغاء على المطعم' : '';
+    return [coverage, channelNote, unreadNote(platforms.talabatUnread), incomplete ? 'قراءة Apex ناقصة لبعض الفروع أو الأيام؛ النسب المتأثرة فاضية' : '', hasRating ? '' : 'لا توجد قراءة تقييم متاحة للفترة', ent.length ? '' : 'مفيش شكاوى من شيت خدمة العملاء للفترة دي: ارفع الشيت من صفحة «العملاء والشكاوى»'].filter(Boolean).join(' · ');
   }
 
   const unreadNote = l => l?.length ? 'سجل طلبات لسه ماتقراش كامل لـ: ' + l.slice(0, 6).map(x => dmy(x.day).slice(0, 5) + (x.branches.length < 3 ? ' (' + x.branches.join('، ') + ')' : '')).join('، ') + (l.length > 6 ? ' و' + (l.length - 6) + ' أيام تانية' : '') : '';
