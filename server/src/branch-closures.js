@@ -1,7 +1,7 @@
 // إغلاق الفروع على طلبات (Karim 01-11): when a branch closes (or turns busy) on Talabat, the call center (not the branch's
 // group) hears it at once — with the reason and until when, as Talabat's own page says — and again when it opens, with how long it
 // was closed. Every closure is kept for admin's report. Read from the Talabat screen (the page's own data, nothing clicked).
-import { businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
+import { addDays, businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
 import { parseJson } from './order-match.js';
 
 // Talabat outlet → Apex branch name (the branch groups are named after Apex's branches).
@@ -16,19 +16,28 @@ const reasonOf = raw => pick(raw, /reason|cause|comment|note/i);
 const untilOf = raw => pick(raw, /until|till|reopen|endsAt|end_?time|closedTo|expires/i);
 const untilText = v => { if (!v) return null; const t = Date.parse(v); return Number.isFinite(t) ? clock(t) : v; };
 
-// When each branch really closed for the day (Karim 12-25: «وقت غلق الفروع»). Until 12-25 two screens that disagreed wrote a closing and an
-// opening every minute, and the sheet took the last of them. Closings less than 15 minutes apart are one; the day's closing is the one the
-// branch did not open after (until 5 ص). A stop in the middle of the day is not it. CHECKOUT is Talabat's own step before closing, not a closing.
-export function closingTimes(rows, day, now, nameOf) {
-  const morning = dayWindow(day).end - 4 * 3600000, over = now >= morning, midnight = morning - 5 * 3600000, last = new Map(), out = {};
-  for (const r of [...rows].sort((a, b) => a.started_at - b.started_at)) {
-    if (/^(?:CHECKOUT|BUSY)$/.test(r.state || '')) continue;
-    const k = nameOf(r), e = last.get(k), end = r.ended_at ?? Infinity;
-    if (e && r.started_at - e.end <= 15 * 60000) e.end = Math.max(e.end, end); else last.set(k, { start: r.started_at, end });
+// «وقت الغلق» (Karim 12-25: «مده الغلق… قفلنا قد اي في اليوم بسبب الضغط، يعني عدم الاتاحه أثناء مواعيد العمل»): how many minutes each branch did not
+// take Talabat orders inside the working hours. Not counted: Talabat's own closing at the end of its schedule, its step before it (CHECKOUT) and
+// the morning before the branch starts (CHECKIN). Under two minutes is not a closing: until 12-25 screens that disagreed wrote one every minute.
+// rows: every record that touches the day. A branch with no record at all that day is left out (it was not read), one that only closed for the night is 0.
+const NOT_PRESSURE = /^(?:OUTSIDE_SCHEDULE|CHECKOUT|CHECKIN|OPEN)$/;
+export function closedSpells(rows, day, now, nameOf) {
+  const w = dayWindow(day), by = new Map(), out = {};
+  for (const r of rows) {
+    const end = r.ended_at ?? now; if (r.started_at >= w.end || end <= w.start) continue;
+    const k = nameOf(r); if (!by.has(k)) by.set(k, []);
+    if (NOT_PRESSURE.test(r.state || '') || end - r.started_at < 2 * 60000) continue;
+    const a = Math.max(r.started_at, w.open), b = Math.min(end, w.operatingEnd, now); if (b > a) by.get(k).push([a, b]);
   }
-  for (const [k, e] of last) if (e.end >= morning && (over || e.start >= midnight)) out[k] = e.start;
+  for (const [k, l] of by) {   // two records over the same time are one stop
+    out[k] = [];
+    for (const [a, b] of l.sort((x, y) => x[0] - y[0])) { const e = out[k].at(-1); if (e && a <= e[1]) e[1] = Math.max(e[1], b); else out[k].push([a, b]); }
+  }
   return out;
 }
+export const closedMinutes = (...x) => Object.fromEntries(Object.entries(closedSpells(...x)).map(([k, l]) => [k, Math.round(l.reduce((n, [a, b]) => n + b - a, 0) / 60000)]));
+// The records that touch the days from … to (one may have started the day before).
+export const closureRows = (db, from, to) => db.prepare('SELECT day, branch, name, outlet, state, started_at, ended_at FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at').all(addDays(from, -1), to);
 
 function setup(app) {
   const { db } = app;
@@ -71,8 +80,8 @@ function setup(app) {
           cur[outlet] = { state, since: now, key: null };
         } else {
           // Closed → another closed state (busy → closed…): the record follows; no new message.
-          // «CHECKOUT» is only the step before: the closing itself starts now, in its own line.
-          if (was?.state === 'CHECKOUT') {
+          // A stop for pressure and Talabat's own closing at the end of the day are two things: each has its own line (12-25).
+          if (was && !open && (NOT_PRESSURE.test(was.state || '') !== NOT_PRESSURE.test(state) || was.state === 'CHECKOUT')) {
             writes.push(db.prepare('UPDATE talabat_closures SET ended_at = ? WHERE outlet = ? AND ended_at IS NULL').bind(now, outlet));
             writes.push(db.prepare('INSERT INTO talabat_closures (day, outlet, name, branch, state, reason, until_text, raw, started_at, ended_at, alert_key) VALUES (?,?,?,?,?,?,?,?,?,NULL,?)')
               .bind(businessDay(now), outlet, String(x.name || '').slice(0, 120), branch, state, reasonOf(raw), untilText(untilOf(raw)), JSON.stringify(raw).slice(0, 1500), now, was.key || null));

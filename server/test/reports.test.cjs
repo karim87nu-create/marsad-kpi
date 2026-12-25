@@ -151,9 +151,9 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
     assert.equal(historical[2], null, 'no reading that day: the cell stays empty, no note added');
     const platform = (await admin('GET', '/api/reports/platform-cancels?from=2026-11-14&to=2026-11-15')).body;
     assert.ok(!platform.list.some(r => r.orderNo === '11116'), 'Apex cancellations before driver loading are ignored');
-    assert.equal(rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'مدينه نصر')[4].v, '22:30');
+    assert.equal(rating.find(r => r[0]?.v === '2026-11-14' && r[1] === 'مدينه نصر')[4].v, 3.5 / 24, 'closed 22:30 until the end of the working hours');
     const summary = cancellationBook[5].rows;
-    assert.equal(summary[5][13].v, (22 * 60 + 30) / 1440, 'latest closure stays visible when the final day has none');
+    assert.equal(Math.round(summary[5][13].v * 1440), 1230, 'the whole period: it never opened again, so the second day is closed too');
     assert.equal(summary[3][9].v, '', 'no reading in the period: empty');
     const comments = cancellationBook[4].rows;
     // 12-25 (Karim: «ده بيتاخد من شيت خدمه العملاء.. مش التعليقات»): only the complaints customer service wrote, no customer's review.

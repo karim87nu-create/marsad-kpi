@@ -135,7 +135,7 @@ window.MarsadXlsx = (() => {
   // cell: null | value | { v, s: fill name, b: bold, big: title size, t: 'num'|'pct'|'date'|'time'|'text', f: formula }
   const GRID_FILLS = { none: null, title: 'F26522', head: 'BDD7EE', sub: 'EFEFEF', yellow: 'FFFF00', blue: 'ADD8E6', orange: 'FF9900', lavender: 'A4C2F4', gray: 'D9D9D9', green: 'D4EDDA', red: 'F8D7DA', amber: 'FFF3CD', navy: '1F3864', azure: '2E75B6', rust: 'C55A11', mint: 'E2EFDA', alarm: 'FF0000' };
   const WHITE_TEXT = new Set(['navy', 'azure', 'rust']);   // the cancellations workbook's own header colours: white bold on a dark fill
-  const GRID_FMT = { text: 0, num: 3, dec: 4, pct: 10, date: 164, time: 165 };
+  const GRID_FMT = { text: 0, num: 3, dec: 4, pct: 10, date: 164, time: 165, dur: 166 };
   const fillNames = Object.keys(GRID_FILLS), fmtNames = Object.keys(GRID_FMT);
   const gridXf = (fill, fmt, bold, big) => 1 + ((fillNames.indexOf(fill) * fmtNames.length + fmtNames.indexOf(fmt)) * 2 + (bold ? 1 : 0)) * 2 + (big ? 1 : 0);
   const GRID_STYLES = (() => {
@@ -144,7 +144,7 @@ window.MarsadXlsx = (() => {
       const font = WHITE_TEXT.has(fl) ? (big ? 5 : 4) : big ? 3 : b ? 1 : 0, fillId = fl === 'none' ? 0 : 2 + fillNames.indexOf(fl) - 1;
       xfs.push('<xf numFmtId="' + GRID_FMT[fm] + '" fontId="' + font + '" fillId="' + fillId + '" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>');
     }
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="h:mm"/></numFmts>'
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="h:mm"/><numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts>'
       + '<fonts count="6"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="14"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
       + '<fills count="' + (2 + fillNames.length - 1) + '"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
       + fillNames.slice(1).map(f => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + GRID_FILLS[f] + '"/><bgColor indexed="64"/></patternFill></fill>').join('') + '</fills>'

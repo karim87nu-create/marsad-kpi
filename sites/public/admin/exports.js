@@ -223,8 +223,8 @@ window.MarsadExports = function MarsadExports(ctx) {
     const allRefs = Array.from({ length: rl - 2 }, (_, i) => 'E' + (i + 3));
     ratio[2][6] = { f: RATE('SUM(D3:D' + rl + ')', 'SUM(E3:E' + rl + ')', allRefs), v: groupPct(all), t: 'pct', s: 'alarm', b: true };
     sheets.push({ name: 'نسبه الالغاءات', widths: [14, 18, 18, 22.1, 18, 22.1, 18], zoom: 82, merges: ['A1:G1', 'G3:G5'], heights: [48], rows: ratio });
-    // «وقت غلق طلبات والتقييم»: Talabat's rating, the competitor's and the closing time of each branch each day.
-    const close = [['التاريخ', 'الفرع', 'التقييم', 'تقييم المنافس', 'وقت الغلق'].map(v => ({ v, b: true }))], lastRow = {};
+    // «وقت غلق طلبات والتقييم»: Talabat's rating, the competitor's and how long each branch did not take Talabat orders inside the working hours, each day (Karim 12-25).
+    const close = [['التاريخ', 'الفرع', 'التقييم', 'تقييم المنافس', 'وقت الغلق'].map(v => ({ v, b: true }))], shutOf = {};
     const sameDayRatings = new Map((cs.ratings || []).map(r => [r.day + '|' + branchOf(r.branch)?.short, r]));
     const snapshots = new Map();
     for (const r of platforms.ratingSnapshots || []) {
@@ -237,15 +237,13 @@ window.MarsadExports = function MarsadExports(ctx) {
     const latestAt = (b, side, day) => snapshots.get(b.short + '|' + side)?.find(r => r.day <= day);
     // only the day's own reading, a plain number (Karim: no «last reading» notes)
     const ratingValue = (actual, snapshot, day) => actual ?? (snapshot?.day === day ? snapshot.rate : null);
-    const closeTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     for (const d of list) for (const b of BRANCHES) {
       const rt = sameDayRatings.get(d.day + '|' + b.short);
       const ours = rt?.rating == null ? latestAt(b, 'ours', d.day) : null;
       const rival = rt?.competitor == null ? latestAt(b, 'rival', d.day) : null;
-      const at = Object.entries(d.closedAt || {}).filter(([nm]) => branchOf(nm) === b).map(([, v]) => v).sort((x, y) => x - y).pop();
-      const tm = at ? closeTime.format(new Date(at)) : null;
-      close.push([{ v: d.day, t: 'date' }, b.short, ratingValue(rt?.rating, ours, d.day), ratingValue(rt?.competitor, rival, d.day), tm ? { v: tm, t: 'time' } : null]);
-      if (tm) lastRow[b.short] = { r: close.length, tm };
+      const mins = Object.entries(d.closedMin || {}).filter(([nm]) => branchOf(nm) === b).map(([, v]) => v), shut = mins.length ? sum(mins, v => v) / 1440 : null;
+      close.push([{ v: d.day, t: 'date' }, b.short, ratingValue(rt?.rating, ours, d.day), ratingValue(rt?.competitor, rival, d.day), shut == null ? null : { v: shut, t: 'dur' }]);
+      if (shut != null) shutOf[b.short] = (shutOf[b.short] || 0) + shut;
     }
     sheets.push({ name: 'وقت غلق طلبات والتقييم', widths: [10.4, 8.9, 10.1, 15.2, 19.3, 15.2], zoom: 130, rows: close });
     // «الكومنتات والشكاوي»: the date, then Karim's eight columns.
@@ -270,13 +268,13 @@ window.MarsadExports = function MarsadExports(ctx) {
     PL.forEach((p, j) => { const rows = platformRows(p);
       put(6, 1 + j, F(RATE('SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('D') + ')', 'SUMIF(' + rangeOf('C') + ',' + C(1 + j) + '$2,' + rangeOf('E') + ')', linkedRefs(rows)), groupPct(rows), { t: 'pct' })); });
     put(6, 7, F(RATE('SUM(' + rangeOf('D') + ')', 'SUM(' + rangeOf('E') + ')', linkedRefs(all)), groupPct(all), { t: 'pct' }));
-    put(3, 9, 'التقييم '); put(3, 10, ' تقييم المنافس'); put(3, 13, { v: 'وقت الغلق ', t: 'time' }); put(2, 15, 'Count of الشكوي');
+    put(3, 9, 'التقييم '); put(3, 10, ' تقييم المنافس'); put(3, 13, 'وقت الغلق '); put(2, 15, 'Count of الشكوي');
     const avg = (b, column) => { const v = close.slice(1).filter(r => r[1] === b.short && typeof r[column] === 'number').map(r => r[column]); return v.length ? sum(v, x => x) / v.length : ''; };
-    ALPHA.forEach((b, i) => { const r = 4 + i, L = lastRow[b.short], label = b.short === 'التجمع' ? 'التجمع ' : b.short;
+    ALPHA.forEach((b, i) => { const r = 4 + i, L = shutOf[b.short], label = b.short === 'التجمع' ? 'التجمع ' : b.short;
       put(r, 8, label); put(r, 12, label);
       put(r, 9, F('IFERROR(AVERAGEIFS(' + CL + '!$C:$C,' + CL + '!$B:$B,TRIM(I' + r + ')),"")', avg(b, 2), { t: 'dec' }));
       put(r, 10, F('IFERROR(AVERAGEIFS(' + CL + '!$D:$D,' + CL + '!$B:$B,TRIM(I' + r + ')),"")', avg(b, 3), { t: 'dec' }));
-      put(r, 13, L ? F('IF(' + CL + '!E' + L.r + '="","",' + CL + '!E' + L.r + ')', (+L.tm.slice(0, 2) * 60 + +L.tm.slice(3)) / 1440, { t: 'time' }) : null); });
+      put(r, 13, L == null ? null : F('SUMIFS(' + CL + '!$E:$E,' + CL + '!$B:$B,TRIM(M' + r + '))', L, { t: 'dur' })); });
     const cnt = b => ent.filter(e => branchOf(e.branch) === b && e.complaint).length, byCount = [...BRANCHES].sort((x, y) => cnt(x) - cnt(y));
     byCount.forEach((b, i) => { const r = 3 + i; put(r, 14, (b.short === 'التجمع' ? 'التجمع ' : b.short === 'مدينتي' ? 'مدينتى ' : b.short + ' '));
       put(r, 15, F('COUNTIFS(' + CM + '!$G:$G,TRIM(O' + r + '),' + CM + '!$E:$E,"<>")', cnt(b))); });

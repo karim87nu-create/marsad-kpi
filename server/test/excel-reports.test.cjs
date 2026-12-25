@@ -32,7 +32,7 @@ test('a day with no cancellation on the restaurant opens without a circular form
 test('a wrong or a missing dish is «خطأ في الطلب», not «أخرى»; the message says whose the unowned cancellations are', async () => {
   const reasons = { 'صنف خاطئ (طلبات)': 'خطأ في الطلب', 'صنف ناقص': 'خطأ في الطلب', 'أوردر غلط وصل للعميل': 'خطأ في الطلب', 'صنف غير متوفر': 'المنتج غير متوفر', 'تأخير الأوردر (العميل لغى)': 'تأخر في التوصيل', 'انسكاب الأكل': 'جوده', 'الفرع مقفول': 'أخرى' };
   const list = Object.keys(reasons).map((reason, i) => ({ day: '2026-12-23', branch: 'التجمع', platform: 'Talabat', owner: 'Vendor', orderNo: String(i), reason }));
-  const { sheets, note } = await run('cancels', u => u.startsWith('/api/cs') ? {} : { days: [{ day: '2026-12-23', closedAt: {} }], list: [...list, { day: '2026-12-23', branch: 'التجمع', platform: 'WEB', owner: null, orderNo: 'w' }], platformTotals: [] });
+  const { sheets, note } = await run('cancels', u => u.startsWith('/api/cs') ? {} : { days: [{ day: '2026-12-23', closedMin: {} }], list: [...list, { day: '2026-12-23', branch: 'التجمع', platform: 'WEB', owner: null, orderNo: 'w' }], platformTotals: [] });
   const det = sheets.find(s => s.name === 'تفاصيل الإلغاءات').rows.slice(2);
   assert.equal(JSON.stringify(det.map(r => [r[7], r[5]])), JSON.stringify(Object.entries(reasons)));
   assert.match(note, /غير محددة: 1 \(WEB 1\)/);
@@ -79,17 +79,25 @@ test('a website order is the app\'s or the website\'s by the line the website wr
   } finally { await t.close(); }
 });
 
-// Karim 12-25: «وقت غلق الفروع».
-test('the closing time is when the branch closed for the night, not the last of the screens\' disagreements or a stop in the day', async () => {
-  const { closingTimes } = await import('../src/branch-closures.js'), { cairoToUtc } = await import('../src/time.js');
+// Karim 12-25: «مده الغلق… بسبب الضغط، يعني عدم الاتاحه أثناء مواعيد العمل».
+test('the closing is how long a branch did not take orders inside the working hours, without Talabat\'s own closing at night', async () => {
+  const { closedMinutes, closedSpells } = await import('../src/branch-closures.js'), { cairoToUtc } = await import('../src/time.js');
   const at = (h, m, s = 0) => cairoToUtc(2026, 12, h < 9 ? 24 : 23, h, m, s), row = (branch, state, a, b) => ({ branch, state, started_at: a, ended_at: b });
-  const night = b => [row(b, 'OUTSIDE_SCHEDULE', at(2, 0, 48), at(2, 1, 18)), row(b, 'OUTSIDE_SCHEDULE', at(2, 1, 52), at(2, 2, 41)), row(b, 'CHECKIN', at(2, 2, 46), at(8, 59))];
-  const rows = [row('ن', 'CLOSED', at(20, 45), at(20, 57)), row('ن', 'CHECKOUT', at(1, 15), at(2, 0, 48)), ...night('ن'), row('ت', 'CLOSED', at(23, 47), at(23, 48))];
-  const now = cairoToUtc(2026, 12, 24, 14, 0), got = closingTimes(rows, '2026-12-23', now, r => r.branch);
-  assert.deepEqual(got, { 'ن': at(2, 0, 48) }, 'a branch with only a stop in the day has no closing time');
-  // The day still running: stopped now at 9 م is not the closing; closed at 2 is.
-  assert.deepEqual(closingTimes([row('ن', 'CLOSED', at(21, 0), null)], '2026-12-23', at(21, 30), r => r.branch), {});
-  assert.deepEqual(closingTimes([row('ن', 'OUTSIDE_SCHEDULE', at(2, 0), null)], '2026-12-23', at(2, 30), r => r.branch), { 'ن': at(2, 0) });
+  const night = b => [row(b, 'CHECKOUT', at(1, 15), at(2, 0, 48)), row(b, 'OUTSIDE_SCHEDULE', at(2, 0, 48), at(2, 2, 41)), row(b, 'CHECKIN', at(2, 2, 46), at(8, 59))];
+  const rows = [row('ن', 'CLOSED', at(20, 45), at(20, 57)), row('ن', 'BUSY', at(22, 0), at(22, 30)), row('ن', 'CLOSED', at(22, 20), at(22, 40)), ...night('ن'),
+    row('ت', 'CLOSED', at(23, 47), at(23, 48)), ...night('ت'), row('م', 'CLOSED_TODAY', at(1, 30), at(9, 0) + 86400000), row('م', 'CLOSED', at(8, 0) - 86400000, at(9, 20))];
+  const now = cairoToUtc(2026, 12, 24, 14, 0);
+  assert.deepEqual(closedMinutes(rows, '2026-12-23', now, r => r.branch), { 'ن': 52, 'ت': 0, 'م': 50 });
+  assert.equal(closedSpells(rows, '2026-12-23', now, r => r.branch)['ن'].length, 2);
+  assert.deepEqual(closedMinutes(rows, '2026-12-21', now, r => r.branch), {}, 'a day nobody read is empty, not zero');
+  assert.deepEqual(closedMinutes([row('ن', 'CLOSED', at(21, 0), null)], '2026-12-23', at(21, 30), r => r.branch), { 'ن': 30 }, 'still closed: until now');
+  // The sheet: hours and minutes, and the summary adds the days.
+  const { sheets } = await run('cancels', u => u.startsWith('/api/cs') ? {} : { days: [{ day: '2026-12-23', closedMin: { 'مدينة نصر': 52, 'التجمع': 0 } }, { day: '2026-12-24', closedMin: { 'مدينة نصر': 70 } }], list: [], platformTotals: [] });
+  const close = sheets.find(s => s.name === 'وقت غلق طلبات والتقييم').rows, of = (d, b) => close.slice(1).find(r => r[0].v === d && r[1] === b)[4];
+  const nasr = close.slice(1).map(r => r[1]).find(b => /نصر/.test(b));
+  assert.equal(JSON.stringify([of('2026-12-23', nasr), of('2026-12-23', 'التجمع'), of('2026-12-24', 'التجمع')]), JSON.stringify([{ v: 52 / 1440, t: 'dur' }, { v: 0, t: 'dur' }, null]));
+  const sum = sheets.find(s => s.name === 'اجمالي').rows.find(r => r[12] === nasr)[13];
+  assert.ok(Math.abs(sum.v - 122 / 1440) < 1e-9); assert.match(sum.f, /^SUMIFS/);
 });
 test('a screen whose page is behind does not close and open the branch every minute', async () => {
   const { cairoToUtc } = await import('../src/time.js');
@@ -110,6 +118,9 @@ test('a screen whose page is behind does not close and open the branch every min
     // «CHECKOUT» then the closing: the closing has its own time.
     await say('bbbb', 'OPEN'); await say('bbbb', 'CHECKOUT'); await say('bbbb', 'OUTSIDE_SCHEDULE');
     assert.deepEqual(list().slice(-2).map(x => x.state), ['CHECKOUT', 'OUTSIDE_SCHEDULE']); assert.ok(list().at(-2).ended_at);
+    // Closed for pressure until the end of the day: the night does not take its line.
+    await say('bbbb', 'OPEN'); await say('bbbb', 'BUSY'); await say('bbbb', 'CLOSED'); await say('bbbb', 'OUTSIDE_SCHEDULE');
+    assert.deepEqual(list().slice(-2).map(x => x.state), ['CLOSED', 'OUTSIDE_SCHEDULE']); assert.ok(list().at(-2).ended_at);
   } finally { await t.close(); }
 });
 test('the comments workbook holds the reviews the extension read, not what was typed by hand', async () => {

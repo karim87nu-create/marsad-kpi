@@ -17,7 +17,7 @@ async function workbook({m = [], cancels = dates, zero = false, dup = false} = {
   let sheets;
   const window = {MarsadXlsx:{col, grid(_name, data){sheets=data}}};
   vm.runInNewContext(src, {window});
-  const note = await window.MarsadExports({state:{day:dates[0],to:dates[1]}, api:async url => url.startsWith('/api/cs') ? {} : {days:dates.map(day=>({day,closedAt:{}})),list,platformTotals}}).RUN.cancels();
+  const note = await window.MarsadExports({state:{day:dates[0],to:dates[1]}, api:async url => url.startsWith('/api/cs') ? {} : {days:dates.map(day=>({day,closedMin:{}})),list,platformTotals}}).RUN.cancels();
   return {sheets,note,ratio:sheets.find(x=>x.name==='نسبه الالغاءات').rows,summary:sheets.find(x=>x.name==='اجمالي').rows};
 }
 test('both Apex days, no cancellations and valid denominators', async () => {

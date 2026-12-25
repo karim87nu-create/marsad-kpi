@@ -4,6 +4,7 @@
 import { addDays, businessDay, validDate, iso, dayWindow as dayWindowOf } from './time.js';
 import { parseJson } from './order-match.js';
 import { prepStart } from './tune.js';
+import { closedSpells, closureRows } from './branch-closures.js';
 
 // Targets: what «good» is. Kept here so every page judges the same way.
 const TARGETS = {
@@ -167,9 +168,10 @@ function setup(app) {
     const safe = async q => { try { return await q; } catch { return []; } };
     const out = new Map(names.map(n => [n, { closedMinutes: 0, closures: 0, talabatOrders: 0, talabatCancels: 0, siteOut: 0, siteOutN: 0, itemOut: 0, botRequests: 0 }]));
     const find = name => names.find(n => sameBranch(n, name));
-    const w2 = dayWindowOf(to).end;
-    for (const r of await safe(db.prepare('SELECT branch, name, started_at, ended_at FROM talabat_closures WHERE day BETWEEN ? AND ?').all(from, to))) {
-      const n = find(r.branch || r.name); if (!n) continue; const o = out.get(n); o.closures++; o.closedMinutes += Math.max(0, (Math.min(r.ended_at || w2, w2) - r.started_at) / 60000);
+    // The stops inside the working hours only (12-25): Talabat's own closing every night was counted with them, seven hours a day for every branch.
+    const closures = await safe(closureRows(db, from, to)), now = Date.now();
+    for (const day of daysOf(from, to)) for (const [name, spells] of Object.entries(closedSpells(closures, day, now, r => r.branch || r.name || r.outlet))) {
+      const n = find(name); if (!n) continue; const o = out.get(n); o.closures += spells.length; o.closedMinutes += spells.reduce((t, [a, b]) => t + b - a, 0) / 60000;
     }
     for (const r of await safe(db.prepare("SELECT store, UPPER(COALESCE(status,'')) st, COUNT(*) n FROM talabat_orders WHERE day BETWEEN ? AND ? GROUP BY store, st").all(from, to))) {
       const n = find(r.store); if (!n) continue; const o = out.get(n); o.talabatOrders += r.n; if (/CANCEL|REJECT/.test(r.st)) o.talabatCancels += r.n;

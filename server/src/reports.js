@@ -9,7 +9,7 @@ import { apexReportCancelOwner } from './cancels.js';
 import { branchName } from './cs.js';
 import { setupComplaintPerformance } from './complaint-performance.js';
 import { siteNo, siteVia } from './site-channel.js';
-import { closingTimes } from './branch-closures.js';
+import { closedMinutes, closureRows } from './branch-closures.js';
 import { reclassifySales } from './sales-platform.js';
 import { BRANCHES as TALABAT_BRANCHES } from './stock.js';
 import { APEX_NAMES } from './menu-seed.js';
@@ -52,7 +52,7 @@ function cancellationOwner(value, reason, reviewed, status) {
 }
 
 
-const BUILT = 4;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
+const BUILT = 5;   // a kept day built by older rules is built again (its calls are kept, only Apex's part is read)
 // Talabat's reasons for what it charges to the restaurant, in the words of the sheets.
 const REASON_AR = [[/order delay|too late/i, 'تأخير الأوردر (العميل لغى)'], [/spilled/i, 'انسكاب الأكل'], [/wrong order|delivered incorrectly/i, 'أوردر غلط وصل للعميل'], [/missing/i, 'صنف ناقص'], [/item.*(?:unavailable|out of stock)|not available/i, 'صنف غير متوفر'],
   [/closed/i, 'الفرع مقفول'], [/too busy/i, 'الفرع مشغول'], [/unable to (?:find|reach)|unable to find or reach/i, 'العميل مش موجود أو مبيردش'], [/change of mind/i, 'العميل غيّر رأيه'], [/incorrect address/i, 'عنوان غلط من العميل'], [/duplicate order/i, 'أوردر متكرر من العميل'],
@@ -93,8 +93,8 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
     const nm = String(c.customer?.name || ''), src = c.kind !== 'Hotline' ? null : /وات?س|whats/i.test(nm) ? 'whatsapp' : /بيدج|بيج|فيس|page|facebook/i.test(nm) ? 'page' : null;
     return { no: c.no, sn: c.sn, kind: c.kind, src, branch: c.branch, amount: r2(c.amount), at: c.at, reason: c.reasonName || c.reason || null, area: String(c.area || det[c.no]?.loc || places.get(Number(job?.loc)) || '').replace(/\.$/, '') || null }; });
   // Talabat's closing time: the last time each branch closed or went busy that day.
-  const closedAt = closingTimes(await db.prepare('SELECT branch, name, outlet, state, started_at, ended_at FROM talabat_closures WHERE day = ? ORDER BY started_at').all(day).catch(() => []), day, now, c => c.branch || c.name || c.outlet);
-  return { v: BUILT, day, linked: !!full, calls, hotline: full?.totals?.kinds?.Hotline ?? null, orders: full?.totals?.orders ?? null, sales: full ? r2(full.totals?.sales) : null, branches: [...branches.values()], cancels, closedAt };
+  const closedMin = closedMinutes(await closureRows(db, day, day).catch(() => []), day, now, c => c.branch || c.name || c.outlet);
+  return { v: BUILT, day, linked: !!full, calls, hotline: full?.totals?.kinds?.Hotline ?? null, orders: full?.totals?.orders ?? null, sales: full ? r2(full.totals?.sales) : null, branches: [...branches.values()], cancels, closedMin };
 }
 
 function setup(app) {
@@ -222,10 +222,9 @@ function setup(app) {
       }
     }
     const dates = new Map();
-    for (let day = from; day <= to; day = addDays(day, 1)) dates.set(day, { day, closedAt: {} });
-    const closures = await db.prepare('SELECT day, branch, name, outlet, state, started_at, ended_at FROM talabat_closures WHERE day BETWEEN ? AND ? ORDER BY started_at').all(from, to), closedBy = new Map();
-    for (const row of closures) (closedBy.get(row.day) || closedBy.set(row.day, []).get(row.day)).push(row);
-    for (const [day, rows] of closedBy) dates.get(day).closedAt = closingTimes(rows, day, ctx.now, row => talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet }));
+    for (let day = from; day <= to; day = addDays(day, 1)) dates.set(day, { day, closedMin: {} });
+    const closures = await closureRows(db, from, to);
+    for (const [day, d] of dates) d.closedMin = closedMinutes(closures, day, ctx.now, row => talBranch({ vendor_id: row.outlet, store: row.branch || row.name || row.outlet }));
     return { days: [...dates.values()], talabatUnread: await unreadDays(from, to), ratingSnapshots, list: list.sort((a, b) => b.day.localeCompare(a.day) || (b.at || '').localeCompare(a.at || '')), platformTotals };
   });
   app.route('GET', '/api/reports/sales', async ctx => {
