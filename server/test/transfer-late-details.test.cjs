@@ -60,3 +60,23 @@ test('details that come late still go by themselves, even after a possible match
     assert.ok(log().reasons && !/أوردر قديم|تفاصيل/.test(log().reasons), log().reasons);
   } finally { await t.close(); }
 });
+
+test('12-26 (#4430): an order Order History read only by its look is completed by the live screen, and goes on by itself', async () => {
+  const { t, push, beat, iso } = await setup();
+  try {
+    const db = t.app.db.raw;
+    await t.admin().then(a => a('POST', '/api/auto-transfer', { mode: 'on', confirm: 'ON' }));
+    await push({ orders: [{ id, status: 'ACCEPTED', store, listAt: iso(), observedAt: iso(), phone: '01000000000', detail: { customer: { name: 'أحمد', phone: '01000000000', address: 'بلوك 36، فيلا 40' }, items: [{ qty: 1, name: 'صنف غريب', price: null, modifierRead: true, modifierComplete: true }] } }] }); await beat();
+    t.advance(60000); await t.app.transferQueue('2026-12-24', { now: t.clock.now }); await t.app.autoTransfer.tick(t.clock.now, { force: true });
+    const log = () => db.prepare('SELECT * FROM auto_transfer_log WHERE ref = ?').get(id), order = () => db.prepare('SELECT * FROM talabat_orders WHERE id = ?').get(id);
+    assert.match(log().reasons, /اتقرا ناقص/);
+    db.prepare('UPDATE auto_transfer_log SET alerted = 1').run();
+    t.advance(20 * 60000); await beat();
+    await push({ orders: [{ id, store, detail: { subtotal: 90, customer: { name: 'أحمد', phone: '01000000000', address: 'بلوك 36، فيلا 40', area: 'التجمع الخامس' }, items: [{ qty: 1, name: 'صنف غريب', productId: '1', price: 90, modifierRead: true, modifierComplete: true }], bill: [{ k: 'مجموع', text: 'مجموع | 120' }, { k: 'payment', text: 'تم الدفع بواسطة card' }] } }] });
+    assert.equal(JSON.parse(order().items)[0].productId, '1'); assert.equal(order().status, 'ACCEPTED');
+    const profile = JSON.parse(db.prepare('SELECT data FROM match_profiles WHERE ref = ?').get(id).data);
+    assert.equal(profile.area, 'التجمع الخامس'); assert.equal(profile.bill.length, 2);
+    t.advance(10000); await t.app.transferQueue('2026-12-24', { now: t.clock.now }); await t.app.autoTransfer.tick(t.clock.now, { force: true });
+    assert.ok(log().reasons && !/أوردر قديم|اتقرا ناقص|منطقة العميل مش ظاهرة|كاش ولا مدفوع/.test(log().reasons), log().reasons);
+  } finally { await t.close(); }
+});

@@ -31,6 +31,8 @@ const TICK_MS = 60000, ALERT_MS = 2 * 60000, LATE_MAX_MS = 60 * 60000;
 const CARD_WAIT = 'مستني قراءة بطاقة العميل من Apex';
 const LEGACY_NEW_ORDER_HOLD = 'لسه واصل';
 const DETAILS_WAIT = 'تفاصيل الأوردر لسه ماوصلتش';
+// Read only by its look (no product ids): every other reason said with it is judged again once the full reading comes.
+const PARTIAL_WAIT = 'الأوردر اتقرا ناقص من طلبات — مستني القراءة الكاملة';
 const SYSTEM_WAIT = new Set([CARD_WAIT, DETAILS_WAIT, 'هاشتاج طلبات لسه ماظهرش', 'لسه ما اتقبلش على طلبات']);
 const LEGACY_LANGUAGE_HOLD = 'فيه كلمات إنجليزي في العنوان — راجع التعريب قبل التسجيل';
 const POSSIBLE_APEX_MATCH = new Set(['tentative', 'ambiguous']);
@@ -229,7 +231,7 @@ function decideCore(o, x, fixBranch) {
   }
   if (!branch) why.push('الفرع مش واضح');
   // Karim 12-08 (#8512, #8516): an order read only from the page's look has no bill, discounts or full address. It waits for the full read.
-  if (o.partialRead) why.push('الأوردر اتقرا ناقص من طلبات — مستني القراءة الكاملة');
+  if (o.partialRead) why.push(PARTIAL_WAIT);
   let service = null;
   if (pickup && !loc && branch) why.push('استلام الفرع مش متعرّف على Apex');
   if (!loc && !pickup) why.push(forcedCompound ? 'منطقة «' + forcedCompound.addAddress + '» محتاجة تحديد على Apex للفرع ده' : o.areaGuess && Number(o.areaGuess.seen) >= 2 ? 'المنطقة دي الموظفين اختاروا لها أكتر من منطقة على Apex'
@@ -359,6 +361,7 @@ function setup(app) {
         // A notification about a slow card read is not a claim, and the newly read card can unblock the order.
         // The same for details that came late (12-24, #4124…#4130): the cashier's writer still refuses an order entered by hand with its #code.
         if ((reasons.includes(CARD_WAIT) || reasons.includes(DETAILS_WAIT)) && reasons.every(w => SYSTEM_WAIT.has(w) || BEFORE.has(w))) return true;
+        if (reasons.includes(PARTIAL_WAIT) && !o.partialRead) return true;   // 12-26 (#4430)
         if (r.alerted || !(Number(r.first_at) - Date.parse(o.at || 0) <= 5 * 60000)) return false;
         return reasons.every(w => SYSTEM_WAIT.has(w) || w === 'أوردر قديم — غالباً اتسجل بإيد' || /^(?:كاتب Apex مش بيسجل|D1_|.*server|.*timeout|.*fetch)/i.test(w));
       };

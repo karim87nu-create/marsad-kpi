@@ -189,7 +189,9 @@ function setup(app) {
       if (o.observedAt && (!observed || observed > now + 300000)) continue;
       // Karim 12-24 (#4124…#4130 had only a code): a live screen's details carry no reading time, so once Order History had seen the order they
       // were thrown away and the screen never sent them again. They still fill an order that has no dishes or no phone; a status is never taken so.
-      const fills = !o.observedAt && !o.status && o.detail && !ctx.body?.history && (!parseJson(prior?.items, [])?.length || !parseJson(prior?.profile, {})?.phone);
+      // 12-26 (#4430): the same for an order Order History read only by its look (no product ids): it has dishes and a phone, but no bill, area or payment.
+      const whole = list => Array.isArray(list) && list.some(x => x?.productId);
+      const fills = !o.observedAt && !o.status && o.detail && !ctx.body?.history && (!parseJson(prior?.items, [])?.length || !parseJson(prior?.profile, {})?.phone || (whole(o.detail.items) && !whole(parseJson(prior?.items, []))));
       if (meta?.observed_at && !fills && (!observed || observed < meta.observed_at)) continue;
       const incoming = talabatStatus(o.status);
       // The cancelled list read again: only what changed is written.
