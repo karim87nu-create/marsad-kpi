@@ -430,7 +430,7 @@ function setup(app) {
   app.afterRequest((now, method, path) => {
     if (method === 'POST' && path === '/api/apex-writer/customer-notes/result') return;
     return tick(now).catch(() => {});
-  });
+  }, { urgent: true });
   app.autoTransfer = { tick, decide, mode };
 
   // What the transfer page shows under an order: «هيتحوّل آلي» or why not.

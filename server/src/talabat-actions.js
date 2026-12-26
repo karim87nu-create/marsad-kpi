@@ -94,22 +94,37 @@ function setup(app) {
     })().catch(() => null) : null;
     if (cached) onTheWay = cached.rows.slice();
     else if (wantOut.length && app.talabat) try {
-      const tm = await app.talabat.matchDay(day);
-      const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});
-      const outOf = new Map([...(snap.lateOut || []), ...(snap.online || [])].filter(a => a.out).map(a => [String(a.no), a.out]));
       // Only orders on a Talabat live screen now (11-11: orders that left the screen kept their old status, the oldest 20
       // filled the list, the screen skipped them all, and nothing was pressed since 03-11). The newest out first.
+      // 12-26: they are looked at first (a few orders), and the day is read only when one of them is waiting to go out: the screens
+      // made the server match the whole day every 15 seconds, all day and after closing (2–5 s each time).
       const liveNow = parseJson(await setting('talabat_live_now'), {});
       const miss = parseJson(await setting('talabat_onway_miss'), {});
-      for (const o of tm.rows) {
-        if (miss[o.id] && miss[o.id].n >= TUNE.talabatMissTries && ctx.now - miss[o.id].at < TUNE.talabatMissPauseMin * 60000) continue;   // keeps «not on the screen» orders from being retried every few seconds
-        if (!wantOut.includes(actionStore(o.store)) || OUT.has(actionStatus(o.status)) || o.picked_up_at || o.delivered_at) continue;
-        if (!(ctx.now - (liveNow[o.id] || 0) < 3 * 60000)) continue;
-        const a = tm.matches.get(o.id);
-        const out = a && !a.cancelled ? (a.out || outOf.get(String(a.no))) : null;
-        const at = Date.parse(out || '');
-        if (Number.isFinite(at) && at <= ctx.now + 15000)
-          onTheWay.push({ id: String(o.id), code: o.code || null, out });
+      const ids = Object.keys(liveNow).filter(id => id !== '_screen' && ctx.now - (liveNow[id] || 0) < 3 * 60000), waiting = [];
+      for (let i = 0; i < ids.length; i += 90) {
+        const part = ids.slice(i, i + 90);
+        for (const o of await db.prepare('SELECT id, code, store, status, picked_up_at, delivered_at FROM talabat_orders WHERE day = ? AND id IN (' + part.map(() => '?').join(',') + ')').all(day, ...part)) {
+          if (miss[o.id] && miss[o.id].n >= TUNE.talabatMissTries && ctx.now - miss[o.id].at < TUNE.talabatMissPauseMin * 60000) continue;   // keeps «not on the screen» orders from being retried every few seconds
+          if (!wantOut.includes(actionStore(o.store)) || OUT.has(actionStatus(o.status)) || o.picked_up_at || o.delivered_at) continue;
+          waiting.push(o);
+        }
+      }
+      if (waiting.length) {
+        const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});
+        const outOf = new Map([...(snap.lateOut || []), ...(snap.online || [])].filter(a => a.out).map(a => [String(a.no), a.out]));
+        // Which Apex order is it: the transfer page's last build (at most two minutes old) already knows; else the day is matched.
+        const saved = await db.prepare('SELECT at, data FROM transfer_cache WHERE day = ?').get(day);
+        const list = saved && ctx.now - saved.at >= 0 && ctx.now - saved.at < 2 * 60000 ? parseJson(saved.data, null)?.list : null;
+        const gone = new Set((snap.cancels || []).map(a => String(a.no)));
+        const no = Array.isArray(list) ? new Map(list.filter(o => o.source === 'talabat' && o.apex?.no).map(o => [String(o.ref), String(o.apex.no)])) : null;
+        const tm = no ? null : await app.talabat.matchDay(day);
+        for (const o of waiting) {
+          const a = tm?.matches.get(o.id), apexNo = no ? no.get(String(o.id)) : a && !a.cancelled ? String(a.no) : null;
+          const out = apexNo && !(no && gone.has(apexNo)) ? (a?.out || outOf.get(apexNo)) : null;
+          const at = Date.parse(out || '');
+          if (Number.isFinite(at) && at <= ctx.now + 15000)
+            onTheWay.push({ id: String(o.id), code: o.code || null, out });
+        }
       }
       onTheWay.sort((x, y) => String(y.out).localeCompare(String(x.out)));
       const entry = { key: cacheKey, at: ctx.now, rows: onTheWay.slice(0, 20) };

@@ -408,10 +408,10 @@ async function migrate(db) {
 
 // 11-30: D1 sometimes answers «overloaded / too many resources» to a single read; a read can safely be asked again (writes never are).
 const D1_BUSY = /D1.{0,40}(?:overload|too many resources)/i;
-async function readAgain(run) {
+async function readAgain(run, seen = () => {}) {
   for (let n = 0; ; n++) {
     try { return await run(); }
-    catch (e) { if (n >= 2 || !D1_BUSY.test([e?.message, e?.cause?.message].filter(Boolean).join(' '))) throw e; await new Promise(ok => setTimeout(ok, 250 * (n + 1))); }
+    catch (e) { const busy = D1_BUSY.test([e?.message, e?.cause?.message].filter(Boolean).join(' ')); if (busy) seen(); if (n >= 2 || !busy) throw e; await new Promise(ok => setTimeout(ok, 250 * (n + 1))); }
   }
 }
 
@@ -420,6 +420,9 @@ function d1Adapter(d1) {
   // Karim 09-11, «D1 DB is overloaded»: how many rows each statement reads in this copy of the server (D1's own count),
   // so the heaviest are known from /api/health/errors. Only the statement's text is kept, never its values.
   const stats = new Map();
+  // 12-26: when the database last said it is busy (also when asking again worked): the background work of this copy waits a little.
+  let busyAt = 0; const seen = () => { busyAt = Date.now(); };
+  const writeOnce = async run => { try { return await run(); } catch (e) { if (D1_BUSY.test([e?.message, e?.cause?.message].filter(Boolean).join(' '))) seen(); throw e; } };
   const note = (sql, meta) => {
     const k = String(sql).replace(/\s+/g, ' ').trim().slice(0, 140);
     const x = stats.get(k) || { sql: k, n: 0, rows: 0, ms: 0 };
@@ -428,15 +431,16 @@ function d1Adapter(d1) {
   };
   return {
     kind: 'd1',
+    underPressure: () => Date.now() - busyAt < 15000,
     prepare: sql => ({
-      all: async (...p) => { const r = await readAgain(() => st(sql, p).all()); note(sql, r.meta); return r.results; },
-      get: async (...p) => { note(sql, null); return (await readAgain(() => st(sql, p).first())) ?? undefined; },   // first() gives no row count
-      run: async (...p) => { const r = await st(sql, p).run(); note(sql, r.meta); return { changes: r.meta?.changes ?? 0, lastInsertRowid: Number(r.meta?.last_row_id ?? 0) }; },
+      all: async (...p) => { const r = await readAgain(() => st(sql, p).all(), seen); note(sql, r.meta); return r.results; },
+      get: async (...p) => { note(sql, null); return (await readAgain(() => st(sql, p).first(), seen)) ?? undefined; },   // first() gives no row count
+      run: async (...p) => { const r = await writeOnce(() => st(sql, p).run()); note(sql, r.meta); return { changes: r.meta?.changes ?? 0, lastInsertRowid: Number(r.meta?.last_row_id ?? 0) }; },
       bind: (...p) => ({ sql, params: norm(p) }),
     }),
     batch: async list => {
       if (!list.length) return [];
-      const out = await d1.batch(list.map(b => st(b.sql, b.params)));
+      const out = await writeOnce(() => d1.batch(list.map(b => st(b.sql, b.params))));
       out.forEach((r, i) => note(list[i].sql, r.meta));
       return out.map(r => ({ rows: r.results, changes: r.meta?.changes ?? 0, lastInsertRowid: Number(r.meta?.last_row_id ?? 0) }));
     },

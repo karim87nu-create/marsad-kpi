@@ -745,7 +745,7 @@ function setup(app) {
     // A completed build is reusable for four seconds, including across Cloudflare isolates via D1.
     // The next queue read refreshes it after the window; explicit staff actions still rebuild immediately.
     if (/^\/api\/(?:talabat|orders|site)\/push$/.test(path || '')) return app.warmTransferQueue(now);
-  });
+  }, { urgent: true });
   let lastAreas = { day: null, list: [] };
   async function locationsFor(day, snap) {
     if (snap == null) snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});

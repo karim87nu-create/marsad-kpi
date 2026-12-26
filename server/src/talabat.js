@@ -456,7 +456,7 @@ function setup(app) {
       }
 
     }
-    if (teach && app.learn) for (const [id,facts] of evidence) await app.learn.replace('talabat',id,facts);
+    if (teach && app.learn) await app.learn.replaceMany('talabat',evidence);
     const shape = (a, h, id) => a && { no: a.no, sn: a.sn ?? null, at: iso(a.t), user: names[a.user] || a.user || null, branch: a.branch, amount: a.amount ?? null, manual: h === 'manual', how: h || null, cancelled: !!a.cancelled,
       items: id && itemsOf.get(id) || null };
     return { rows, matches: new Map([...matches].map(([k, a]) => [k, shape(a, how.get(k), k)])), states: decision.states, hasApex: Array.isArray(d?.online), unmatchedApex: apex.filter(a => !usedA.has(String(a.no))).map(a => shape(a)) };

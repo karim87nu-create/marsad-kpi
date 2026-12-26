@@ -152,17 +152,30 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = n => n == null ? '' : Number(n).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 });
 const time = s => s ? new Date(s).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '';
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 4000); }
+// 12-26 (Karim «ولا صفحة التحويلات تتعطل ثانية»): a read the busy server refused is asked again quietly (twice), and so is an action it
+// refused before doing anything («the list is being updated»). Nothing else is repeated: a press is never carried out twice.
+const LIST_BUSY = 'قائمة التحويل بتتحدّث';
 async function api(method, path, body) {
+  for (let n = 0; ; n++) {
+    try { return await apiOnce(method, path, body); }
+    catch (e) {
+      const again = method === 'GET' ? e.busy : e.status === 503 && String(e.message).startsWith(LIST_BUSY);
+      if (!again || n >= 2 || !token) throw e;
+      await new Promise(ok => setTimeout(ok, 800 * (n + 1) + Math.random() * 400));
+    }
+  }
+}
+async function apiOnce(method, path, body) {
   // A request that never answers (weak mobile data) ends after 25 s with a message instead of waiting forever.
   const timeout = path === '/api/transfer/refresh' ? 90000 : 25000;
   const ctl = typeof AbortController === 'function' ? new AbortController() : null, stop = ctl && setTimeout(() => ctl.abort(), timeout);
   let r;
   try { r = await fetch(API + path, { method, signal: ctl?.signal, headers: { 'content-type': 'application/json', ...(token ? { 'x-transfer-session': token } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw new Error(e?.name === 'AbortError' ? 'السيرفر اتأخر في الرد — جاري إعادة المحاولة' : 'تعذّر الوصول للموقع — حاول مرة تانية'); }
+  catch (e) { throw Object.assign(new Error(e?.name === 'AbortError' ? 'السيرفر اتأخر في الرد — جاري إعادة المحاولة' : 'تعذّر الوصول للموقع — حاول مرة تانية'), { busy: e?.name !== 'AbortError' }); }
   finally { if (stop) clearTimeout(stop); }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== '/api/transfer/login') { logout(); $('loginErr').textContent = j.error || 'سجل دخول تاني'; throw new Error('سجل دخول تاني'); }
-  if (!r.ok) throw new Error(j.error || 'حصل خطأ');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'حصل خطأ'), { status: r.status, busy: r.status >= 500 });
   return j;
 }
 function logout() { token = null; try { sessionStorage.removeItem('marsadTransfer'); } catch {} $('app').hidden = true; $('login').hidden = false; }
@@ -796,7 +809,7 @@ $('list').addEventListener('input', e => { const field = e.target.dataset.arabic
 $('list').addEventListener('change', e => { if (['address', 'area'].includes(e.target.dataset.arabic)) setTimeout(() => render(), 0); });
 $('list').addEventListener('focusout', () => setTimeout(() => { if (render.pending && !$('list').contains(document.activeElement)) render(); }, 0));
 $('list').addEventListener('toggle', e => { const d = e.target.closest?.('[data-pick-box]'); if (d) { const p = picks[d.closest('.card').dataset.k]; if (p && p.open !== d.open) { p.open = d.open; if (d.open) render(true); } } }, true);
-let loadingQueue = null, queueRetryAfter = 0, queueBackoff = 0;
+let loadingQueue = null, queueRetryAfter = 0, queueBackoff = 0, queueOkAt = 0;
 function load() {
   if ($('refreshQueue').disabled) return loadingQueue || Promise.resolve();
   if (Date.now() < queueRetryAfter) return Promise.resolve();
@@ -809,13 +822,20 @@ async function loadQueue() {
     // The Apex items and areas come once (and again only when they change): the page stays light.
     const prev = data, d = await api('GET', '/api/transfer/queue' + (prev?.staticKey ? '?have=' + encodeURIComponent(prev.staticKey) : ''));
     if (!d.apexItems && prev) { d.apexItems = prev.apexItems; d.locations = prev.locations; d.sections = prev.sections; }
-    queueBackoff = 0; queueRetryAfter = 0;
+    queueBackoff = 0; queueRetryAfter = 0; queueOkAt = Date.now();
     data = d;
     const last = time(d.snapshotAt);
     const recent = d.refreshing && d.snapshotAt && Date.parse(d.serverNow) - Date.parse(d.snapshotAt) < 90000;
     $('queueStatus').textContent = d.stale && !recent ? (d.refreshing ? 'قائمة التحويل بتتحدّث دلوقتي.' : 'تعذّر تحديث قائمة التحويل.') + (last ? ' آخر بيانات معروضة من الساعة ' + last + '.' : '') + ' التسجيل من الصفحة هيبقى متاح لما القائمة تتحدّث.' : '';
     $('me').textContent = data.me.name; const a = $('auto'); a.textContent = { off: 'التحويل الآلي متوقف — سجّل على Apex بإيدك', shadow: 'التحويل الآلي: معاينة بس — سجّل بإيدك', test: 'التحويل الآلي: تجربة على قاعدة الاختبار — سجّل بإيدك', live: 'التحويل الآلي شغال' }[data.autoTransfer] || ''; a.className = 'pill' + (data.autoTransfer === 'live' ? '' : ' off'); renderQueueIfChanged(); }
-  catch (e) { queueBackoff = Math.min(60000, queueBackoff ? queueBackoff * 2 : 10000); queueRetryAfter = Date.now() + queueBackoff; if (token) { $('queueStatus').textContent = 'تعذّر تحديث الطلبات: ' + e.message + ' — هنهدّي إعادة المحاولة شوية'; if (!data) $('auto').textContent = 'حالة التحويل لم تصل بعد'; toast(e.message); } }
+  catch (e) {
+    // The list on the page stays as it is and is asked for again within seconds (it used to wait up to a minute). The employee is told only when it lasts.
+    queueBackoff = Math.min(12000, queueBackoff ? queueBackoff * 2 : 3000); queueRetryAfter = Date.now() + queueBackoff;
+    if (!token) return;
+    const last = data && Date.parse(data.snapshotAt || data.serverNow), age = data ? Date.now() - queueOkAt : Infinity;
+    if (age > 20000) $('queueStatus').textContent = 'السيرفر عليه ضغط — بنحدّث تاني لوحدنا كل كام ثانية.' + (last ? ' آخر بيانات معروضة من الساعة ' + time(last) + '.' : ' ' + e.message);
+    if (!data) $('auto').textContent = 'حالة التحويل لم تصل بعد';
+  }
 }
 $('refreshQueue').onclick = async () => {
   const button = $('refreshQueue');
@@ -835,7 +855,7 @@ $('refreshQueue').onclick = async () => {
       ? 'اتحدثت بيانات السيرفر، لكن تعذّر تحديث بيانات الموقع الخارجي. طلبات اتراجعت من آخر بيانات وصلته من شاشة طلبات.'
       : 'تم تحديث السيرفر والطلبات الساعة ' + time(d.manualRefresh?.at);
     toast(d.manualRefresh?.siteOk === false ? 'السيرفر اتحدث؛ راجع اتصال الموقع الخارجي' : 'تم تحديث الطلبات من السيرفر');
-  } catch (e) { queueBackoff = Math.min(60000, queueBackoff ? queueBackoff * 2 : 10000); queueRetryAfter = Date.now() + queueBackoff; toast(e.message); $('queueStatus').textContent = 'فشل تحديث السيرفر: ' + e.message; }
+  } catch (e) { queueBackoff = Math.min(12000, queueBackoff ? queueBackoff * 2 : 3000); queueRetryAfter = Date.now() + queueBackoff; toast(e.message); $('queueStatus').textContent = 'فشل تحديث السيرفر: ' + e.message; }
   finally { button.disabled = false; button.textContent = '🔄 تحديث السيرفر'; }
 };
 // Calls the branches asked for through the bot (Karim 11-11): the call center makes the call and records what the

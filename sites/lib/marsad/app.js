@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken, sha256 } from '
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-12-26.6';
+const BUILD = '2026-12-26.7';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -56,7 +56,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
       adminLogin: createLimiter({ limit: 10, windowMs: 15 * 60000 }),
     },
     route(method, path, handler, options = {}) { routes.set(method + ' ' + path, { handler, options }); },
-    afterRequest(fn) { afterRequest.push(fn); },
+    afterRequest(fn, { urgent = false } = {}) { fn.urgent = urgent; afterRequest.push(fn); },
     beforeRequest(fn) { beforeRequest.push(fn); },
     audit(action, employeeId, details) {
       return db.prepare('INSERT INTO audit (occurred_at, action, employee_id, details) VALUES (?,?,?,?)')
@@ -179,7 +179,8 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     const heavy = config.lightBackground && /^\/api\/(orders\/push|apex-stock|migrate\/|archive\/|backup|talabat\/push|history)/.test(url.pathname);
     const reportRead = request.method === 'GET' &&
       /^\/api\/(?:firefox\/updates$|admin\/extension-rollout$|reports\/|orders\/period$|kpi$|auto-transfer\/report$)/.test(url.pathname);
-    if (!config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { try { const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
+    if (!config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { if (!fn.urgent && db.underPressure?.()) continue; try {   // 12-26: under pressure only the transfer's own work goes on; the rest waits 15 s
+        const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
     return response;
   };
   return app;

@@ -88,12 +88,13 @@ test('accept settings return without calling Apex; cancelled or unverified match
     t.app.talabat.matchDay=async()=>{called++;throw Error('isolated match failure');};
     assert.deepEqual((await get('accept')).body.accept,config);
     assert.equal(called,0);
-    const legacy=await get('');
-    assert.equal(legacy.status,200);assert.deepEqual(legacy.body.accept,config);assert.deepEqual(legacy.body.onTheWay,[]);
     const future = '4901234569', terminal = '4901234570', missing = '4901234571', out=new Date(at-1000).toISOString();
     const orders=[id,other,future,terminal,missing].map(z=>({id:z,store,status:z===terminal?'ON_THE_WAY':'PREPARING'}));
-    const yes={no:1,out}, cancelled={no:2,out,cancelled:true}, ahead={no:3,out:new Date(at+60000).toISOString()};
+    for (const o of orders) t.app.db.raw.prepare('INSERT INTO talabat_orders (id,day,store,status,first_seen,updated_at) VALUES (?,?,?,?,1,1)').run(o.id,day,o.store,o.status);
     t.app.db.raw.prepare('INSERT INTO settings(key,value) VALUES (?,?)').run('talabat_live_now',JSON.stringify(Object.fromEntries(orders.map(o=>[o.id,at]))));
+    const legacy=await get('');
+    assert.equal(legacy.status,200);assert.deepEqual(legacy.body.accept,config);assert.deepEqual(legacy.body.onTheWay,[]);
+    const yes={no:1,out}, cancelled={no:2,out,cancelled:true}, ahead={no:3,out:new Date(at+60000).toISOString()};
     t.app.talabat.matchDay=async()=>({rows:orders,matches:new Map([[id,yes],[other,cancelled],[future,ahead],[terminal,yes]])});
     const cmd=await get('onTheWay'); assert.equal(cmd.status,200);
     assert.deepEqual(cmd.body.onTheWay,[{id,code:null,out}]);

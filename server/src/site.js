@@ -652,11 +652,13 @@ function setup(app) {
 
       matches.set(id, { no: a.no, sn: a.sn ?? null, at: iso(a.t), user: names[a.user] || a.user || null, amount: a.amount ?? null, branch: a.branch || null, how });
     }
+    const taught = [];
     if (teach && app.learn) for (const o of rows) {
       const a = decision.matches.get(o.id), h = decision.how.get(o.id);
       const facts = a && h === 'code' && o.branch && a.branch ? [{ kind:'match-v2:branch:site',a:o.branch,b:a.branch,value:null }] : [];
-      await app.learn.replace('site',String(o.id),facts);
+      taught.push([String(o.id),facts]);
     }
+    if (taught.length) await app.learn.replaceMany('site',taught);
     return { matches, states: decision.states, apexCount: apex.length, unmatched: apex.filter(a => !decision.used.has(String(a.no))).map(a => ({ no: a.no, sn: a.sn ?? null, at: iso(a.t), branch: a.branch, user: names[a.user] || a.user, amount: a.amount })), hasList: Array.isArray(d?.online) };
   }
   app.site = { apexMatch };
