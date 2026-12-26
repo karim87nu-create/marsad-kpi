@@ -38,13 +38,26 @@ test('stopped dishes: Apex vs Talabat vs the website, a difference told once aft
       'HF_EG;760858': { at: t.clock.now, unavailable: ['3114762219'] }, 'HF_EG;608556': { at: t.clock.now, unavailable: [] }, 'HF_EG;802223': { at: t.clock.now, unavailable: [] } }));
     await push(); await push();
     const rows = told();
-    assert.equal(rows.length, 4, JSON.stringify(rows));
-    assert.ok(rows.some(r => r.target === 'branches' && r.branch === 'مدينة نصر' && /Feast Platter — واقف على Apex وشغال على طلبات/.test(r.text)));
-    assert.ok(rows.some(r => r.target === 'branches' && r.branch === 'التجمع' && /واقف على طلبات وشغال على Apex/.test(r.text)));
+    // 12-26: one message, the online group only, never a branch's group.
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.equal(rows[0].target, 'online'); assert.equal(rows[0].branch, null);
+    assert.match(rows[0].text, /مدينة نصر — واقف على Apex وشغال على طلبات \(1\):\nFeast Platter/);
+    assert.match(rows[0].text, /التجمع — واقف على طلبات وشغال على Apex \(1\):\nHakawi Grills Feast Platter/);
+    const read = un => t.app.db.raw.prepare("UPDATE settings SET value = ? WHERE key = 'talabat_stock_actual'").run(JSON.stringify(Object.fromEntries(Object.entries(un).map(([k, v]) => [k, { at: t.clock.now, unavailable: v }]))));
+    const all = (tag, nasr = [], mad = []) => ({ 'HF_EG;760858': tag, 'HF_EG;608556': nasr, 'HF_EG;802223': mad });
+    // The next day, the same differences: nothing; also after hours without a reading.
+    t.advance(5 * 3600000); await push(); t.advance(19 * 3600000); read(all(['3114762219'])); await push(); t.advance(20 * 60000); read(all(['3114762219'])); await push();
+    assert.equal(told().length, 1, 'what lasts is not told again');
+    // Many new ones at once: still one message.
+    const { TALABAT_PRODUCTS } = await import('../src/menu-seed.js'), { knownNos } = await import('../src/items.js');
+    const many = TALABAT_PRODUCTS.filter(p => knownNos(p[1]).length).slice(0, 30).map(p => String(p[0]));
+    read(all(['3114762219'], many, many)); await push(); t.advance(16 * 60000); read(all(['3114762219'], many, many)); await push(); await push();
+    assert.equal(told().length, 2); assert.ok(told()[1].text.length < 3500 && /كمان/.test(told()[1].text));
     // The website buttons are off until admin turns them on.
-    assert.equal((await admin('POST', '/api/stock/site', { id: 501, stop: true })).status, 409);
-    await admin('POST', '/api/talabat/stock-config', { action: 'apply', talabat: false, apex: false, site: true });
-    assert.equal((await admin('GET', '/api/talabat/stock-config')).body.apply.site, true);
+    const later = await t.admin();   // the first sign-in ended with the day
+    assert.equal((await later('POST', '/api/stock/site', { id: 501, stop: true })).status, 409);
+    await later('POST', '/api/talabat/stock-config', { action: 'apply', talabat: false, apex: false, site: true });
+    assert.equal((await later('GET', '/api/talabat/stock-config')).body.apply.site, true);
   } finally { await t.close(); }
 });
 
@@ -59,4 +72,15 @@ test('stopped dishes: a dish stopped on Apex in every branch and still on sale o
     const r2 = compare({ apex: { at: now, stopped: apex.stopped.slice(0, 2) }, talabat: {}, site: { at: now, products: [{ id: 501, name: 'فتة لحمة', stock: 'instock' }] } }, now);
     assert.equal(r2.site.diffs.length, 0);
   });
+});
+
+test('12-26: what the old way already told is not told again after the update', async () => {
+  const t = await start({ at: cairoToUtc(2026, 12, 26, 12, 0, 0) });
+  try {
+    const admin = await t.admin(), okey = (await admin('POST', '/api/orders/token')).body.token, raw = t.app.db.raw;
+    raw.prepare("INSERT INTO telegram_log (key, kind, text, created_at, target) VALUES ('stock:2026-12-26:1|t:3114762219:online', 'stockMismatch', 'x', ?, 'online')").run(t.clock.now - 60000);
+    const push = () => { raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('talabat_stock_actual', ?)").run(JSON.stringify({ 'HF_EG;760858': { at: t.clock.now, unavailable: ['3114762219'] } })); return t.call('POST', '/api/apex-stock', { headers: { 'x-orders-token': okey }, body: { stopped: [] } }); };
+    await push(); t.advance(16 * 60000); await push();
+    assert.equal(raw.prepare("SELECT COUNT(*) n FROM telegram_log WHERE key LIKE 'stockAll:%'").get().n, 0);
+  } finally { await t.close(); }
 });
