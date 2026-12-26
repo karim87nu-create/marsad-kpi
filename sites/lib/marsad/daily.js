@@ -17,7 +17,7 @@ async function one(app, day, now) {
   const row = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day);
   const full = parseJson(row?.data, null), t = full?.totals || {};
   const auto = autoReport(await db.prepare('SELECT source, ref, day, code, decision, reasons FROM auto_transfer_log WHERE day = ? LIMIT 20000').all(day));
-  const jobs = await db.prepare("SELECT source, state, employee_name FROM transfer_jobs WHERE day = ? AND state = 'auto_done'").all(day);
+  const jobs = await db.prepare("SELECT source, state, employee_name FROM transfer_jobs WHERE day = ? AND +state = 'auto_done'").all(day);   // «+»: by the day (700 rows), not by every auto_done there ever was (30,865 rows, 1 s)
   const cx = await db.prepare('SELECT state, COUNT(*) n FROM apex_cancels WHERE day = ? GROUP BY state').all(day).catch(() => []);
   const cxN = s => cx.filter(x => s.includes(x.state)).reduce((n, x) => n + x.n, 0);
   const tr = app.transferDayStats ? await app.transferDayStats(day, now).catch(() => null) : null;

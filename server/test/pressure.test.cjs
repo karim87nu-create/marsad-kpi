@@ -97,3 +97,20 @@ test('a busy database: a read is asked again, and only the transfer work goes on
     assert.deepEqual([calm, urgent], [1, 2]);
   } finally { await t.close(); }
 });
+
+test('12-26 evening: the learned list is made once for everybody, and a day of transfers is read by its day', async () => {
+  const t = await start({ at: cairoToUtc(2026, 12, 26, 20, 0, 0) });
+  try {
+    const admin = await t.admin();
+    await t.app.learn.record('branch:site', 'x', '1', 'r1');
+    const first = (await admin('GET', '/api/learned')).body;
+    assert.ok(first.facts.some(f => f.kind === 'branch:site'));
+    const c = count(t.app.db);
+    assert.deepEqual((await admin('GET', '/api/learned')).body, first);
+    assert.ok(!c.sql.some(s => /FROM (learned|learning_evidence)/.test(s)));
+    await admin('POST', '/api/learned', { kind: 'branch:site', a: 'x', b: '1' });
+    assert.ok(!(await admin('GET', '/api/learned')).body.facts.some(f => f.kind === 'branch:site'), 'what is forgotten leaves at once');
+    const plan = t.app.db.raw.prepare("EXPLAIN QUERY PLAN SELECT source, state, employee_name FROM transfer_jobs WHERE day = ? AND +state = 'auto_done'").all('2026-12-26').map(r => r.detail).join();
+    assert.match(plan, /transfer_jobs_day/);
+  } finally { await t.close(); }
+});

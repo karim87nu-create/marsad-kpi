@@ -17,7 +17,7 @@ function setup(app) {
   // The matching facts counted (pair → orders, and the newest 200 values), one small row for every copy of the server.
   const sums = new Map(), KEEP_VALUES = 200;
   const forget = () => { cache.clear(); pairCache.clear(); };
-  const forgetMatching = async () => { forget(); known.clear(); sums.clear(); await db.prepare("DELETE FROM settings WHERE key LIKE 'learn_sum:%'").run(); };
+  const forgetMatching = async () => { forget(); known.clear(); sums.clear(); await db.prepare("DELETE FROM settings WHERE key LIKE 'learn_sum:%' OR key = 'learned_view'").run(); };
   // Karim 11-19 «أخطاء السيرفر»: «D1 DB is overloaded» — every new fact used to empty this cache, so the next order read
   // all 17,000 learned rows again (297 reads, 5 million rows in half an hour). New facts now go into the copy in place.
   const TTL = 10 * 60000;   // 11-21: a cold copy reads ~95,000 rows; new facts still go into the copy in place
@@ -215,6 +215,9 @@ function setup(app) {
 
   app.route('GET', '/api/learned', async ctx => {
     await app.requireAdmin(ctx);
+    // 12-26 (294,000 rows a time, asked by the orders pages every minute): the list is made once in 30 minutes for every copy of the server.
+    const saved = await db.prepare("SELECT value FROM settings WHERE key = 'learned_view'").get();
+    try { const v = JSON.parse(saved?.value || ''); if (v.at <= ctx.now && ctx.now - v.at < 30 * 60000) return v.body; } catch {}
     const grouped = new Map();
     for (const r of await currentRows()) {
       if (r.kind === 'delay') continue;
@@ -223,7 +226,9 @@ function setup(app) {
     }
     const rows = [...grouped.values()].sort((x,y)=>x.kind.localeCompare(y.kind)||y.n-x.n).slice(0,500);
     const delays = await db.prepare("SELECT a, COUNT(*) n FROM learned WHERE kind = 'delay' GROUP BY a").all();
-    return { facts: rows.map(r => ({ kind: r.kind, a: r.a, b: r.b, evidence: r.n, last: new Date(r.last).toISOString() })), delays: delays.map(r => ({ branch: r.a, evidence: r.n })) };
+    const body = { facts: rows.map(r => ({ kind: r.kind, a: r.a, b: r.b, evidence: r.n, last: new Date(r.last).toISOString() })), delays: delays.map(r => ({ branch: r.a, evidence: r.n })) };
+    await db.prepare("INSERT INTO settings (key,value) VALUES ('learned_view',?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ at: ctx.now, body })).catch(() => {});
+    return body;
   });
   app.route('POST', '/api/learned', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
