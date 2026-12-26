@@ -1551,8 +1551,8 @@ while ($true) {
           foreach($row in $r.rows){ [void]$all.Add($row) }
           if (@($r.rows).Count) { $last = [int64]@($r.rows)[-1]._rowid } else { $last = $after }
           $after = $r.next
-          # Big tables: written every 50,000 rows so memory stays small; the cursor moves only after a write.
-          if ($isGrow -and ($all.Count -ge 50000 -or -not $after) -and $all.Count) {
+          # Big tables: written every 10,000 rows so memory stays small (12-26: this PC ran out of memory); the cursor moves only after a write.
+          if ($isGrow -and ($all.Count -ge 10000 -or -not $after) -and $all.Count) {
             $idir = Join-Path $here ('backups\inc\' + $tb); [void](New-Item -ItemType Directory -Force -Path $idir)
             Write-Gz (Join-Path $idir ((Get-Date).ToString('yyyy-MM-dd') + '-' + $last + '.json.gz')) ($all | ConvertTo-Json -Depth 6 -Compress)
             $cursor[$tb] = $last; ($cursor | ConvertTo-Json -Compress) | Set-Content -Path $curFile -Encoding UTF8
@@ -1561,13 +1561,14 @@ while ($true) {
         } while ($after)
         # 12-26: a message is copied before it is sent; the last two days are read again with what became of them.
         if ($tb -eq 'telegram_log') {
-          $rec = New-Object System.Collections.ArrayList; $ra = 0
+          $rec = New-Object System.Collections.ArrayList; $ra = 0; $old = ([DateTimeOffset]::UtcNow.AddDays(-3)).ToUnixTimeMilliseconds()
           do {
             $rr = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/backup" -Headers $hdr -Body ((@{ table = $tb; after = $ra; sinceDays = 2 }) | ConvertTo-Json -Compress) -ContentType 'application/json' -TimeoutSec 60
+            if (@($rr.rows).Count -and [int64]@($rr.rows)[0].created_at -lt $old) { $rec.Clear(); break }   # a server that does not know «sinceDays» yet would send the whole table
             foreach($row in $rr.rows){ [void]$rec.Add($row) }
             $ra = $rr.next
           } while ($ra)
-          Write-Gz (Join-Path $bdir 'telegram_log_recent.json.gz') (@($rec) | ConvertTo-Json -Depth 6 -Compress)
+          if ($rec.Count) { Write-Gz (Join-Path $bdir 'telegram_log_recent.json.gz') (@($rec) | ConvertTo-Json -Depth 6 -Compress) }
         }
         if (-not $isGrow) { Write-Gz (Join-Path $bdir ($tb + '.json.gz')) (@($all) | ConvertTo-Json -Depth 6 -Compress) }
       }

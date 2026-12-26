@@ -20,6 +20,7 @@ function setup(app) {
   };
   const ids = b => (Array.isArray(b?.ids) ? b.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, PAGE);
 
+  // 12-26: the ids go as one value; the database takes 100 values at most in a statement, so a page of 500 was refused every morning.
   // What can be archived, oldest first, page by page (after = the last id of the previous page).
   const KINDS = {
     events: {
@@ -31,17 +32,17 @@ function setup(app) {
           WHEN event_type IN ('call_observed', 'call_observed_end') AND json_valid(payload)
             THEN json_object('callId', COALESCE(json_extract(payload, '$.callId'), json_extract(payload, '$.payload.callId'), call_id))
           ELSE NULL END
-        WHERE id IN (${list.map(() => '?').join(',')}) AND occurred_at < ?`).run(...list, cutoff),
+        WHERE id IN (SELECT value FROM json_each(?)) AND occurred_at < ?`).run(JSON.stringify(list), cutoff),
     },
     telegram_log: {
       cutoff: now => now - KEEP_TELEGRAM_DAYS * DAY,
       list: (after, cutoff) => db.prepare(`SELECT * FROM telegram_log WHERE id > ? AND created_at < ? ORDER BY id LIMIT ${PAGE}`).all(after, cutoff),
-      done: (list, cutoff) => db.prepare(`DELETE FROM telegram_log WHERE id IN (${list.map(() => '?').join(',')}) AND created_at < ?`).run(...list, cutoff),
+      done: (list, cutoff) => db.prepare(`DELETE FROM telegram_log WHERE id IN (SELECT value FROM json_each(?)) AND created_at < ?`).run(JSON.stringify(list), cutoff),
     },
     audit: {
       cutoff: now => now - KEEP_AUDIT_DAYS * DAY,
       list: (after, cutoff) => db.prepare(`SELECT * FROM audit WHERE id > ? AND occurred_at < ? ORDER BY id LIMIT ${PAGE}`).all(after, cutoff),
-      done: (list, cutoff) => db.prepare(`DELETE FROM audit WHERE id IN (${list.map(() => '?').join(',')}) AND occurred_at < ?`).run(...list, cutoff),
+      done: (list, cutoff) => db.prepare(`DELETE FROM audit WHERE id IN (SELECT value FROM json_each(?)) AND occurred_at < ?`).run(JSON.stringify(list), cutoff),
     },
   };
 
