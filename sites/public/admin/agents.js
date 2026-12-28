@@ -47,6 +47,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     { title: 'سرعة الرد (متوسط الرنين)', get: a => a.avgRingMs == null ? -1 : a.avgRingMs, show: a => sec(a.avgRingMs), type: 'num' },
     { title: 'هو اللي قفل', get: a => a.agentEndPct == null ? -1 : a.agentEndPct, show: a => a.agentEndPct == null ? '—' : a.agentEndPct + '٪ (' + number.format(a.endedByAgent) + ')', type: 'num' },
     { title: 'رنّ عليه ومردّش (وهو فاضي)', get: a => a.rangNotAnswered || 0, show: a => number.format(a.rangNotAnswered || 0) + (a.rangBusy ? ' (+' + number.format(a.rangBusy) + ' كان مشغول)' : ''), type: 'num' },
+    { title: 'رد وقفل على طول', get: a => a.hung || 0, show: a => a.hung ? pill(number.format(a.hung), 'bad') : number.format(0), type: 'num' },
     { title: 'جودة مكالماته المقيَّمة', get: a => a.qaPct == null ? -1 : a.qaPct, show: a => a.qaPct == null ? '—' : a.qaPct + '٪ (' + number.format(a.evaluated) + ')', type: 'num' },
     { title: 'ساعات مرصد', get: a => a.marsadSec, show: a => a.marsadSec ? hm(a.marsadSec) : '—', type: 'num' },
     { title: 'ملاحظات', get: a => a.flags.length, show: a => { const f = a.flags.map(k => FLAGS[k]).filter(Boolean); if (!f.length) return '—'; const s = document.createElement('span'); f.forEach(([t, c]) => s.append(pill(t, c), ' ')); return s; } },
@@ -55,7 +56,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   const staffRows = (d, tr, lk) => {
     const T = new Map(((tr && tr.agents) || []).map(a => [a.key || a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.key || a.ext, a]));
     return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.key || a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.key || a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.key || a.ext)?.endedByAgent ?? 0,
-      rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, qaPct: L.get(a.key || a.ext)?.qaPct ?? null, evaluated: L.get(a.key || a.ext)?.evaluated ?? 0, withOrder: L.get(a.key || a.ext)?.withOrder ?? 0, withComplaint: L.get(a.key || a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.key || a.ext)?.repeatCalls ?? 0 }));
+      rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, hung: T.get(a.key || a.ext)?.hung ?? 0, qaPct: L.get(a.key || a.ext)?.qaPct ?? null, evaluated: L.get(a.key || a.ext)?.evaluated ?? 0, withOrder: L.get(a.key || a.ext)?.withOrder ?? 0, withComplaint: L.get(a.key || a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.key || a.ext)?.repeatCalls ?? 0 }));
   };
   // Karim 12-15: تفاصيل المكالمات اللي رنّت على الموظف وهو فاضي ومردّش (من تتبع أرابيكس نفسه)
   // The unsuccessful ring of this extension in a call, and what the same phone was doing, from the day's other calls.
@@ -67,10 +68,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     return did + (x.next ? '. بعدها رد على ' + (x.next.same ? 'نفس العميل' : 'عميل تاني' + (x.next.ph ? ' (' + fullPhone(x.next.ph) + ')' : '')) + ' الساعة ' + exact(x.next.at) : '');
   }
   function customerEnd(c) {
+    const a = c.after, back = !a ? '' : a.answeredAt ? 'رجع اتصل ورد عليه ' + a.name + ' بعد ' + gapText((a.answeredAt - c.at) / 1000) + (a.tries ? ' (بعد ' + (a.tries + 1) + ' محاولات)' : '') : a.tries ? 'رجع اتصل ' + a.tries + ' مرة ومحدش كمّل معاه' : 'مارجعش اتصل لحد دلوقتي';
+    if (c.hung) return (c.answeredBy.name || c.answeredBy.ext) + ' رد وقفل بعد ' + c.talk + ' ث' + (back ? '، والعميل ' + back : '');
     if (c.answeredBy) return 'رد عليه ' + (c.answeredBy.name || c.answeredBy.ext) + ' في نفس المكالمة' + (c.talk != null ? '، واتكلموا ' + gapText(c.talk) : '');
-    if (!c.after) return 'قفل ومحدش رد عليه';
-    if (c.after.answeredAt) return 'قفل، ورجع اتصل ورد عليه ' + c.after.name + ' بعد ' + gapText((c.after.answeredAt - c.at) / 1000) + (c.after.tries ? ' (بعد ' + (c.after.tries + 1) + ' محاولات)' : '');
-    return c.after.tries ? 'قفل، ورجع اتصل ' + c.after.tries + ' مرة ومحدش رد عليه' : 'قفل ومارجعش اتصل لحد دلوقتي';
+    return back ? 'قفل، و' + back : 'قفل ومحدش رد عليه';
   }
   function rangDetails(ext, day, from, to) {
     const box = el('details', 'rang-details'), sum = el('summary', '', 'شوف المكالمات اللي رنّت عليه ومردّش'), body = el('div');
@@ -97,6 +98,19 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     });
     return box;
   }
+  // The calls he answered and hung up at once, and what became of each customer.
+  function hungDetails(ext, day, from, to) {
+    const box = el('details', 'rang-details'), body = el('div'); box.append(el('summary', '', 'شوف المكالمات اللي رد عليها وقفلها على طول'), body);
+    box.addEventListener('toggle', async () => {
+      if (!box.open || body.dataset.done) return; body.dataset.done = '1'; body.textContent = 'بنقرا…';
+      try {
+        const d = await api('/api/insights-day?day=' + day), rows = (d.lost || []).filter(c => c.hung && String(c.answeredBy?.ext) === String(ext) && (from == null || to == null || (c.at >= from - 300000 && c.at <= to + 300000)));
+        table(body, [{ title: 'الساعة', get: c => c.at, show: c => exact(c.at), type: 'num' }, { title: 'رقم العميل', get: c => fullPhone(c.ph) || '—', show: c => phoneCell(c.ph) }, { title: 'الطابور', get: c => c.queue || '—' },
+          { title: 'قفل بعد (ثانية)', get: c => c.talk, type: 'num' }, { title: 'العميل حصله إيه', get: c => customerEnd(c), cls: () => 'wrap' }], rows, { empty: 'مفيش تفاصيل محفوظة للمكالمات دي' });
+      } catch (e) { delete body.dataset.done; body.textContent = 'تعذّر قراءة التفاصيل: ' + (e.message || e); }
+    });
+    return box;
+  }
   // ملف الموظف: نفس كارت الموظف من أرابيكس، للموظف المختار بس
   async function renderProfileCard(employeeId) {
     const my = bump('renderProfileCard'), day = state.to, box = $('profileArabicss');
@@ -111,10 +125,11 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const cards = document.createElement('div'); cards.className = 'cards';
     cards.append(kpi('ساعات الدخول (أرابيكس)', hm(a.workSec), 'info', a.marsadSec ? 'مرصد: ' + hm(a.marsadSec) : ''), kpi('البريك', hm(a.breakSec), 'break', number.format(a.breaks) + ' بريك • أطول ' + hm(a.longestBreakSec)),
       kpi('نسبة الاشتغال', a.occupancy == null ? '—' : Math.round(a.occupancy * 100) + '٪', '', 'وقت الكلام ÷ صافي المتاح'), kpi('سرعة الرد', sec(a.avgRingMs), '', 'متوسط الرنين قبل الرد'),
-      kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'),
+      kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'), ...(tr?.hangSec ? [kpi('رد وقفل على طول', number.format(a.hung), a.hung ? 'bad' : 'good', 'هو اللي قفل خلال ' + number.format(tr.hangSec) + ' ث من الرد')] : []),
       kpi('جودة مكالماته', a.qaPct == null ? '—' : a.qaPct + '٪', '', number.format(a.evaluated) + ' مقيَّمة'), kpi('عملاء عندهم أوردر / شكوى', number.format(a.withOrder) + ' / ' + number.format(a.withComplaint), '', number.format(a.repeatCalls) + ' مكالمة لعملاء كرّروا الاتصال'));
     const kids = [cards];
     if (a.rangNotAnswered || a.rangBusy) kids.push(rangDetails(a.ext, day, a.first, a.last));
+    if (a.hung) kids.push(hungDetails(a.ext, day, a.first, a.last));
     if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
     box.replaceChildren(...kids);
   }
@@ -176,19 +191,19 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   }
   function drawLost() {
     const box = $('lostList'); if (!box) return;
-    const list = lostRows.filter(c => !lostKind || (lostKind === 'after' ? isAfter(c) : lostKind === 'refused' ? c.kind === 'refused' : c.kind === 'missed' && !isAfter(c)));
+    const list = lostRows.filter(c => !lostKind || (lostKind === 'after' ? isAfter(c) : lostKind === 'hung' ? c.hung : lostKind === 'refused' ? c.kind === 'refused' : c.kind === 'missed' && !isAfter(c)));
     for (const b of document.querySelectorAll('#lostFilter button')) b.classList.toggle('on', b.dataset.k === lostKind);
     if (!list.length) { box.replaceChildren(el('p', 'muted', 'مفيش مكالمات من النوع ده')); return; }
     box.replaceChildren(...list.map(c => {
-      const row = el('details', 'lost-row ' + (c.kind === 'refused' ? 'is-refused' : isAfter(c) || c.kind === 'two' ? 'is-after' : 'is-missed'));
+      const row = el('details', 'lost-row ' + (c.kind === 'refused' || c.kind === 'hung' ? 'is-refused' : isAfter(c) || c.kind === 'two' ? 'is-after' : 'is-missed'));
       const sum = el('summary');
       // Karim 12-23: before opening the row — everyone it rang, for how long, and why he did not answer, as Arabicss recorded it.
       const who = el('span', 'lost-who lost-rings'), rings = ringSummary(c);
       for (const r of rings) who.append(el('span', 'ring-chip ring-' + r.tone, r.text));
       if (!rings.length) who.textContent = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' — كان في مكالمة' : ' — مدة الرنّة مش محفوظة')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       const brief = rings.length > 0, done = rings.some(r => r.tone === 'ok');
-      sum.append(el('b', 'lost-time', exact(c.at)), phoneCell(c.ph), pill(c.kind === 'two' ? 'مكالمتين في نفس اللحظة' : c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) || c.kind === 'two' ? '' : 'warn'),
-        el('span', 'lost-wait', c.gave == null ? '' : 'استنى ' + c.gave + ' ث'), who, el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
+      sum.append(el('b', 'lost-time', exact(c.at)), phoneCell(c.ph), pill(c.kind === 'hung' ? 'رد وقفل على طول' : c.kind === 'two' ? 'مكالمتين في نفس اللحظة' : c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' || c.kind === 'hung' ? 'bad' : isAfter(c) || c.kind === 'two' ? '' : 'warn'),
+        el('span', 'lost-wait', c.gave == null ? '' : 'استنى ' + c.gave + ' ث'), ...(c.hung ? [el('span', 'ring-chip ring-bad', 'قفل بعد ' + c.talk + ' ث من الرد')] : []), who, el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
       const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
@@ -212,9 +227,9 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       facts.textContent = c.team ? 'حالة الموظفين وقت المكالمة: ' + TEAM.map(([k, l]) => (c.team[k] || 0) + ' ' + l).join('، ') + '.' : 'حالة الموظفين وقت المكالمة غير معروفة.';
       // جملة واحدة بالعربي البسيط تحكي اللي حصل، قبل التفاصيل (Karim 12-12 «مش فاهم حاجه من ده»)
       const names = c.rang.map(r => (r.name || r.ext) + (!r.busy ? '' : (c.path || []).some(x => x.other && !x.other.talking && String(x.ext) === String(r.ext)) ? ' (كان بيرد على عميل تاني)' : ' (كان في مكالمة)'));
-      const parts = [c.kind === 'two' ? 'وصلت مكالمتين لنفس الموظف في نفس اللحظة: رد على واحدة، ودي راحت لـ' + (c.answeredBy.name || c.answeredBy.ext) + ' ورد عليها. مش محسوبة رفض على حد.' : c.answeredBy ? 'المكالمة رنّت على موظف ومردّش، وبعدين اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) + '.' : 'العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
+      const parts = [c.kind === 'hung' ? customerEnd(c) + '.' : c.kind === 'two' ? 'وصلت مكالمتين لنفس الموظف في نفس اللحظة: رد على واحدة، ودي راحت لـ' + (c.answeredBy.name || c.answeredBy.ext) + ' ورد عليها. مش محسوبة رفض على حد.' : c.answeredBy ? 'المكالمة رنّت على موظف ومردّش، وبعدين اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) + '.' : 'العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
       for (const x of steps) if (x.kind === 'ring' && (x.other || x.next)) parts.push((x.name || x.who || x.ext) + ': ' + ringStory(x) + '.');
-      if (!c.answeredBy) parts.push('العميل ' + customerEnd(c) + '.');
+      if (c.hung && c.kind !== 'hung') parts.push(customerEnd(c) + '.'); else if (!c.answeredBy) parts.push('العميل ' + customerEnd(c) + '.');
       parts.push(names.length ? 'السيستم رنّ على: ' + names.join('، ') + '.' : 'السيستم ماوزّعش المكالمة على أي موظف.');
       if (c.refused) parts.push('عدّاد الرفض في أرابيكس = ' + c.refused + (steps.length ? '.' : ' (من غير تفاصيل مين رفض ولا ليه، لأن المكالمة دي اتسحبت قبل التحديث. مش هنخمّن).'));
       if (c.team) parts.push('وقتها: ' + TEAM.filter(([k]) => c.team[k]).map(([k, l]) => c.team[k] + ' ' + l).join('، ') + '.');
@@ -244,6 +259,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const m = d.misses;
     $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها. «مؤكد من مسار المكالمة» = شفناه في خطوات المكالمة (رنّ/رفض/وقت القفل)، «من حالة الفريق وقتها» = مبني على حالة الموظفين لحظة المكالمة، «تقدير» = استنتاج من غير دليل مباشر. مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
     $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'), kpi('رنّت على موظف فاضي ومردّش', number.format(m.passedOn || 0), m.passedOn ? 'warn' : 'good', 'اتحوّلت وحد تاني رد (داخلة في قايمة رفض مكالمة)'));
+    if (d.hangSec) $('missCards').append(kpi('الموظف رد وقفل على طول', number.format(m.hung || 0), m.hung ? 'bad' : 'good', 'قفل خلال ' + number.format(d.hangSec) + ' ث من الرد (من إعدادات التشغيل)'));
     lostRows = d.lost || []; dayStates = null; drawLost();
     // The states are already on this page's day data (cached): the reasons are completed when they arrive.
     ctx.dayData?.().then(x => { if (my !== tk.renderMisses || !x) return; dayStates = { idOf: new Map((x.employees || []).map(e => [e.name, e.employeeId])), states: x.states || [] }; if (!document.querySelector('#lostList details[open]')) drawLost(); }).catch(() => {});

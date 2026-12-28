@@ -286,7 +286,7 @@ function setup(app) {
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
     const w = dayWindow(day), names = await marsadNames(ctx.now), held = await heldNames(w.start, w.end);
-    return { day, list: callPaths(await dayTraces(day, ctx.now), (e, at) => held(e, at) || names[e] || '') };
+    return { day, hangSec: TUNE.hangSec, list: callPaths(await dayTraces(day, ctx.now), (e, at) => held(e, at) || names[e] || '') };
   });
 
   // Karim 12-11: calls that left the voice menu before a queue, for one business day (the follow-up list and the counts).
@@ -316,7 +316,7 @@ function setup(app) {
     await marsadNames(ctx.now, names);
     const w = dayWindow(day);
     const own = (await db.prepare('SELECT s.extension AS ext, s.employee_id AS eid, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s WHERE s.extension != \'\' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?').all(w.end, w.start)).map(r => ({ ext: r.ext, eid: r.eid, from: r.f, to: r.t }));
-    return { day, ...summarizeTraces(rows, names, ownerFinder(own)), serverNow: iso(ctx.now) };
+    return { day, ...summarizeTraces(rows, names, ownerFinder(own), { hangSec: TUNE.hangSec }), hangSec: TUNE.hangSec, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: one line per customer we lost (voice menu, rang out, follow-up board) and whether he got through afterwards.
@@ -386,7 +386,7 @@ function setup(app) {
     const ownerAt = ownerFinder(ownRows), empName = new Map(ownRows.map(r => [r.eid, r.name])), nameAt = (ext, ms) => empName.get(ownerAt(ext, ms)) || '';
     const msess = (await db.prepare('SELECT work_started_at AS a, last_seen AS l, revoked_at AS r, expires_at AS x FROM employee_sessions WHERE work_started_at IS NOT NULL AND work_started_at < ? AND COALESCE(revoked_at, expires_at) > ?').all(w.end, w.start).catch(() => []))
       .map(x => ({ from: x.a, to: Math.min(x.r || x.x, Math.max(x.l || 0, x.a) + 5 * 60000) }));   // a session counts as present until 5 min after Marsad last heard from it
-    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec }), lost: corroborate(lostCalls(traces, names, { quickSec: TUNE.missQuickSec, nameAt }), { day, roster, sessions: msess }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
+    return { day, misses: summarizeMisses(traces, { quickSec: TUNE.missQuickSec, hangSec: TUNE.hangSec }), hangSec: TUNE.hangSec, lost: corroborate(lostCalls(traces, names, { quickSec: TUNE.missQuickSec, hangSec: TUNE.hangSec, nameAt }), { day, roster, sessions: msess }), causes: callCauses(traces, orders, { lateMin: TUNE.orderLateMin }), traced: traces.length, serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: everything Marsad knows about one customer, found by his phone (hashed on arrival, never stored or returned).

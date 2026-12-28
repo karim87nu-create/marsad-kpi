@@ -620,8 +620,9 @@
     const day = state.to; if (pathDay === day && pathList && Date.now() - pathList.at < 60000) return;
     const d = await api('/api/call-paths?day=' + day).catch(() => null); if (!d || !d.list || state.to !== day || state.day !== day) return;
     const m = new Map(); for (const x of d.list) if (x.p) (m.get(x.p) || m.set(x.p, []).get(x.p)).push(x);
-    m.at = Date.now(); pathDay = day; pathList = m; redraw();
+    m.at = Date.now(); m.hangSec = d.hangSec || 0; pathDay = day; pathList = m; redraw();
   }
+  const hungNow = x => !!(x && pathList?.hangSec && x.by === 'agent' && x.talk != null && x.talk <= pathList.hangSec);
   const alsoText = x => (x?.also || []).map(a => (a.ph || 'مكالمة') + (a.to ? ' (رد عليها ' + a.to + ')' : ' (محدش رد عليها)')).join('، ');
   const callColumns = [
     { title: 'الموظف', get: c => c.employee || name(c.employeeId) }, { title: 'التحويلة', get: c => c.extension }, { title: 'الرقم', get: c => c.phone, show: c => phoneCell(c.phone) },
@@ -631,7 +632,7 @@
     { title: 'المصدر', get: c => c.source === 'history' ? 'من سجل أرابيكس' : c.source === 'manual' ? 'اتنسبت يدوي' + (c.assignedBy ? ' — ' + c.assignedBy : '') : 'الإضافة' },
     { title: 'رنّت قبل ما يرد', get: c => pathOf(c)?.ring ?? null, show: c => { const x = pathOf(c); return x?.ring == null ? '—' : Math.round(x.ring / 100) / 10 + ' ث'; }, type: 'number' },
     { title: 'رنّت قبله على', get: c => (pathOf(c)?.before || []).map(b => b.n + (b.busy ? ' (كان مشغول)' : '')).join('، '), cls: () => 'wrap' },
-    { title: 'مين قفل', get: c => ({ agent: 'الموظف', caller: 'العميل' })[pathOf(c)?.by] || '' },
+    { title: 'مين قفل', get: c => { const x = pathOf(c), who = ({ agent: 'الموظف', caller: 'العميل' })[x?.by] || ''; return who && hungNow(x) ? who + ' — بعد ' + x.talk + ' ث من الرد' : who; }, cls: c => hungNow(pathOf(c)) ? 'bad' : '' },
     { title: 'مكالمة تانية رنّت عليه وقتها', get: c => alsoText(pathOf(c)), cls: () => 'wrap' },
     { title: 'ملاحظة', get: c => c.outsideHours ? 'خارج ساعات التشغيل' : '' }];
   function filteredCalls(d) {

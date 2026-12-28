@@ -105,3 +105,13 @@ test('a lost call says what became of the customer', async () => {
   const l = m.lostCalls([{ ...base, u: 'a', at }, { ...base, u: 'b', at: at + 60000 }, { u: 'c', who: 'h', at: at + 120000, ext: '5', by: 'agent', wait: 3, rang: ['5'] }], { 5: 'منه' });
   const a = l.find(x => x.u === 'a').after; assert.equal(a.name, 'منه'); assert.equal(a.tries, 1); assert.equal(a.answeredAt, at + 123000);
 });
+
+test('an employee who answers and hangs up within the set seconds is listed, with what became of the customer', async () => {
+  const m = await import('../src/call-insights.js'), { summarizeTraces } = await import('../src/call-traces.js'), at = Date.UTC(2026, 11, 28, 12);
+  const t = o => ({ u: 'a', who: 'h', ph: '01001112222', at, ext: '4346', by: 'agent', talk: 4, wait: 3, rang: ['4346'], team: { available: 1 }, path: [{ kind: 'connect', ext: '4346' }], ...o });
+  const day = [t({}), t({ u: 'b', who: 'x', talk: 11 }), t({ u: 'c', who: 'y', by: 'caller' }), t({ u: 'd', who: 'z', talk: null }), t({ u: 'e', at: at + 60000, ext: '4340', talk: 90, rang: ['4340'] })], o = { hangSec: 10 };
+  const l = m.lostCalls(day, { 4340: 'ملك' }, o); assert.deepEqual(l.map(x => x.u), ['a']); assert.equal(l[0].kind, 'hung'); assert.equal(l[0].after.name, 'ملك');
+  assert.equal(m.summarizeMisses(day, o).hung, 1); assert.equal(m.summarizeMisses(day, o).missed, 0); assert.equal(m.lostCalls(day, {}, { hangSec: 0 }).length, 0);
+  assert.equal(summarizeTraces(day, {}, () => null, o).agents.find(a => a.ext === '4346').hung, 1);
+  assert.equal(m.lostCalls([t({ rang: ['4344', '4346'], path: [{ kind: 'ring', ext: '4344', st: 'available' }, { kind: 'connect', ext: '4346' }] })], {}, o)[0].kind, 'refused', 'the refusal before it is still shown'); 
+});

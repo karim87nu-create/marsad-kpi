@@ -68,7 +68,7 @@ export function linkRings(traces) {
 export function callPaths(traces, nameOf = () => '') {
   return traces.filter(t => t && t.ext && t.at).map(t => {
     const c = (t.path || []).find(x => x && x.kind === 'connect'), nm = e => nameOf(String(e), t.at) || String(e), busy = new Set(busyOf(t).map(String));
-    return { p: String(t.ph || '').replace(/\D/g, '').slice(-10), at: (c && stepMs(c)) || t.at + (t.wait || 0) * 1000, ext: t.ext, ring: t.ringMs, by: t.by, before: (t.rang || []).filter(e => String(e) !== String(t.ext)).map(e => ({ n: nm(e), busy: busy.has(String(e)) })),
+    return { p: String(t.ph || '').replace(/\D/g, '').slice(-10), at: (c && stepMs(c)) || t.at + (t.wait || 0) * 1000, ext: t.ext, ring: t.ringMs, by: t.by, talk: t.talk, before: (t.rang || []).filter(e => String(e) !== String(t.ext)).map(e => ({ n: nm(e), busy: busy.has(String(e)) })),
       also: (t.also || []).map(a => ({ ph: a.ph, to: a.by ? nameOf(String(a.by), a.at) || String(a.by) : '' })) };
   });
 }
@@ -100,11 +100,14 @@ export function cleanTrace(raw) {
   };
 }
 
+// Karim 12-28 «غلق المكالمة بعد الرد من الموظف … نربطها بوقت»: Arabicss says the employee hung up, and the talk lasted no more than the set seconds.
+// A call whose talk time Arabicss did not give is not judged.
+export const hungAfter = (t, sec) => !!(t && sec > 0 && t.ext && t.by === 'agent' && t.talk != null && t.talk <= sec);
 // The trace records of a business day → what they say about the call centre and about each employee.
-export function summarizeTraces(rows, names = {}, ownerAt = () => null) {
+export function summarizeTraces(rows, names = {}, ownerAt = () => null, { hangSec = 0 } = {}) {
   const day = { calls: 0, answered: 0, endedByAgent: 0, endedByCaller: 0, abandoned: 0, abandonedWithFree: 0, refused: 0, declined: 0, ringMs: [] };
   const agents = new Map();
-  const of = (ext, at) => { const eid = ownerAt(ext, at), key = ext + '#' + (eid ?? ''); if (!agents.has(key)) agents.set(key, { key, ext, employeeId: eid ?? null, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0, rangBusy: 0 }); return agents.get(key); };
+  const of = (ext, at) => { const eid = ownerAt(ext, at), key = ext + '#' + (eid ?? ''); if (!agents.has(key)) agents.set(key, { key, ext, employeeId: eid ?? null, name: names[ext] || '', answered: 0, endedByAgent: 0, endedByCaller: 0, ringMs: [], refused: 0, declined: 0, rangNotAnswered: 0, rangBusy: 0, hung: 0 }); return agents.get(key); };
   for (const r of rows) {
     if (!r) continue;
     day.calls++; day.refused += r.refused; day.declined += r.declined;
@@ -113,7 +116,7 @@ export function summarizeTraces(rows, names = {}, ownerAt = () => null) {
     } else if (r.ext) {
       day.answered++; if (r.by === 'agent') day.endedByAgent++; else if (r.by === 'caller') day.endedByCaller++;
       const a = of(r.ext, r.at); a.answered++;
-      if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
+      if (hungAfter(r, hangSec)) a.hung++; if (r.by === 'agent') a.endedByAgent++; else if (r.by === 'caller') a.endedByCaller++;
       if (r.ringMs != null) { a.ringMs.push(r.ringMs); day.ringMs.push(r.ringMs); }
     }
     for (const e of r.rang || []) if (e !== r.ext) { if (busyOf(r).includes(e)) of(e, r.at).rangBusy++; else of(e, r.at).rangNotAnswered++; }
