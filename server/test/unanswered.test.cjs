@@ -12,3 +12,8 @@ test('a customer lost in several ways is one line, and is told apart when someon
   assert.equal(b.back, true); assert.equal(b.backSec, 4);
   assert.equal(r.list[0].back, false);   // the ones still open come first
 });
+test('12-28: the same customer with and without the leading zero is one line, and coming back closes it', async () => {
+  const { buildUnanswered } = await import('../src/unanswered.js');
+  const r = buildUnanswered({ abandoned: [{ phone: '1114494440', at: 1000 }], follow: [{ caller: '01114494440', count: 1, entered: 1000, status: 'new' }, { caller: '0862156559', count: 1, entered: 900 }], answered: [{ phone: '1114494440', at: 9000 }] });
+  assert.equal(r.total, 2); assert.equal(r.back, 1); assert.equal(r.list.find(x => x.back).phone, '01114494440'); assert.ok(r.list.some(x => x.phone === '0862156559'));
+});

@@ -7,7 +7,8 @@ import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay, ownerFinder } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
-import { rawTrace, cleanTrace, summarizeTraces } from './call-traces.js';
+import { memo } from './memo.js';
+import { rawTrace, cleanTrace, summarizeTraces, linkRings, callPaths } from './call-traces.js';
 import { linkDay } from './link.js';
 import { buildUnanswered } from './unanswered.js';
 import { summarizeMisses, lostCalls, callCauses, corroborate } from './call-insights.js';
@@ -213,7 +214,7 @@ function setup(app) {
       for (const raw of b.items.slice(0, 100)) {
         const t = cleanTrace(raw); if (!t) continue;
         // The business day of the call itself (a call at 01:00 belongs to the day before), not the calendar date it was read under.
-        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, t.who, JSON.stringify(t), ctx.now); n++;
+        await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, t.who, JSON.stringify(t), ctx.now); n++; traceVer++;
         const full = rawTrace(raw);
         if (full) await db.prepare('INSERT INTO call_trace_raw (uniqueid, day, data, at) VALUES (?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, full, ctx.now);
       }
@@ -274,6 +275,20 @@ function setup(app) {
     return { ok: true, date: first, duplicate, dates: [...byDate.keys()].sort() };
   }
 
+  // A day's call traces, read once and shared by every page that needs them (they were read again for each of them), each ring
+  // set against the other calls of the same phone. What is returned is shared: never changed by its readers.
+  const traceMemo = memo(null, 4); let traceVer = 0;
+  const dayTraces = (day, now) => traceMemo(day + '|' + traceVer, day >= businessDay(now) ? 20000 : 180000, now, async () => linkRings((await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data))));
+  const heldNames = async (from, to) => { const own = (await db.prepare("SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.extension != '' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?").all(to, from).catch(() => [])).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t })), at = ownerFinder(own), nm = new Map(own.map(r => [r.eid, r.name])); return (ext, ms) => nm.get(at(ext, ms)) || ''; };
+  // How each answered call of the day reached the employee: how long it rang, who it rang before him, who hung up.
+  app.route('GET', '/api/call-paths', async ctx => {
+    await app.requireAdmin(ctx);
+    const day = ctx.query.day || businessDay(ctx.now);
+    if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
+    const w = dayWindow(day), names = await marsadNames(ctx.now), held = await heldNames(w.start, w.end);
+    return { day, list: callPaths(await dayTraces(day, ctx.now), (e, at) => held(e, at) || names[e] || '') };
+  });
+
   // Karim 12-11: calls that left the voice menu before a queue, for one business day (the follow-up list and the counts).
   app.route('GET', '/api/ivr-drops', async ctx => {
     await app.requireAdmin(ctx);
@@ -295,7 +310,7 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
-    const rows = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
+    const rows = await dayTraces(day, ctx.now);
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
     await marsadNames(ctx.now, names);
@@ -327,7 +342,7 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
-    const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
+    const traces = await dayTraces(day, ctx.now);
     const names = {};
     for (const r of await db.prepare('SELECT data FROM agent_days WHERE date = ?').all(day)) for (const s of (JSON.parse(r.data).sessions || [])) if (s.ext) names[s.ext] = s.name || '';
     await marsadNames(ctx.now, names);
@@ -355,7 +370,7 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const day = ctx.query.day || businessDay(ctx.now);
     if (!validDate(day)) fail(400, 'تاريخ غير صحيح');
-    const traces = (await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data));
+    const traces = await dayTraces(day, ctx.now);
     const ad = await db.prepare('SELECT data FROM agent_days WHERE date = ?').get(day), agentData = ad ? JSON.parse(ad.data) : { sessions: [], breaks: [] };
     const names = {}; for (const x of agentData.sessions || []) if (x.ext) names[x.ext] = x.name || '';
     await marsadNames(ctx.now, names);
@@ -380,9 +395,12 @@ function setup(app) {
     const digits = String(ctx.query.phone || '').replace(/\D/g, ''), who = phoneHash(ctx.query.phone);
     if (!who || digits.length < 8) fail(400, 'اكتب رقم موبايل صحيح');
     const last = digits.slice(-8), ev = [];
-    for (const r of await db.prepare('SELECT data FROM call_traces WHERE phone = ? ORDER BY day DESC LIMIT 100').all(who)) {
-      const t = JSON.parse(r.data);
-      ev.push({ at: t.at, kind: 'call', text: t.ext ? 'مكالمة اتردّ عليها (موظف ' + t.ext + (t.talk != null ? '، ' + t.talk + ' ثانية' : '') + (t.by === 'agent' ? '، الموظف قفل' : t.by === 'caller' ? '، العميل قفل' : '') + ')' : 'مكالمة فاتت' });
+    const mine = (await db.prepare('SELECT data FROM call_traces WHERE phone = ? ORDER BY day DESC LIMIT 100').all(who)).map(r => JSON.parse(r.data)), names = await marsadNames(ctx.now), times = mine.map(t => t.at).filter(Boolean);
+    const held = times.length ? await heldNames(Math.min(...times) - 3600000, Math.max(...times) + 3600000) : () => '';
+    for (const t of mine) {
+      const nm = e => held(String(e), t.at) || names[e] || e, others = (t.rang || []).filter(e => e !== t.ext).map(nm);
+      ev.push({ at: t.at, kind: 'call', text: t.ext ? 'رد عليه ' + nm(t.ext) + (t.wait != null ? ' بعد ' + t.wait + ' ث' : '') + (t.talk != null ? '، والمكالمة ' + (t.talk < 60 ? t.talk + ' ث' : Math.floor(t.talk / 60) + ' د ' + t.talk % 60 + ' ث') : '') + (t.by === 'agent' ? '، الموظف قفل' : t.by === 'caller' ? '، العميل قفل' : '') + (others.length ? ' (رنّت قبله على: ' + others.join('، ') + ')' : '')
+        : 'محدش رد عليه' + (t.gave != null ? '، استنى ' + t.gave + ' ث' : '') + (others.length ? '، رنّت على: ' + others.join('، ') : '، ماتوزّعتش على حد') });
     }
     for (const n of await db.prepare('SELECT source, ref, day FROM apex_customer_notes WHERE phone_hash = ? ORDER BY day DESC LIMIT 50').all(who)) {
       const o = n.source === 'site' ? await db.prepare('SELECT status, created_at, delivered_at FROM site_orders WHERE id = ?').get(n.ref) : await db.prepare('SELECT status, placed_at AS created_at, delivered_at, cancelled_at FROM talabat_orders WHERE id = ?').get(n.ref);

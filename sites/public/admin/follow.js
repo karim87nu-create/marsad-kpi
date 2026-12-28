@@ -9,7 +9,7 @@ window.MarsadFollow = function MarsadFollow(ctx) {
   const clock = ms => new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
   const columns = [
     { title: 'وقت المكالمة', get: r => r.entered, show: r => clock(r.entered), type: 'num' },
-    { title: 'الرقم', get: r => r.caller }, { title: 'الطابور', get: r => r.qname },
+    { title: 'الرقم', get: r => r.caller, show: r => window.MarsadPhone ? window.MarsadPhone(r.caller) : r.caller }, { title: 'الطابور', get: r => r.qname },
     { title: 'مرات الاتصال', get: r => r.count, show: r => r.repeated ? pill('×' + number.format(r.count), 'warn') : number.format(r.count), type: 'num' },
     { title: 'استنّى', get: r => r.wait, show: r => secs(r.wait), type: 'num' },
     { title: 'من آخر مرة', get: r => r.ageSec, show: r => secs(r.ageSec), type: 'num' },

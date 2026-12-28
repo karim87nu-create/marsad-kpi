@@ -278,7 +278,7 @@ window.MarsadArc = function MarsadArc(ctx) {
       const free = c.employees.filter(e => e.readyDuringWait), at = s => c.employees.filter(e => e.atEntry === s).length;
       const close = el('button', 'ghost small', 'قفل'); close.type = 'button'; close.onclick = () => { S.picked = null; detail.hidden = true; drawBars(); };
       detail.replaceChildren(el('strong', 'bad', 'فائتة ' + hm(c.call.enteredAt || m.at)),
-        el('span', '', (c.call.queueLabel || m.queue) + ' · ' + (c.call.phone || '') + ' · انتظر ' + short(c.call.waitSeconds || 0)),
+        el('span', '', (c.call.queueLabel || m.queue) + ' · انتظر ' + short(c.call.waitSeconds || 0)), window.MarsadPhone && c.call.phone ? window.MarsadPhone(c.call.phone) : el('span', '', c.call.phone || ''),
         el('span', free.length ? 'warn' : 'good', free.length ? 'كان فاضي أثناء انتظاره: ' + free.map(e => first(e.name) + (e.extension ? ' (' + e.extension + ')' : '')).join('، ') : 'محدش كان فاضي طول انتظاره'),
         el('span', 'muted', 'وقت دخوله: فاضي ' + at('ready') + ' · مكالمة ' + at('on_call') + ' · بريك ' + at('break')), close);
     } catch (e) { detail.replaceChildren(el('span', 'bad', 'تعذر تحميل التفاصيل: ' + (e.message || e))); }

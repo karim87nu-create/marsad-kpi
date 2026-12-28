@@ -9,6 +9,28 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   const tk = {};
   const bump = k => (tk[k] = (tk[k] || 0) + 1);
   const hm = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' س ' + m + ' د' : m + ' د'; };
+  // Any customer's number in any report: press it and see everything known about him (one small request, only when pressed).
+  const KIND = { call: 'مكالمة', order: 'أوردر', complaint: 'شكوى / تقييم', quality: 'جودة', missed: 'فايت' };
+  const storyColumns = [{ title: 'الوقت', get: e => e.at || 0, show: e => e.at ? new Date(e.at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'medium' }) : '—', type: 'num' },
+    { title: 'النوع', get: e => KIND[e.kind] || e.kind }, { title: 'التفاصيل', get: e => e.text, cls: () => 'wrap' }];
+  const fullPhone = v => { const d = String(v || '').replace(/\D/g, ''); return /^1[0125]\d{8}$/.test(d) ? '0' + d : String(v || ''); };
+  window.MarsadPhone = v => {
+    const n = fullPhone(v); if (n.replace(/\D/g, '').length < 8) return n || '—';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'phone-link'; b.dir = 'ltr'; b.textContent = n; b.title = 'كل حاجة عن العميل ده';
+    b.onclick = async e => {
+      e.stopPropagation(); e.preventDefault();
+      const dlg = $('contextDialog'), note = $('contextNote'); $('contextTitle').textContent = 'العميل ' + n; note.textContent = 'بنقرا…'; $('contextTable').replaceChildren(); if (!dlg.open) dlg.showModal();
+      try { const d = await api('/api/customer-story?phone=' + encodeURIComponent(n)); note.textContent = d.total ? 'أحدث حاجة فوق.' : 'مفيش حاجة تانية متسجلة للعميل ده.'; table($('contextTable'), storyColumns, d.events, { empty: 'مفيش' }); }
+      catch (x) { note.textContent = 'تعذّر القراءة: ' + (x.message || x); }
+    };
+    return b;
+  };
+  const phoneCell = v => window.MarsadPhone(v);
+  const exact = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '—';
+  // Arabicss's own words, in Arabic. A text not known here is shown as it is.
+  const SAYS = [[/Phone rejected the call at once.*/i, 'التليفون رفضها في لحظتها (مشغول أو عدم إزعاج أو مفصول)'], [/^Phone rejected$/i, 'التليفون رفضها في لحظتها'], [/^Agent hung up$/i, 'الموظف قفل'], [/^(?:Caller|Customer) hung up$/i, 'العميل قفل'], [/^Answered$/i, 'رد عليها'], [/^No answer$/i, 'ماردّش'], [/^Talk time$/i, 'مدة الكلام'], [/^Was ringing$/i, 'كانت بترنّ عليه'], [/^Not rung$/i, 'ماترنّتش عليه'], [/^Not reached .*/i, '']];
+  const say = v => { const t = String(v || '').trim(), m = SAYS.find(([r]) => r.test(t)); return m ? m[1] : t; };
+  const isReject = x => /reject/i.test(String(x.action || '')) || /rejected the call at once/i.test(String(x.detail || ''));
   const sec = ms => ms == null ? '—' : (ms / 1000).toFixed(1).replace('.0', '') + ' ث';
   const clockOf = ms => ms ? new Date(ms).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }) : '—';
   const FLAGS = {
@@ -36,6 +58,20 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, qaPct: L.get(a.key || a.ext)?.qaPct ?? null, evaluated: L.get(a.key || a.ext)?.evaluated ?? 0, withOrder: L.get(a.key || a.ext)?.withOrder ?? 0, withComplaint: L.get(a.key || a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.key || a.ext)?.repeatCalls ?? 0 }));
   };
   // Karim 12-15: تفاصيل المكالمات اللي رنّت على الموظف وهو فاضي ومردّش (من تتبع أرابيكس نفسه)
+  // The unsuccessful ring of this extension in a call, and what the same phone was doing, from the day's other calls.
+  const ringOf = (c, ext) => { const l = (c.path || []).filter(x => x.kind === 'ring' && String(x.ext) === String(ext)); return l.find(x => x.other) || l.find(x => x.next) || l[0] || {}; };
+  const gapText = s => s < 90 ? Math.max(0, Math.round(s)) + ' ث' : Math.round(s / 60) + ' د';
+  function ringStory(x, c) {
+    if (x.other) return (x.other.talking ? 'كان بيكلم عميل تاني ' : 'كانت بترنّ عنده مكالمة تانية في نفس اللحظة ورد عليها ') + exact(x.other.at) + (x.other.ph ? ' — العميل ' + fullPhone(x.other.ph) : '');
+    const did = isReject(x) ? 'أرابيكس: ' + say('Phone rejected the call at once') : x.action === 'cutoff' ? 'العميل قفل وهي بترنّ' : 'مردّش';
+    return did + (x.next ? '. بعدها رد على ' + (x.next.same ? 'نفس العميل' : 'عميل تاني' + (x.next.ph ? ' (' + fullPhone(x.next.ph) + ')' : '')) + ' الساعة ' + exact(x.next.at) : '');
+  }
+  function customerEnd(c) {
+    if (c.answeredBy) return 'رد عليه ' + (c.answeredBy.name || c.answeredBy.ext) + ' في نفس المكالمة' + (c.talk != null ? '، واتكلموا ' + gapText(c.talk) : '');
+    if (!c.after) return 'قفل ومحدش رد عليه';
+    if (c.after.answeredAt) return 'قفل، ورجع اتصل ورد عليه ' + c.after.name + ' بعد ' + gapText((c.after.answeredAt - c.at) / 1000) + (c.after.tries ? ' (بعد ' + (c.after.tries + 1) + ' محاولات)' : '');
+    return c.after.tries ? 'قفل، ورجع اتصل ' + c.after.tries + ' مرة ومحدش رد عليه' : 'قفل ومارجعش اتصل لحد دلوقتي';
+  }
   function rangDetails(ext, day, from, to) {
     const box = el('details', 'rang-details'), sum = el('summary', '', 'شوف المكالمات اللي رنّت عليه ومردّش'), body = el('div');
     box.append(sum, body);
@@ -43,9 +79,12 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       if (!box.open || body.dataset.done) return; body.dataset.done = '1'; body.textContent = 'بنقرا…';
       try {
         const d = await api('/api/insights-day?day=' + day);
-        const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && !r.busy) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)) && (from == null || to == null || (c.at >= from - 300000 && c.at <= to + 300000)));
+        const rows = (d.lost || []).filter(c => (c.rang || []).some(r => String(r.ext) === String(ext) && (!r.busy || c.kind === 'two')) && !(c.answeredBy && String(c.answeredBy.ext) === String(ext)) && (from == null || to == null || (c.at >= from - 300000 && c.at <= to + 300000)));
         table(body, [{ title: 'الساعة (توقيت القاهرة)', get: c => c.at, show: c => new Date(c.at).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false }), type: 'num' }, { title: 'الطابور', get: c => c.queue || '—' },
-          { title: 'اللي حصل', get: c => c.answeredBy ? 'اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) : 'العميل قفل ومحدش رد', type: 'text' },
+          { title: 'رقم العميل', get: c => fullPhone(c.ph) || '—', show: c => phoneCell(c.ph) },
+          { title: 'محسوبة عليه؟', get: c => ringOf(c, ext).other ? 0 : 1, show: c => ringOf(c, ext).other ? pill('لأ', 'good') : pill('أيوه', 'warn') },
+          { title: 'الموظف كان بيعمل إيه', get: c => ringStory(ringOf(c, ext)), type: 'text', cls: () => 'wrap' },
+          { title: 'العميل حصله إيه', get: c => customerEnd(c), type: 'text', cls: () => 'wrap' },
           { title: 'استنى (ثانية)', get: c => c.gave == null ? -1 : c.gave, show: c => c.gave == null ? '—' : number.format(c.gave), type: 'num' },
           { title: 'مسار الرنين بالترتيب (من أرابيكس)', get: c => c.rang.length, type: 'text', show: c => {
             const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' }, clk = t => (/\d{2}:\d{2}:\d{2}/.exec(String(t || '')) || [''])[0];
@@ -75,7 +114,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'),
       kpi('جودة مكالماته', a.qaPct == null ? '—' : a.qaPct + '٪', '', number.format(a.evaluated) + ' مقيَّمة'), kpi('عملاء عندهم أوردر / شكوى', number.format(a.withOrder) + ' / ' + number.format(a.withComplaint), '', number.format(a.repeatCalls) + ' مكالمة لعملاء كرّروا الاتصال'));
     const kids = [cards];
-    if (a.rangNotAnswered) kids.push(rangDetails(a.ext, day, a.first, a.last));
+    if (a.rangNotAnswered || a.rangBusy) kids.push(rangDetails(a.ext, day, a.first, a.last));
     if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
     box.replaceChildren(...kids);
   }
@@ -127,7 +166,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       if (x.kind === 'connect') { out.push({ tone: 'ok', text: 'رد: ' + nm + (x.ringMs ? ' بعد ' + sec(x.ringMs) : '') }); continue; }
       if (x.kind !== 'ring') continue;
       const st = x.st || '', act = String(x.action || '').toLowerCase();
-      const why = act === 'cutoff' ? ['العميل قفل وهي بترنّ', 'info'] : /declin|refus|reject/.test(act) ? ['رفضها', 'bad'] : /^oncall/.test(st) || act === 'busy' ? ['كان في مكالمة', 'info'] : st === 'break' ? ['كان في بريك', 'info'] : st === 'loggedout' ? ['كان خارج', 'info']
+      const why = act === 'cutoff' ? ['العميل قفل وهي بترنّ', 'info'] : x.other ? [x.other.talking ? 'كان في مكالمة' : 'كان بيرد على عميل تاني في نفس اللحظة', 'info'] : /reject/.test(act) ? ['التليفون رفضها في لحظتها', 'bad'] : /declin|refus/.test(act) ? ['رفضها', 'bad'] : /^oncall/.test(st) || act === 'busy' ? ['كان في مكالمة', 'info'] : st === 'break' ? ['كان في بريك', 'info'] : st === 'loggedout' ? ['كان خارج', 'info']
         : st === 'available' ? ['مردّش وهو متاح', 'bad'] : ['مردّش (حالته مش مسجلة)', 'warn'];
       const key = nm + '|' + why[0]; let g = by.get(key);
       if (!g) { g = { nm, why, n: 0, secs: null, seen: why[1] === 'bad' ? seenAs(nm, x, c) : '' }; by.set(key, g); out.push(g); }
@@ -141,15 +180,15 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     for (const b of document.querySelectorAll('#lostFilter button')) b.classList.toggle('on', b.dataset.k === lostKind);
     if (!list.length) { box.replaceChildren(el('p', 'muted', 'مفيش مكالمات من النوع ده')); return; }
     box.replaceChildren(...list.map(c => {
-      const row = el('details', 'lost-row ' + (c.kind === 'refused' ? 'is-refused' : isAfter(c) ? 'is-after' : 'is-missed'));
+      const row = el('details', 'lost-row ' + (c.kind === 'refused' ? 'is-refused' : isAfter(c) || c.kind === 'two' ? 'is-after' : 'is-missed'));
       const sum = el('summary');
       // Karim 12-23: before opening the row — everyone it rang, for how long, and why he did not answer, as Arabicss recorded it.
       const who = el('span', 'lost-who lost-rings'), rings = ringSummary(c);
       for (const r of rings) who.append(el('span', 'ring-chip ring-' + r.tone, r.text));
       if (!rings.length) who.textContent = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' — كان في مكالمة' : ' — مدة الرنّة مش محفوظة')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       const brief = rings.length > 0, done = rings.some(r => r.tone === 'ok');
-      sum.append(el('b', 'lost-time', clockOf(c.at)), pill(c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) ? '' : 'warn'),
-        el('span', 'lost-wait', c.gave == null ? '—' : 'استنى ' + c.gave + ' ث'), who, el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
+      sum.append(el('b', 'lost-time', exact(c.at)), phoneCell(c.ph), pill(c.kind === 'two' ? 'مكالمتين في نفس اللحظة' : c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' ? 'bad' : isAfter(c) || c.kind === 'two' ? '' : 'warn'),
+        el('span', 'lost-wait', c.gave == null ? '' : 'استنى ' + c.gave + ' ث'), who, el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
       const ST = { available: 'متاح', oncall_in: 'في مكالمة', oncall_out: 'في مكالمة', break: 'في بريك', loggedout: 'خارج' };
@@ -158,10 +197,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       if (steps.length) for (const x of steps) {
         const nm = x.ext != null ? (x.name || x.who || x.ext) : '', stt = x.st && ST[x.st] ? 'كان ' + ST[x.st] : '';
         if (x.kind === 'enter') tl.append(stepLine('enter', 'دخلت الطابور' + (x.enterLabel ? ' ' + x.enterLabel : ''), clock(x.t)));
-        else if (x.kind === 'ring') tl.append(stepLine('ring', x.action === 'cutoff' ? 'كانت بترنّ على ' + nm + ' لما العميل قفل' : 'رنّت على ' + nm + (x.action ? ' (' + x.action + ')' : ''), clock(x.t), [x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', stt, x.title && x.title !== nm ? 'أرابيكس: ' + x.title : '', x.detail || ''].filter(Boolean).join(' · ')));
+        else if (x.kind === 'ring') tl.append(stepLine('ring', x.action === 'cutoff' ? 'كانت بترنّ على ' + nm + ' لما العميل قفل' : 'رنّت على ' + nm, clock(x.t), [x.dur ? 'رنّت ' + String(x.dur).replace('s', ' ث') : '', stt, x.other || x.next || isReject(x) ? ringStory(x) : [say(x.title && x.title !== nm ? x.title : ''), say(x.detail)].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')));
         else if (x.kind === 'abandon') tl.append(stepLine('abandon', 'العميل قفل' + (x.dur ? ' بعد ' + String(x.dur).replace('s', ' ث') : ''), clock(x.t)));
         else if (x.kind === 'connect') tl.append(stepLine('connect', 'اتردّ عليها: ' + nm, clock(x.t), x.ringMs ? 'رنّت ' + sec(x.ringMs) : ''));
-        else tl.append(stepLine(x.kind, x.title || STEP[x.kind] || x.kind, clock(x.t), x.detail || ''));
+        else tl.append(stepLine(x.kind, say(x.title) || STEP[x.kind] || x.kind, clock(x.t), c.talk != null && /talk/i.test(x.detail || '') ? 'اتكلموا ' + gapText(c.talk) : say(x.detail)));
       } else {
         tl.append(stepLine('enter', 'دخلت الطابور ' + (c.queue || '')));
         for (const r of c.rang) tl.append(stepLine('ring', 'رنّت على ' + (r.name || r.ext), '', r.busy ? 'كان في مكالمة تانية' : ''));
@@ -172,8 +211,10 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       const facts = el('div', 'lost-facts muted');
       facts.textContent = c.team ? 'حالة الموظفين وقت المكالمة: ' + TEAM.map(([k, l]) => (c.team[k] || 0) + ' ' + l).join('، ') + '.' : 'حالة الموظفين وقت المكالمة غير معروفة.';
       // جملة واحدة بالعربي البسيط تحكي اللي حصل، قبل التفاصيل (Karim 12-12 «مش فاهم حاجه من ده»)
-      const names = c.rang.map(r => (r.name || r.ext) + (r.busy ? ' (كان في مكالمة)' : ''));
-      const parts = [c.answeredBy ? 'المكالمة رنّت على موظف فاضي ومردّش، وبعدين اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) + '.' : 'العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
+      const names = c.rang.map(r => (r.name || r.ext) + (!r.busy ? '' : (c.path || []).some(x => x.other && !x.other.talking && String(x.ext) === String(r.ext)) ? ' (كان بيرد على عميل تاني)' : ' (كان في مكالمة)'));
+      const parts = [c.kind === 'two' ? 'وصلت مكالمتين لنفس الموظف في نفس اللحظة: رد على واحدة، ودي راحت لـ' + (c.answeredBy.name || c.answeredBy.ext) + ' ورد عليها. مش محسوبة رفض على حد.' : c.answeredBy ? 'المكالمة رنّت على موظف ومردّش، وبعدين اتحوّلت ورد عليها ' + (c.answeredBy.name || c.answeredBy.ext) + '.' : 'العميل اتصل ' + (c.gave != null ? 'واستنى ' + c.gave + ' ثانية' : '') + ' وبعدين قفل الخط ومحدش رد عليه.'];
+      for (const x of steps) if (x.kind === 'ring' && (x.other || x.next)) parts.push((x.name || x.who || x.ext) + ': ' + ringStory(x) + '.');
+      if (!c.answeredBy) parts.push('العميل ' + customerEnd(c) + '.');
       parts.push(names.length ? 'السيستم رنّ على: ' + names.join('، ') + '.' : 'السيستم ماوزّعش المكالمة على أي موظف.');
       if (c.refused) parts.push('عدّاد الرفض في أرابيكس = ' + c.refused + (steps.length ? '.' : ' (من غير تفاصيل مين رفض ولا ليه، لأن المكالمة دي اتسحبت قبل التحديث. مش هنخمّن).'));
       if (c.team) parts.push('وقتها: ' + TEAM.filter(([k]) => c.team[k]).map(([k, l]) => c.team[k] + ' ' + l).join('، ') + '.');
@@ -184,8 +225,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
         try {
           const r = await api('/api/trace-raw?u=' + encodeURIComponent(c.u));
           if (!r.found) { teamBox.textContent = 'تفاصيل حالة كل موظف مش محفوظة للمكالمة دي (اتسحبت قبل التحديث). هتلاقيها في المكالمات الجديدة.'; teamBox.classList.add('muted'); return; }
-          const RANG = { 'Was ringing': 'كانت بترنّ عليه', 'Not rung': 'ماترنّتش عليه' };
-          const rows = r.team.map(t => ({ name: t.name || t.ext, state: ST[t.code] || t.label || t.code, rang: RANG[t.rang] || t.rang || '—' }));
+          const rows = r.team.map(t => ({ name: t.name || t.ext, state: ST[t.code] || t.label || t.code, rang: say(t.rang) || '—' }));
           table(teamBox, [{ title: 'الموظف', get: t => t.name }, { title: 'كان وقتها', get: t => t.state }, { title: 'المكالمة', get: t => t.rang }], rows, { empty: 'مفيش' });
         } catch { teamBox.textContent = 'تعذّر تحميل حالة الفريق.'; teamBox.classList.add('muted'); }
       });
@@ -214,7 +254,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   // خدمة العملاء: العملاء المتكرّرين + مكالمات سببها الأوردر
   let recordingsRoot = null;
   const repeatColumns = [
-    { title: 'العميل', get: r => r.phone || r.who, show: r => r.phone || ('عميل ' + r.who + ' (رقمه مش متسجل لسه)') },
+    { title: 'العميل', get: r => r.phone || r.who, show: r => r.phone ? phoneCell(r.phone) : ('عميل ' + r.who + ' (رقمه مش متسجل لسه)') },
     { title: 'التسجيل', get: r => r.phone ? 1 : 0, show: r => { if (!r.phone || !recordingsRoot) return '—'; const a = document.createElement('a'); a.href = recordingsRoot + 'recordings.php?allnum=' + encodeURIComponent(r.phone); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'اسمع التسجيل'; return a; } },
     { title: 'مرات الاتصال', get: r => r.calls, type: 'num' },
     { title: 'اتردّ / فاتت', get: r => r.answered, show: r => number.format(r.answered) + ' / ' + number.format(r.abandoned), type: 'num' },
@@ -254,7 +294,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     $('unCards').replaceChildren(kpi('عملاء ضاعوا', number.format(d.total)), kpi('لسه ماحدش رد عليهم', number.format(d.open), d.open ? 'bad' : 'good'), kpi('رجعوا واتردّ عليهم', number.format(d.back), 'good'),
       kpi('ضاعوا أكتر من مرة', number.format(d.repeat), d.repeat ? 'warn' : 'good'));
     table($('unTable'), [
-      { title: 'الرقم', get: r => r.phone, show: r => r.phone || '—' },
+      { title: 'الرقم', get: r => r.phone, show: r => phoneCell(r.phone) },
       { title: 'مرات الضياع', get: r => r.attempts, type: 'num' },
       { title: 'طريقة الضياع', get: r => r.queue * 4 + r.menu * 2 + (r.board ? 1 : 0), show: r => [r.menu ? 'قايمة صوتية ×' + r.menu : '', r.queue ? 'رنّ ومردّوش ×' + r.queue : '', r.board ? 'لوحة المتابعة ×' + r.board : ''].filter(Boolean).join('، ') || '—' },
       { title: 'آخر مرة', get: r => r.lastAt, show: r => clockOf(r.lastAt), type: 'num' },
@@ -295,15 +335,13 @@ window.MarsadAgents = function MarsadAgents(ctx) {
   const storyGo = $('storyGo');
   if (storyGo && !storyGo.dataset.bound) {
     storyGo.dataset.bound = '1';
-    const KIND = { call: 'مكالمة', order: 'أوردر', complaint: 'شكوى / تقييم', quality: 'جودة', missed: 'فايت' };
     storyGo.addEventListener('click', async () => {
       const note = $('storyNote'); note.textContent = 'بدوّر…';
       try {
         const d = await api('/api/customer-story?phone=' + encodeURIComponent($('storyPhone').value));
         note.textContent = d.total ? 'لقيت ' + number.format(d.total) + ' حدث' + (d.total > d.events.length ? ' (بعرض أحدث ' + number.format(d.events.length) + ')' : '') + '.' : 'مفيش حاجة لعميل بالرقم ده في مرصد.';
         $('storyPhone').value = '';
-        table($('storyTable'), [{ title: 'الوقت', get: e => e.at || 0, show: e => e.at ? new Date(e.at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }) : '—', type: 'num' },
-          { title: 'النوع', get: e => KIND[e.kind] || e.kind }, { title: 'التفاصيل', get: e => e.text }], d.events, { empty: 'مفيش' });
+        table($('storyTable'), storyColumns, d.events, { empty: 'مفيش' });
       } catch (e) { note.textContent = e.message || String(e); }
     });
   }

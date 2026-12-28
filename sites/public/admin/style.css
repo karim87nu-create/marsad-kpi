@@ -558,3 +558,5 @@ a.arc-cap{text-decoration:none;color:inherit}
 .order-line li.ok{border-color:var(--good)}.order-line li.warn{border-color:var(--warn)}.order-line li.bad{border-color:var(--bad)}
 .ob-t[role=button]{cursor:pointer}.ob-t[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:600px){.order-line li{grid-template-columns:1fr;gap:2px}}
+
+.phone-link{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;text-decoration:underline;text-underline-offset:3px}

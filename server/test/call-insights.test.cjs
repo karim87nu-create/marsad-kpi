@@ -83,3 +83,25 @@ test('Arabicss counted a refusal but every employee rung was on a call: the call
   assert.equal(l.filter(x => x.kind === 'missed').length, 1); assert.equal(l.filter(x => x.kind === 'refused').length, 1);
   assert.equal(l.find(x => x.kind === 'missed').cause, 'busy');
 });
+
+test('two calls reached one phone at the same moment: she answered one, the other is not her refusal (May, 28-12 15:49:45)', async () => {
+  const { cleanTrace, linkRings, summarizeTraces, callPaths } = await import('../src/call-traces.js'), m = await import('../src/call-insights.js');
+  const mk = (u, caller, enteredAt, answeredBy, talkSec, steps) => cleanTrace({ call: { uniqueid: u, caller, queue: '7671 · Orders', enteredAt, answeredBy, talkSec, endedBy: 'agent', refusedCount: answeredBy.includes('4340') ? 1 : 0 }, steps, team: [{ ext: '4346', code: 'available' }, { ext: '4340', code: 'available' }] });
+  const lost = mk('1.1', '01001112222', '2026-12-28 15:49:44', 'Malak (4340)', 99, [{ kind: 'enter', t: '2026-12-28 15:49:44' }, { kind: 'ring', t: '2026-12-28 15:49:45', ext: '4346', action: 'reject', status: { code: 'available' } }, { kind: 'connect', t: '2026-12-28 15:49:49', ext: '4340', ringMs: 4000 }]);
+  const taken = mk('1.2', '01500177552', '2026-12-28 15:49:42', 'May (4346)', 41, [{ kind: 'enter', t: '2026-12-28 15:49:42' }, { kind: 'connect', t: '2026-12-28 15:49:46', ext: '4346', ringMs: 3000 }]);
+  const both = linkRings([lost, taken]), names = { 4346: 'مي', 4340: 'ملك' };
+  const l = m.lostCalls(both, names);
+  assert.equal(l.length, 1); assert.equal(l[0].kind, 'two'); assert.equal(l[0].ph, '01001112222'); assert.equal(l[0].path[1].other.ph, '01500177552'); assert.equal(l[0].path[1].other.talking, false);
+  assert.equal(m.summarizeMisses(both).passedOn, 0);
+  const may = summarizeTraces(both).agents.find(a => a.ext === '4346'); assert.equal(may.rangNotAnswered, 0); assert.equal(may.rangBusy, 1);
+  const p = callPaths(both, e => names[e]).find(x => x.ext === '4346'); assert.equal(p.p, '1500177552'); assert.deepEqual(p.also, [{ ph: '01001112222', to: 'ملك' }]);
+  assert.equal(lost.path[1].other, undefined, 'the stored records are not changed');
+  // Her other call came a minute later: nothing explains the refusal, it stays hers, and what she took next is said.
+  const later = linkRings([lost, mk('1.3', '01500177552', '2026-12-28 15:50:40', 'May (4346)', 41, [{ kind: 'connect', t: '2026-12-28 15:50:46', ext: '4346', ringMs: 3000 }])]), x = m.lostCalls(later, names)[0];
+  assert.equal(x.kind, 'refused'); assert.equal(x.path[1].other, undefined); assert.equal(x.path[1].next.ph, '01500177552');
+});
+test('a lost call says what became of the customer', async () => {
+  const m = await import('../src/call-insights.js'), at = Date.UTC(2026, 11, 28, 12), base = { who: 'h', by: 'abandoned', ext: '', gave: 20, rang: [], team: { available: 1 } };
+  const l = m.lostCalls([{ ...base, u: 'a', at }, { ...base, u: 'b', at: at + 60000 }, { u: 'c', who: 'h', at: at + 120000, ext: '5', by: 'agent', wait: 3, rang: ['5'] }], { 5: 'منه' });
+  const a = l.find(x => x.u === 'a').after; assert.equal(a.name, 'منه'); assert.equal(a.tries, 1); assert.equal(a.answeredAt, at + 123000);
+});

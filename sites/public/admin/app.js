@@ -489,6 +489,7 @@
     table(parts.sessions, sessionColumns.slice(1), ses);
     table(parts.breaks, breakColumns.slice(1), breaks, { empty: 'مفيش بريك' });
     table(parts.calls, callColumns.slice(1), calls, { empty: 'مفيش مكالمات' });
+    loadPaths(() => { if (parts.calls.isConnected) table(parts.calls, callColumns.slice(1), calls, { empty: 'مفيش مكالمات' }); });
     table(parts.states, stateColumns, states);
     // The same person's orders on Apex (via «توحيد الأسماء مع Apex»), entry errors and Talabat entry speed.
     const ordersBox = h('div');
@@ -609,12 +610,29 @@
   }
 
   // ---------- المكالمات ----------
+  const phoneCell = v => window.MarsadPhone && v ? window.MarsadPhone(v) : v || '—';
+  // How each answered call reached the employee, from Arabicss's traces: read once for the day shown, after the table is drawn.
+  let pathDay = '', pathList = null;
+  const last10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+  const pathOf = c => { if (!pathList) return null; if (c._path !== undefined && c._pathOf === pathList) return c._path; const p = last10(c.phone), at = Date.parse(c.startedAt), hit = (pathList.get(p) || []).filter(x => Math.abs(x.at - at) <= 30000).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0] || null; Object.defineProperty(c, '_path', { value: hit, configurable: true }); Object.defineProperty(c, '_pathOf', { value: pathList, configurable: true }); return hit; };
+  async function loadPaths(redraw) {
+    if (state.day !== state.to) { pathDay = ''; pathList = null; return; }
+    const day = state.to; if (pathDay === day && pathList && Date.now() - pathList.at < 60000) return;
+    const d = await api('/api/call-paths?day=' + day).catch(() => null); if (!d || !d.list || state.to !== day || state.day !== day) return;
+    const m = new Map(); for (const x of d.list) if (x.p) (m.get(x.p) || m.set(x.p, []).get(x.p)).push(x);
+    m.at = Date.now(); pathDay = day; pathList = m; redraw();
+  }
+  const alsoText = x => (x?.also || []).map(a => (a.ph || 'مكالمة') + (a.to ? ' (رد عليها ' + a.to + ')' : ' (محدش رد عليها)')).join('، ');
   const callColumns = [
-    { title: 'الموظف', get: c => c.employee || name(c.employeeId) }, { title: 'التحويلة', get: c => c.extension }, { title: 'الرقم', get: c => c.phone },
+    { title: 'الموظف', get: c => c.employee || name(c.employeeId) }, { title: 'التحويلة', get: c => c.extension }, { title: 'الرقم', get: c => c.phone, show: c => phoneCell(c.phone) },
     { title: 'البداية', get: c => c.startedAt, show: c => stamp(c.startedAt), type: 'datetime' },
     { title: 'المدة', get: c => c.complete ? c.durationSeconds : null, show: c => c.complete ? dur(c.durationSeconds) : 'بدون نهاية مسجلة', type: 'duration' },
     { title: 'النوع', get: c => ({ incoming: 'وارد', outgoing: 'صادر' }[c.callType] || '—') }, { title: 'الطابور', get: c => c.queue ? QUEUE(c.queue) : '—' },
     { title: 'المصدر', get: c => c.source === 'history' ? 'من سجل أرابيكس' : c.source === 'manual' ? 'اتنسبت يدوي' + (c.assignedBy ? ' — ' + c.assignedBy : '') : 'الإضافة' },
+    { title: 'رنّت قبل ما يرد', get: c => pathOf(c)?.ring ?? null, show: c => { const x = pathOf(c); return x?.ring == null ? '—' : Math.round(x.ring / 100) / 10 + ' ث'; }, type: 'number' },
+    { title: 'رنّت قبله على', get: c => (pathOf(c)?.before || []).map(b => b.n + (b.busy ? ' (كان مشغول)' : '')).join('، '), cls: () => 'wrap' },
+    { title: 'مين قفل', get: c => ({ agent: 'الموظف', caller: 'العميل' })[pathOf(c)?.by] || '' },
+    { title: 'مكالمة تانية رنّت عليه وقتها', get: c => alsoText(pathOf(c)), cls: () => 'wrap' },
     { title: 'ملاحظة', get: c => c.outsideHours ? 'خارج ساعات التشغيل' : '' }];
   function filteredCalls(d) {
     const q = $('callSearch').value.trim(), emp = $('callEmployee').value, st = $('callStatus').value;
@@ -624,6 +642,7 @@
     const d = await dayData(), list = filteredCalls(d), done = list.filter(c => c.complete);
     $('callsNote').textContent = list.length + ' مكالمة · متوسط المدة ' + dur(done.length ? done.reduce((n, c) => n + c.durationSeconds, 0) / done.length : null);
     table('callsTable', callColumns, list);
+    loadPaths(() => table('callsTable', callColumns, filteredCalls(d)));
     const filtered = $('callSearch').value.trim() || $('callEmployee').value || $('callStatus').value;
     const r = d.history.report, longCalls = done.filter(c => c.durationSeconds > 240).length, outgoing = list.filter(c => c.callType === 'outgoing').length;
     // The totals: the same numbers as the day summary (Arabicss record); with a filter, the filtered calls.
@@ -686,7 +705,7 @@
 
   // ---------- الفائتة ----------
   const missedColumns = [
-    { title: 'الوقت', get: m => ampm(m.end || m.start) }, { title: 'الرقم', get: m => m.phone }, { title: 'نوع الطلب', get: m => m.queueLabel },
+    { title: 'الوقت', get: m => ampm(m.end || m.start) }, { title: 'الرقم', get: m => m.phone, show: m => phoneCell(m.phone) }, { title: 'نوع الطلب', get: m => m.queueLabel },
     { title: 'الانتظار', get: m => m.waitSeconds, show: m => dur(m.waitSeconds), type: 'duration' }, { title: 'التصنيف', get: m => MISSED[m.classification] || m.classification, show: m => pill(MISSED[m.classification] || m.classification, m.classification === 'counted' ? 'bad' : '') },
     { title: '', get: () => '', show: m => { const b = h('button', { className: 'ghost small', textContent: 'مين كان متاح؟' }); b.onclick = e => { e.stopPropagation(); showContext(m); }; return b; } }];
   async function renderMissed() {

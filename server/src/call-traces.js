@@ -28,8 +28,49 @@ export function cleanPath(steps) {
 // only when a ring has no state do we fall back to the team snapshot. Someone who was free at any of his rings is not «busy».
 export function busyOf(t) {
   const by = new Map();
-  for (const x of t.path || []) if (x && x.kind === 'ring' && x.ext != null && x.st) { const k = String(x.ext); by.set(k, (by.get(k) ?? true) && /^oncall/.test(x.st)); }
+  for (const x of t.path || []) if (x && x.kind === 'ring' && x.ext != null && (x.st || x.other)) { const k = String(x.ext); by.set(k, (by.get(k) ?? true) && (!!x.other || /^oncall/.test(x.st))); }
   return (t.rang || []).filter(e => by.has(String(e)) ? by.get(String(e)) : (t.busy || []).includes(e));
+}
+// Karim 12-28 «مي رفضت 3:49:45 وبعدها بثانية فيه مكالمة معاها»: one call's trace says «free, refused», while another call was at that very
+// moment ringing on the same phone and she answered it. Read together, the day's calls say it: a ring that did not succeed gets
+//   other = the call she was answering or already talking on then; next = the call she answered after it.
+// Built from Arabicss's own times in the traces already read (no extra query); the records given are not changed.
+const stepMs = x => wall(x && x.t);
+const durMs = d => { const m = /^(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?$/.exec(String(d ?? '').trim()); return m ? (Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 1000 : 0; };
+export function linkRings(traces) {
+  const taken = new Map(), also = new Map();
+  for (const t of traces) {
+    const c = t && t.ext && (t.path || []).find(x => x && x.kind === 'connect'), at = c ? stepMs(c) : null;
+    if (at == null) continue;
+    const e = String(c.ext ?? t.ext);
+    (taken.get(e) || taken.set(e, []).get(e)).push({ u: t.u, ph: t.ph || '', from: at - (c.ringMs ?? t.ringMs ?? 0), at, to: at + (t.talk || 0) * 1000 });
+  }
+  for (const l of taken.values()) l.sort((a, b) => a.at - b.at);
+  const out = traces.map(t => {
+    if (!t || !Array.isArray(t.path) || !t.path.some(x => x && x.kind === 'ring')) return t;
+    let changed = false;
+    const path = t.path.map(x => {
+      if (!x || x.kind !== 'ring' || x.ext == null || String(x.ext) === String(t.ext)) return x;
+      const end = stepMs(x), list = end == null ? null : taken.get(String(x.ext)); if (!list) return x;
+      const start = end - durMs(x.dur), y = list.find(v => v.u !== t.u && v.from <= end + 1000 && start < v.to), nx = list.find(v => v.u !== t.u && v.at >= start && v.at <= end + 600000);
+      if (!y && !nx) return x;
+      changed = true;
+      const o = { ...x };
+      if (y) { o.other = { u: y.u, ph: y.ph, at: y.at, talking: y.at <= start }; (also.get(y.u) || also.set(y.u, []).get(y.u)).push({ ph: t.ph || '', by: t.ext || '', at: t.at }); }
+      else o.next = { ph: nx.ph, at: nx.at, same: !!t.who && nx.ph === t.ph };
+      return o;
+    });
+    return changed ? { ...t, path } : t;
+  });
+  return also.size ? out.map(t => t && also.has(t.u) ? { ...t, also: also.get(t.u) } : t) : out;
+}
+// The answered calls, short: how each reached the employee who took it (for the calls lists).
+export function callPaths(traces, nameOf = () => '') {
+  return traces.filter(t => t && t.ext && t.at).map(t => {
+    const c = (t.path || []).find(x => x && x.kind === 'connect'), nm = e => nameOf(String(e), t.at) || String(e), busy = new Set(busyOf(t).map(String));
+    return { p: String(t.ph || '').replace(/\D/g, '').slice(-10), at: (c && stepMs(c)) || t.at + (t.wait || 0) * 1000, ext: t.ext, ring: t.ringMs, by: t.by, before: (t.rang || []).filter(e => String(e) !== String(t.ext)).map(e => ({ n: nm(e), busy: busy.has(String(e)) })),
+      also: (t.also || []).map(a => ({ ph: a.ph, to: a.by ? nameOf(String(a.by), a.at) || String(a.by) : '' })) };
+  });
 }
 // One Arabicss trace answer → the short record kept for the call (null when it is not a usable trace).
 export function cleanTrace(raw) {

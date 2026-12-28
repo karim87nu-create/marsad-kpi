@@ -10,7 +10,7 @@ window.MarsadIvr = function MarsadIvr(ctx) {
   const clock = t => { const [hh, mm] = String(t).split(':').map(Number), p = hh >= 12 ? 'م' : 'ص'; return ((hh % 12) || 12) + ':' + String(mm).padStart(2, '0') + ' ' + p; };
   const columns = [
     { title: 'آخر مرة', get: n => n.lastAt, show: n => clock(n.time), type: 'num' },
-    { title: 'الرقم', get: n => n.caller }, { title: 'مرات الوقوف', get: n => n.times, type: 'num' },
+    { title: 'الرقم', get: n => n.caller, show: n => window.MarsadPhone ? window.MarsadPhone(n.caller) : n.caller }, { title: 'مرات الوقوف', get: n => n.times, type: 'num' },
     { title: 'المدة', get: n => n.dur, show: n => number.format(n.dur) + ' ث', type: 'num' },
     { title: 'السبب', get: n => n.kind, show: n => n.label },
     { title: 'اتردّ عليه بعدها؟', get: n => n.answeredLater ? 1 : 0, show: n => pill(n.answeredLater ? 'أيوه' : 'لسه', n.answeredLater ? 'good' : 'bad') },

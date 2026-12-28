@@ -1,11 +1,14 @@
 // Karim 12-12: one line per customer who was not answered, whichever way he was lost — the voice menu (IVR), a call that rang out in a queue,
 // or the follow-up board — with how many times, the last time, and whether anyone answered him afterwards. Pure function.
-const digits = v => String(v ?? '').replace(/\D/g, '').replace(/^0020|^20(?=1\d{9}$)/, '0').slice(-11);
+// 12-28: the key is the number without its leading zero. The history gives «1114494440», the board «01114494440»: with the zero kept, one customer
+// stood on two lines and the one who came back and was answered stayed «لسه».
+const digits = v => String(v ?? '').replace(/\D/g, '').replace(/^0020|^20(?=1\d{9}$)/, '').replace(/^0+/, '').slice(-10);
+const shown = (a, b) => { const x = String(a || ''), y = String(b || ''), z = y.replace(/\D/g, '').length > x.replace(/\D/g, '').length ? y : x; return /^1[0125]\d{8}$/.test(z) ? '0' + z : z; };
 
 // abandoned: [{ phone, at }] calls that rang out; answered: [{ phone, at }]; ivr: buildIvrDay().numbers; follow: buildFollowDay().list items
 export function buildUnanswered({ abandoned = [], answered = [], ivr = [], follow = [] }) {
   const by = new Map();
-  const row = (p, phone) => { if (!by.has(p)) by.set(p, { phone, queue: 0, menu: 0, board: 0, lastAt: 0, answeredAt: null, status: '', owner: '' }); return by.get(p); };
+  const row = (p, phone) => { if (by.has(p)) by.get(p).phone = shown(by.get(p).phone, phone); else by.set(p, { phone: shown('', phone), queue: 0, menu: 0, board: 0, lastAt: 0, answeredAt: null, status: '', owner: '' }); return by.get(p); };
   for (const c of abandoned) { const p = digits(c.phone); if (!p) continue; const r = row(p, c.phone); r.queue++; r.lastAt = Math.max(r.lastAt, c.at || 0); }
   for (const n of ivr) { const p = digits(n.caller); if (!p) continue; const r = row(p, n.caller); r.menu += n.times || 1; r.lastAt = Math.max(r.lastAt, n.lastAt || 0); }
   for (const f of follow) { const p = digits(f.caller); if (!p) continue; const r = row(p, f.caller); r.board = Math.max(r.board, f.count || 1); r.lastAt = Math.max(r.lastAt, f.entered || 0); r.status = f.statusLabel || f.status || r.status; r.owner = f.owner || r.owner; }
