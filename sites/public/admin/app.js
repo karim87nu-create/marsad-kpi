@@ -355,7 +355,16 @@
       a?.hourOrders != null ? fact('أوردرات الساعة دي', a.hourOrders, 'كل الفروع') : null,
       a?.staff ? fact('شغل اللي سجله اليوم ده', (a.staff.orders ?? '—') + ' أوردر', 'أخطاء محتملة ' + (a.staff.issues ?? 0) + ' · إلغاءات ' + (a.staff.cancels ?? 0)) : null,
       a?.closures ? fact('الفرع اتقفل على طلبات حواليه', a.closures + ' مرة', '', 'warn') : null].filter(Boolean);
-    $('contextTable').replaceChildren(h('div', { className: 'facts' }, ...facts),
+    const dc = d.discount, dcBlock = dc && (dc.platform || dc.restaurant || dc.sign || dc.gap || dc.cardDiscount || dc.cardNoteCleared) ? h('div', { className: 'facts' },
+      dc.platform ? fact('خصم طلبات', money(dc.platform), 'حصة طلبات — بتتكتب في العلامة المميزة') : null,
+      dc.restaurant ? fact('خصم على المطعم', money(dc.restaurant)) : null,
+      dc.cardDiscount ? fact('خصم على كارت العميل', money(dc.cardDiscount)) : null,
+      dc.gap ? fact('فرق السعر مع Apex', (dc.gap > 0 ? 'Apex أزيد بـ ' : 'Apex أقل بـ ') + money(Math.abs(dc.gap)), dc.gap > 0 ? 'اتخصم الفرق' : 'محتاج مراجعة السعر', dc.gap > 0 ? '' : 'warn') : null,
+      dc.target != null ? fact('المستهدف على Apex', money(dc.target), dc.before != null ? 'قبل التعديل ' + money(dc.before) : '') : null,
+      dc.cardNoteCleared ? fact('العلامة المميزة', 'اتمسحت واتكتبت تاني') : null,
+    ) : '';
+    $('contextTable').replaceChildren(h('div', { className: 'facts' }, ...facts), dcBlock,
+      dc?.sign ? h('p', { className: 'fact-list' }, h('b', { textContent: 'العلامة المميزة اللي اتكتبت: ' }), dc.sign) : '',
       d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.asked?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي العميل طلبه على طلبات: ' }), d.asked.map(i => (i.qty || 1) + '× ' + i.name + (i.missing ? ' ⚠️ مش على Apex' : '')).join('، ')) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: d.asked?.length ? 'اللي اتسجل على Apex: ' : 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
       h('ol', { className: 'order-line' }, ...d.events.map(e => h('li', { className: e.tone || '' }, h('time', { textContent: (e.at.slice(0, 10) === d.events[0].at.slice(0, 10) ? '' : new Date(e.at).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric' }) + ' ') + hms(e.at) }), h('span', { textContent: e.text }), e.by ? h('small', { textContent: e.by }) : null))));
   }

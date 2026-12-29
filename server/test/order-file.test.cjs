@@ -54,3 +54,26 @@ test('the order file shows the Talabat dishes beside the Apex ones', async () =>
     assert.deepEqual(f.asked, [{ qty: 2, name: 'ساندويتش طرب كومبو', missing: true }, { qty: 2, name: 'ساندوتش كباب' }]);
   } finally { await t.close(); }
 });
+
+test('order file shows the discount and card story (Karim 12-29)', async () => {
+  const day = '2026-12-23', at = cairoToUtc(2026, 12, 23, 21, 35, 0), t = await start({ at: at + 3600000 });
+  try {
+    const admin = await t.admin(), db = t.app.db.raw;
+    const payload = JSON.stringify({ platformDiscount: 100, restaurantDiscount: 20, sign: 'خصم طلبات 100.00/شقة 3', targetTotal: 268 });
+    const result = JSON.stringify({ orderNo: 7029245, shiftSerial: 826, gap: 12.5, before: 280.5, target: 268, cardDiscount: 100, cardNoteCleared: true });
+    db.prepare("INSERT INTO talabat_orders (id, day, code, store, status, placed_at, received_at, first_seen, updated_at, total) VALUES ('777',?,'99','الدهان، التجمع الخامس','DELIVERED',?,?,?,?,268)").run(day, at, at, at, at);
+    db.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, payload, result) VALUES ('talabat','777',?,'auto_done','المرصد آلي',?,?,?)").run(day, at, payload, result);
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ online: [{ no: 7029245, sn: 826, branch: 'التجمع', kind: 'طلبات', at: new Date(at).toISOString(), user: 'MARSAD', amount: 268 }] }), at);
+    db.prepare("INSERT INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES ('mark:' || ? || ':7029245:online', 'markRestored', NULL, '🖥️ Apex | ⚠️ أحمد فتح بطاقة العميل لأوردر المرصد 99 وحفظها', ?, ?, 'online')").run(day, at + 600000, at + 600000);
+    const f = (await admin('GET', '/api/orders/file?day=' + day + '&source=talabat&ref=777')).body;
+    assert.ok(f.discount, 'discount block present');
+    assert.equal(f.discount.platform, 100);
+    assert.equal(f.discount.restaurant, 20);
+    assert.equal(f.discount.sign, 'خصم طلبات 100.00/شقة 3');
+    assert.equal(f.discount.gap, 12.5);
+    assert.equal(f.discount.cardDiscount, 100);
+    assert.equal(f.discount.cardNoteCleared, true);
+    assert.equal(f.discount.target, 268);
+    assert.ok(f.events.some(e => /فتح بطاقة العميل/.test(e.text) && e.tone === 'warn'), 'card change in the timeline');
+  } finally { await t.close(); }
+});

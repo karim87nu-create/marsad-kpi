@@ -56,6 +56,9 @@ function setup(app) {
       db.prepare('SELECT * FROM cancel_owners WHERE key IN (' + qs(keys) + ')').all(...keys.map(k => k.join(':'))),
       db.prepare('SELECT * FROM talabat_closures WHERE day = ?').all(day),
     ]);
+    const jp = parseJson(job?.payload, {}) || {}, jr = parseJson(job?.result, {}) || {};
+    const cardKey = jr.orderNo != null ? String(jr.orderNo) : apex?.no;
+    const cardChanges = cardKey ? await db.prepare("SELECT text, created_at FROM telegram_log WHERE kind = 'markRestored' AND key LIKE ?").all('mark:%:' + cardKey + ':%').catch(() => []) : [];
 
     const events = [], add = (t, text, by, tone) => { if (t) events.push({ at: iso(t), text, by: by || null, tone: tone || null }); };
     if (T) {
@@ -82,6 +85,7 @@ function setup(app) {
     for (const c of complaints) add(c.created_at, (c.complaint ? 'شكوى: ' + c.complaint : c.rating != null ? 'تقييم ' + c.rating + ' من 5' : 'تعليق') + (c.comment ? ' — «' + c.comment + '»' : ''), c.by_name, c.complaint ? 'bad' : null);
     for (const r of reviews) add(r.at, 'مراجعة: ' + (r.verdict === 'ok' ? 'مش غلط — ' + (REASONS[r.reason] || REASONS.other) : 'غلط فعلًا') + (r.note ? ' — ' + r.note : ''), r.by_name);
     for (const o of owners) add(o.at, 'الإلغاء اتحدد على: ' + (OWNERS[o.owner] || o.owner) + (o.name ? ' — ' + o.name : ''), o.by_name);
+    for (const c of cardChanges) add(c.created_at, String(c.text || '').replace(/^[^|]*\|\s*⚠️\s*/, '').split('\n')[0].slice(0, 200), null, 'warn');
     events.sort((a, b) => a.at.localeCompare(b.at));
 
     // How the branch was when the order went in. Apex sends every platform order but only the late hotline ones, so what was still
@@ -99,6 +103,17 @@ function setup(app) {
         trip: trip.map(x => x.sn ?? x.no), staff: s ? { orders: s.orders ?? null, issues: s.issues ?? null, cancels: s.cancels ?? null } : null };
     }
     const accepted = at(T?.accepted_at) || at(S?.received_at) || at(S?.created_at), end = apex?.cancel?.at || at(T?.delivered_at) || at(S?.delivered_at), detail = snap.details?.[apex?.no];
+    const discount = job ? {
+      platform: Math.round((Number(jp.platformDiscount) || 0) * 100) / 100,     // خصم طلبات: حصة طلبات، اللي بتتكتب في العلامة المميزة
+      restaurant: Math.round((Number(jp.restaurantDiscount) || 0) * 100) / 100, // خصم على المطعم
+      sign: jp.sign && jp.sign !== '.' ? jp.sign : null,                        // العلامة المميزة زي ما اتكتبت على الكارت
+      target: jp.targetTotal ?? jr.target ?? null,                              // الإجمالي اللي Apex لازم يوصله
+      gap: Math.round((Number(jr.gap) || 0) * 100) / 100,                       // فرق سعر المنيو مع Apex: + أزيد (اتخصم) / - أقل (محتاج مراجعة)
+      before: jr.before ?? null,                                                // إجمالي Apex قبل التعديل
+      cardDiscount: Math.round((Number(jr.cardDiscount) || 0) * 100) / 100,     // الخصم اللي اتحط فعلًا على كارت العميل على Apex
+      cardNoteCleared: jr.cardNoteCleared === true,                             // العلامة المميزة اتمسحت واتكتبت تاني
+      auto: job.employee_name === 'المرصد آلي',
+    } : null;
     return {
       day, source, ref, apexNo: apex?.no || null, sn: apex?.sn ?? null, platform, platformRef, code: T?.code || null, kind: apex?.kind || (platform === 'talabat' ? 'طلبات' : 'الموقع'), branch: apex?.branch || S?.branch || T?.store || null,
       customer: apex?.customer?.name || null, area: detail?.loc || apex?.customer?.area || null, amount: apex?.amount ?? T?.subtotal ?? S?.total ?? null, note: detail?.note || null, sched: iso(at(apex?.sched) || at(S?.scheduled_at)), enteredBy, pilot: await pilotName(apex?.pilot) || S?.driver || null,
@@ -108,6 +123,8 @@ function setup(app) {
       // How long each step took.
       steps: { toApex: accepted && apex?.enteredAt ? mins(accepted, apex.enteredAt) : null, toApexSec: accepted && apex?.enteredAt ? Math.max(0, Math.round((apex.enteredAt - (at(T?.received_at || T?.placed_at) || accepted)) / 1000)) : null, inBranch: apex?.wait ?? mins(apex?.enteredAt, apex?.outAt) ?? (apex?.open ? mins(apex.enteredAt, ctx.now) : null), stillIn: !!apex?.open, withPilot: apex?.outAt && end && end > apex.outAt ? mins(apex.outAt, end) : null, cancelled: !!(apex?.cancel || T?.cancelled_at) },
       limits: { late: snap.settings?.late || 30, toApex: TUNE.siteTransferMin }, around, events,
+      // Karim 12-29 «عايز أفهم تغيرات الكارت»: the discount and what the Marsad wrote on the customer card, read from the transfer job as it ran.
+      discount,
     };
   });
 }
