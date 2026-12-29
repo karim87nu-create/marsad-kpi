@@ -212,6 +212,8 @@ CREATE INDEX IF NOT EXISTS audit_time ON audit(occurred_at);
 
 // Telegram tables live here too so a fresh database has everything.
 const EXTRA_SCHEMA = `
+-- 12-29: a finished day's totals, kept once worked out (day-sums.js); the index answers «when did Apex send the day» without reading the day itself.
+CREATE TABLE IF NOT EXISTS day_sums (day TEXT PRIMARY KEY, sig TEXT NOT NULL, core TEXT NOT NULL, detail TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS daily_kpi (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS auto_transfer_log (source TEXT NOT NULL, ref TEXT NOT NULL, day TEXT NOT NULL, code TEXT, decision TEXT NOT NULL, reasons TEXT, at INTEGER NOT NULL, first_at INTEGER NOT NULL, alerted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (source, ref));
 CREATE INDEX IF NOT EXISTS auto_transfer_log_day ON auto_transfer_log (day);
@@ -294,6 +296,7 @@ CREATE TABLE IF NOT EXISTS site_dispatch_actors (site_id INTEGER PRIMARY KEY, ac
 CREATE TABLE IF NOT EXISTS site_dispatch_events (site_id INTEGER NOT NULL, branch TEXT NOT NULL, driver TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (site_id, branch, driver, actor, at));
 CREATE INDEX IF NOT EXISTS site_dispatch_events_at ON site_dispatch_events(at);
 CREATE INDEX IF NOT EXISTS orders_days_received ON orders_days(received_at);
+CREATE INDEX IF NOT EXISTS orders_days_day_received ON orders_days(day, received_at);
 CREATE INDEX IF NOT EXISTS site_orders_created ON site_orders(created_at);
 CREATE INDEX IF NOT EXISTS site_orders_scheduled ON site_orders(scheduled_at);   -- the transfer page's «day or scheduled in it» reads (338k rows / 30 min, 11-19)
 CREATE TABLE IF NOT EXISTS talabat_orders (id TEXT PRIMARY KEY, day TEXT NOT NULL, vendor_id TEXT, store TEXT, status TEXT, billable TEXT, placed_at INTEGER, total REAL, received_at INTEGER, accept_seconds INTEGER, accepted_at INTEGER, picked_up_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER, cancel_owner TEXT, cancel_reason TEXT, items TEXT, subtotal REAL, delivery_type TEXT, code TEXT, milestones TEXT, detail_at INTEGER, first_seen INTEGER NOT NULL, updated_at INTEGER NOT NULL);

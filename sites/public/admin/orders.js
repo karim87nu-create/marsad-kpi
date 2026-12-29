@@ -25,7 +25,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
     const key = from + ':' + to, hit = cache.get(key);
     const fresh = to === cairoToday() ? 15000 : 600000;
     if (!force && hit && Date.now() - hit.at < fresh) return hit.request;
-    const request = api('/api/orders/period?from=' + from + '&to=' + to, { timeout: 120000 });
+    const request = api.pieces(from, to, 31, (a, b) => api('/api/orders/period?from=' + a + '&to=' + b, { timeout: 120000 })).then(got => ({ ...got.at(-1), days: got.flatMap(x => x.days) }));
     const entry = { request, at: Date.now() };
     cache.set(key, entry);
     if (cache.size > 12) cache.delete(cache.keys().next().value);
@@ -50,7 +50,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
   // The selected period, every day merged (sums; average leave time weighted by the orders that left).
   async function period(force = false) {
     const days = dayList(state.day, state.to);
-    if (days.length > 31) throw Error('تقارير الفروع لحد 31 يوم في المرة');
+    if (days.length > 93) throw Error('اختار فترة لا تتجاوز 93 يوم');
     if (!days.length) throw Error('اختار فترة صحيحة');
     const range = await periodSnapshots(days[0], days.at(-1), force);
     const byDay = new Map(range.days.map(day => [day.day, day]));

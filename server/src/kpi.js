@@ -130,7 +130,7 @@ function setup(app) {
 
   // The call center for a period: the team and each employee.
   async function callCenter(from, to, now) {
-    const r = from === to ? await app.day(from, now) : await app.range(from, to, now);
+    const r = from === to ? await app.day(from, now) : await app.rangeSum(from, to, now, { detail: false });
     const rep = r.history?.report || {};
     const team = { calls: rep.calls ?? null, recordedCalls: rep.recordedCalls ?? rep.calls ?? null, shortAbandoned: rep.shortAbandoned ?? null, answered: rep.answered ?? null, abandoned: rep.abandoned ?? null, sla: r1(rep.sla), abandon: r1(rep.abandonmentRate), asa: r1(rep.asa),
       meanCall: rep.meanCallSeconds != null ? Math.round(rep.meanCallSeconds) : null, complete: !!rep.verifiedTotal };
@@ -203,7 +203,8 @@ function setup(app) {
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to || to > today) fail(400, 'اختار فترة صحيحة');
     // Karim 12-12: a week's numbers timed out (46 s, then the platform's 500). Past a few days the period before (arrows only) is left out unless asked for.
-    const withPrev = ctx.query.prev === '1' || (ctx.query.prev !== '0' && daysOf(from, to).length <= 3);
+    // 12-29: a longer period is compared when the days before it are already kept (day-sums.js), so the arrows cost nothing.
+    const withPrev = ctx.query.prev !== '0';
     // The leaders' settings are part of the key: another copy of the server never answers with the names from before a save.
     return cachedBuild(from, to, ctx, withPrev, JSON.stringify(await leaders()));
   });
@@ -229,6 +230,8 @@ function setup(app) {
     if (!me.staff) fail(400, 'الصفحة دي للموظف');
     const today = businessDay(ctx.now), range = String(ctx.query.range || 'week');
     const from = range === 'day' ? today : range === 'month' ? today.slice(0, 8) + '01' : addDays(today, -6);
+    // The month waits for its kept days (prepared at night): employees' phones never start that work in the middle of the day (12-29).
+    if (range === 'month' && !await app.daySums(from, today, ctx.now, { ready: true })) fail(400, 'أرقام الشهر لسه بتتجهّز، شوف الأسبوع دلوقتي');
     const d = await build(from, today, ctx);
     for (const e of d.employees) e.score = empScore(e);
     const ranked = d.employees.filter(e => e.score != null).sort((a, b) => b.score - a.score || (b.calls || 0) - (a.calls || 0));
@@ -270,7 +273,7 @@ function setup(app) {
     const { cc, br, pf, qa, sup, bx } = now0;
     let before = null;
     const budget = 24000 - (Date.now() - started);
-    if (withPrev && budget > 3000) {
+    if (withPrev && budget > 3000 && (n <= 3 || await app.daySums(pFrom, pTo, ctx.now, { ready: true }).catch(() => null))) {
       before = await Promise.race([period(pFrom, pTo, true).catch(() => null), new Promise(r => setTimeout(() => r(null), budget))]);
     }
     const [pcc, pbr, ppf, pqa, psup, pbx] = before ? [before.cc, before.br, before.pf, before.qa, before.sup, before.bx] : [null, [], null, null, [], new Map()];

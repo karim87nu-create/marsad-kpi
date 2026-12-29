@@ -523,7 +523,7 @@ function setup(app) {
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to) fail(400, 'اختار فترة صحيحة');
-    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 62) fail(400, 'اختار فترة اقصاها شهرين');
+    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 92) fail(400, 'اختار فترة لحد 93 يوم');
     // The report reads every day's snapshot of the range: one answer a minute per range is enough for a screen that is looked at, not polled.
     const ck = from + '|' + to, hit = reportCache.get(ck);
     if (hit && ctx.now - hit.at < 60000) return hit.v;

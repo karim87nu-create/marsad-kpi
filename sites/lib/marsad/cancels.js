@@ -198,7 +198,7 @@ function setup(app) {
   app.route('GET', '/api/cancels/owners', async ctx => {
     await app.requireAdmin(ctx);
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : businessDay(ctx.now), to = validDate(String(ctx.query.to || '')) ? ctx.query.to : from;
-    const days = []; for (let t = Date.parse(from + 'T12:00:00Z'); t <= Date.parse(to + 'T12:00:00Z') && days.length < 62; t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
+    const days = []; for (let t = Date.parse(from + 'T12:00:00Z'); t <= Date.parse(to + 'T12:00:00Z') ; t += 86400000) { if (days.length >= 31) fail(400, 'اختار فترة لحد 31 يوم'); days.push(new Date(t).toISOString().slice(0, 10)); }
     const list = [];
     for (const d of days) for (const x of await dayList(d)) list.push({ day: d, ...x });
     return { owners: OWNERS, list };

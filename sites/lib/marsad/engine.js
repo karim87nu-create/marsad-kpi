@@ -235,7 +235,8 @@ function setup(app) {
     const out = { date, window: { start: iso(w.start), operatingEnd: iso(w.operatingEnd), end: iso(w.end) }, sessions: daySessions, states, calls: allCalls, employees,
       history: { report: h.report, queues: h.queues, missed: h.missed, attribution: matched.summary, unattributed: matched.unattributed, assigned: matched.assigned }, slots: slotsOf(w, h.records, states, samples), serverNow: iso(now) };
     Object.defineProperty(out, 'raw', { value: { sessions, states, records: h.records } });
-    if (cache.size > 40) cache.delete(cache.keys().next().value);
+    if (cache.size > 12)   // each day holds its signals and calls: 40 of them were three times a copy's memory (12-29)
+      cache.delete(cache.keys().next().value);
     cache.set(key, out);
     return out;
   }

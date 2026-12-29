@@ -67,7 +67,7 @@ function setup(app) {
     const who = await app.requireAdmin(ctx, 'write');
     const date = ctx.body?.date;
     if (!validDate(date)) fail(400, 'التاريخ غير صحيح');
-    const d = ctx.body?.to ? await app.heavy('range', date, ctx.body.to, ctx.now) : await app.heavy('day', date);
+    const d = ctx.body?.to ? date === ctx.body.to ? await app.heavy('day', date) : await app.heavy('rangeSum', date, ctx.body.to, ctx.now) : await app.heavy('day', date);
     const payload = { report: d.history.report, queues: d.history.queues, employees: d.employees, slots: d.slots, attribution: d.history.attribution };
     const id = randomUUID();
     await db.prepare('INSERT INTO saved_reports (id, date, created_at, filters, payload) VALUES (?,?,?,?,?)').run(id, date, ctx.now, JSON.stringify({ by: who.name, from: date, to: ctx.body?.to || date }), JSON.stringify(payload));
@@ -79,7 +79,7 @@ function setup(app) {
   app.route('GET', '/api/system/audit', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), from = validDate(ctx.query.from) ? ctx.query.from : today, to = validDate(ctx.query.to) ? ctx.query.to : from;
-    if (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 62) fail(400, 'فترة غير صحيحة');
+    if (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 92) fail(400, 'اختار فترة صحيحة لحد 93 يوم');
     const group = String(ctx.query.group || 'all'), known = Object.values(AUDIT_GROUPS).flat(), q = String(ctx.query.q || '').trim().slice(0, 60);
     const list = AUDIT_GROUPS[group] || (group === 'settings' ? known : null), marks = list ? list.map(() => '?').join(',') : '';
     const like = '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%', LIMIT = 500;

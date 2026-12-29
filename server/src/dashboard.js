@@ -37,7 +37,10 @@ function setup(app) {
     await app.requireAdmin(ctx);
     if (!(ctx.query.to || ctx.query.from)) return app.heavy('day', date(ctx), ctx.now);
     const from = ctx.query.from || date(ctx), to = ctx.query.to || date(ctx), today = businessDay(ctx.now);
-    return rangeMemo('range|' + from + '|' + to, to >= today ? 30000 : 180000, ctx.now, () => app.heavy('range', from, to, ctx.now));
+    if (from === to) { if (!validDate(from) || from > today) fail(400, 'اختار فترة صحيحة من وإلى'); return app.heavy('day', from, ctx.now); }
+    if (ctx.query.rows === '1') return app.heavy('rangeRows', from, to, ctx.now);
+    if (ctx.query.ready === '1') return await app.heavy('rangeSum', from, to, ctx.now, { detail: false, ready: true }) || { notReady: true };
+    return rangeMemo('range|' + from + '|' + to, to >= today ? 30000 : 180000, ctx.now, () => app.heavy('rangeSum', from, to, ctx.now));
   });
 
   // The last hours minute by minute (the "now" screen's pulse bar and time travel).

@@ -120,6 +120,7 @@ function setup(app) {
     return keys;
   }
 
+  const zero = id => ({ employeeId: id, answered: 0, orderCalls: 0, converted: 0, revenue: 0, entered: 0, repeat: 0, waitSum: 0, waitN: 0, missedAvailable: 0, missedOverBreak: 0, missedAway: 0, rosterDays: 0, absentDays: 0, punchDays: 0, lateDays: 0, lateMinutes: 0, earlyMinutes: 0, shiftSeconds: 0, workedInShift: 0 });
   async function dayPerf(day, now, nextRecords) {
     const d = await app.day(day, now);
     const records = d.raw?.records || [], calls = d.calls || [], states = d.states || [], sessions = d.sessions || [];
@@ -128,8 +129,7 @@ function setup(app) {
     const roster = new Map((await db.prepare('SELECT * FROM roster WHERE day = ?').all(day)).map(r => [r.employee_id, r]));
     // The fingerprint report fills in only the employees with no Marsad session that day (Karim 12-15).
     const punch = new Map((await db.prepare('SELECT * FROM punch_days WHERE day = ?').all(day).catch(() => [])).map(r => [r.employee_id, r]));
-    const per = new Map(), E = id => per.get(id) || per.set(id, { employeeId: id, answered: 0, orderCalls: 0, converted: 0, revenue: 0, entered: 0, repeat: 0, waitSum: 0, waitN: 0,
-      missedAvailable: 0, missedOverBreak: 0, missedAway: 0, rosterDays: 0, absentDays: 0, punchDays: 0, lateDays: 0, lateMinutes: 0, earlyMinutes: 0, shiftSeconds: 0, workedInShift: 0 }).get(id);
+    const per = new Map(), E = id => per.get(id) || per.set(id, zero(id)).get(id);
     const digits = v => String(v || '').replace(/\D/g, '');
 
     // Calls answered by each employee, with the customer's key and wait.
@@ -224,27 +224,28 @@ function setup(app) {
       }
     }
     // A shift still running counts only up to now.
-    return { day, employees: per, calls: callList, team: { answered: teamAnswered, orderCalls: teamOrderCalls, converted: teamConverted, revenue: teamRevenue, repeat: teamRepeat, missedCounted, missedOwned, lost,
+    return { day, employees: per, staff: book.staff || [], calls: callList, team: { answered: teamAnswered, orderCalls: teamOrderCalls, converted: teamConverted, revenue: teamRevenue, repeat: teamRepeat, missedCounted, missedOwned, lost,
       avgHotline: hotline.length ? hotline.reduce((n, o) => n + o.amount, 0) / hotline.length : null, linked: book.length > 0 || (book.staff || []).length > 0 } };
   }
 
   // Karim 12-13 (slow reports): a day's performance numbers are worked out once and shared by the KPI page, the quality page and every period
   // that includes the day (a finished day for 5 minutes, today for 30 seconds); a week's days are worked out 4 at a time instead of one by one.
-  const dayMemo = memo(app, 90);
-  const perfOfDay = (day, now) => dayMemo('perf|' + day, day < businessDay(now) ? 300000 : 30000, now, async () => {
+  const dayMemo = memo(app, 16);
+  const freshPerf = async (day, now) => {
     let next = []; try { next = (await app.dayHistory(addDays(day, 1), now)).records || []; } catch {}
     return dayPerf(day, now, next);
-  });
-  app.perfDay = (day, now) => perfOfDay(day, now);
+  };
+  const perfOfDay = (day, now) => dayMemo('perf|' + day, day < businessDay(now) ? 300000 : 30000, now, () => freshPerf(day, now));
+  app.perfDay = (day, now, fresh = false) => fresh ? freshPerf(day, now) : perfOfDay(day, now);   // fresh: what will be kept is never made from a remembered answer
   app.perfRange = async (from, to, now) => {
-    const days = []; for (let d = from; d <= to && days.length < 62; d = addDays(d, 1)) days.push(d);
+    // 12-29: finished days come from their kept totals (day-sums.js). The orders each one entered are linked by today's names, so a new link needs no rebuild.
+    const parts = (await app.daySums(from, to, now)).map(d => d.core.perf);
+    const names = new Map((await db.prepare('SELECT apex_name, employee_id FROM apex_names').all()).map(r => [r.apex_name, r.employee_id]));
     const by = new Map(), team = { answered: 0, orderCalls: 0, converted: 0, revenue: 0, repeat: 0, missedCounted: 0, missedOwned: 0, lost: 0, lostValue: 0, linkedDays: 0 };
-    const parts = []; for (let i = 0; i < days.length; i += 4) parts.push(...await Promise.all(days.slice(i, i + 4).map(d => perfOfDay(d, now))));
+    const of = id => by.get(id) || by.set(id, { ...zero(id) }).get(id);
     for (const p of parts) {
-      for (const [id, e] of p.employees) {
-        const o = by.get(id) || by.set(id, Object.fromEntries(Object.keys(e).map(k => [k, k === 'employeeId' ? id : 0]))).get(id);
-        for (const k of Object.keys(e)) if (k !== 'employeeId') o[k] += e[k];
-      }
+      for (const e of p.employees) { const o = of(e.employeeId); for (const k of Object.keys(e)) if (k !== 'employeeId') o[k] += e[k]; }
+      for (const u of p.staff) { const id = names.get(u.user); if (id) of(id).entered += u.orders; }
       for (const k of ['answered', 'orderCalls', 'converted', 'revenue', 'repeat', 'missedCounted', 'missedOwned', 'lost']) team[k] += p.team[k];
       if (p.team.avgHotline) team.lostValue += p.team.lost * p.team.avgHotline;
       if (p.team.linked) team.linkedDays++;
@@ -255,7 +256,7 @@ function setup(app) {
       missedAvailable: e.missedAvailable, missedOverBreak: e.missedOverBreak, missedAway: e.missedAway, missedMine: e.missedAvailable + e.missedOverBreak + e.missedAway,
       rosterDays: e.rosterDays, absentDays: e.absentDays, punchDays: e.punchDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
       adherencePct: e.shiftSeconds ? r1(Math.min(100, e.workedInShift / e.shiftSeconds * 100)) : null }));
-    return { days: days.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
+    return { days: parts.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
       missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), linkedDays: team.linkedDays }, employees };
   };
 }

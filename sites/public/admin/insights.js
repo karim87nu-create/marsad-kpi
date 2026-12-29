@@ -207,7 +207,7 @@ window.MarsadInsights = function MarsadInsights(ctx) {
   let co = { key: '', data: null };
   async function owners(force) {
     const k = state.day + ':' + state.to;
-    if (force || co.key !== k || !co.data) { const mine = co = { key: k, data: api('/api/cancels/owners?from=' + state.day + '&to=' + state.to) }; mine.data.catch(() => { if (co === mine) co = { key: '', data: null }; }); }
+    if (force || co.key !== k || !co.data) { const mine = co = { key: k, data: api.pieces(state.day, state.to, 7, (a, b) => api('/api/cancels/owners?from=' + a + '&to=' + b)).then(got => ({ ...got[0], list: got.flatMap(x => x.list) })) }; mine.data.catch(() => { if (co === mine) co = { key: '', data: null }; }); }
     return co.data;
   }
   const OWN_CLS = { employee: 'bad', branch: 'warn', pilot: 'warn', customer: '', platform: 'info', other: '' };

@@ -12,8 +12,8 @@ const r1 = v => v == null || !Number.isFinite(Number(v)) ? null : Math.round(Num
 
 async function one(app, day, now) {
   const { db } = app;
-  const d = await app.heavy('day', day, now).catch(() => null);
-  const r = d?.history?.report || null, e = d?.employees || [], sum = k => e.reduce((n, x) => n + (Number(x[k]) || 0), 0);
+  const d = (await app.daySums(day, day, now).catch(() => null))?.[0]?.core;   // the day's kept totals (12-29)
+  const r = d?.report || null, e = d?.employees || [], sum = k => e.reduce((n, x) => n + (Number(x[k]) || 0), 0);
   const row = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day);
   const full = parseJson(row?.data, null), t = full?.totals || {};
   const auto = autoReport(await db.prepare('SELECT source, ref, day, code, decision, reasons FROM auto_transfer_log WHERE day = ? LIMIT 20000').all(day));
@@ -74,11 +74,14 @@ export async function dailyReport(app, day, now) {
   return { day, compareDay: before, generatedAt: iso(now), headline: headline(cur).map(x => ({ ...x, before: ph.get(x.key) ?? null, tone: judge(x, x.value) })), cur, prev };
 }
 
-// على مدار الوقت: the eight numbers day by day (up to 62 days), and the targets.
+// على مدار الوقت: the eight numbers day by day (up to 93 days), and the targets.
 export async function trend(app, from, to, now) {
-  const days = []; for (let d = from; d <= to && days.length < 62; d = addDays(d, 1)) days.push(d);
-  const out = [];
-  for (const d of days) out.push({ day: d, values: Object.fromEntries(headline(await oneKept(app, d, now)).map(x => [x.key, x.value])) });
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) { days.push(d); if (days.length > 93) app.fail(400, 'أكبر فترة 93 يوم؛ قسّمها على مرتين'); }   // it stopped at 62 days under the whole period's name
+  const out = [], t0 = Date.now();
+  for (const d of days) {
+    if (Date.now() - t0 > 12000) app.fail(202, 'building', { building: { done: out.length, total: days.length } });
+    out.push({ day: d, values: Object.fromEntries(headline(await oneKept(app, d, now)).map(x => [x.key, x.value])) });
+  }
   return { from, to, targets: Object.fromEntries(headline({}).map(x => [x.key, { label: x.label, unit: x.unit, min: x.min ?? null, max: x.max ?? null }])), days: out };
 }
 

@@ -78,7 +78,7 @@ function setup(app) {
     const who = await app.requireAdmin(ctx);
     // Today's by default; ?from&to is the log of a chosen period.
     const today = businessDay(ctx.now), from = validDate(String(ctx.query.from || '')) ? ctx.query.from : today, to = validDate(String(ctx.query.to || '')) ? ctx.query.to : from;
-    if (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 62) fail(400, 'فترة غير صحيحة');
+    if (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 > 92) fail(400, 'اختار فترة صحيحة لحد 93 يوم');
     const rows = await db.prepare(`SELECT r.*, e.name AS employee_name FROM break_requests r JOIN employees e ON e.id = r.employee_id
       WHERE r.created_at >= ? AND r.created_at < ? ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT ?`).all(dayWindow(from).start, dayWindow(to).end, from === to ? 200 : 1000);
     for (const r of rows) r.kept = parse(r.facts);

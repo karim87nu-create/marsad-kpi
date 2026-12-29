@@ -137,7 +137,7 @@ export function setupComplaintPerformance(app) {
   app.route('GET', '/api/reports/complaint-performance', async ctx => {
     await app.requireAdmin(ctx);
     const to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
-    if (!validDate(from) || !validDate(to) || from > to || to > businessDay(ctx.now) || to >= addDays(from, 62)) fail(400, 'اختار فترة لحد 62 يوم');
+    if (!validDate(from) || !validDate(to) || from > to || to > businessDay(ctx.now) || to >= addDays(from, 93)) fail(400, 'اختار فترة لحد 93 يوم');
     const [snapshots, complaints, ratings, website] = await Promise.all([
       db.prepare("SELECT day, json_extract(data, '$.branches') AS branches FROM orders_days WHERE day BETWEEN ? AND ?").all(from, to),
       db.prepare(`SELECT e.day,e.branch,e.platform,e.complaint,e.complaint_type,e.department,e.reached,e.action,e.by_name,l.apex_no,l.branch AS link_branch

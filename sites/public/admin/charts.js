@@ -77,6 +77,8 @@
   function timeline(box, rows, from, to, { onName } = {}) {
     box.replaceChildren();
     if (!rows.length) { box.textContent = 'مفيش بيانات'; return; }
+    // A month on one line is tens of thousands of slivers nobody can read, and it stops the browser (12-29).
+    if (to - from > 4 * 86400000) { box.textContent = 'الرسم بيظهر لفترة لحد 4 أيام. الأرقام والجداول تحت للفترة كلها.'; return; }
     const span = to - from, grid = div('timeline');
     const axis = div('axis');
     for (let t = Math.ceil(from / 3600000) * 3600000; t <= to; t += 3600000) {

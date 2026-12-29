@@ -46,14 +46,41 @@
       await new Promise(ok => setTimeout(ok, 1500 * (n + 1)));
     }
   }
-  async function api(path, { method = 'GET', body, timeout } = {}) {
-    const r = await fetchApi(API + path, { method, cache: 'no-store', signal: timeout ? AbortSignal.timeout(timeout) : undefined, headers: { 'x-admin-password': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  // Panels that read one day only, whatever the period: over a period each one says which day it shows (12-29).
+  const ONE_DAY = ['missNote', 'linkNote', 'unNote', 'convNote', 'dailyNote'];
+  function sayOneDay() {
+    for (const id of ONE_DAY) { const note = $(id); if (!note) continue; let tag = note.previousElementSibling; if (!tag?.classList.contains('oneday')) { tag = h('p', { className: 'oneday muted' }); note.before(tag); }
+      tag.hidden = state.day === state.to; tag.textContent = 'الجزء ده ليوم ' + state.to + ' بس، مش للفترة كلها.'; }
+  }
+  const progress = (done, total) => { const s = $('sync'); s.classList.remove('bad'); s.textContent = 'بيجهّز الفترة: ' + done + ' من ' + total + ' يوم'; };
+  const askedFor = () => state.day + '|' + state.to, stillAsked = period => { if (askedFor() !== period) throw Error('الفترة اتغيّرت'); };
+  // A long period asked in pieces, one after the other, so no single answer is heavy on the server: [from, to] of each piece → its answer.
+  async function pieces(from, to, step, ask) {
+    const all = [], out = [], period = askedFor(), total = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+    for (let d = from; d <= to; d = plusDays(d, step)) { const e = plusDays(d, step - 1); all.push([d, e < to ? e : to]); }
+    for (const [i, [a, b]] of all.entries()) { if (i) { stillAsked(period); progress(i * step, total); } out.push(await ask(a, b)); }
+    return out;
+  }
+  const plusDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  async function api(path, { method = 'GET', body, timeout } = {}, n = 0, period = askedFor()) {
+    // While a period is being prepared, one dropped or failed ask is not the end: the days done are kept, so the next ask goes on from there.
+    const again = async () => { await new Promise(ok => setTimeout(ok, 3000)); stillAsked(period); return api(path, { method, body, timeout }, n + 8, period); };
+    let r; try { r = await fetchApi(API + path, { method, cache: 'no-store', signal: timeout ? AbortSignal.timeout(timeout) : undefined, headers: { 'x-admin-password': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch (e) { if (n && n < 72 && method === 'GET') return again(); throw e; }
+    if (n && n < 72 && method === 'GET' && r.status >= 500) return again();
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) { logout('انتهى الدخول؛ ادخل تاني'); throw Error('انتهى الدخول'); }
     if (!r.ok) throw Error(d.error || 'تعذر الاتصال بالسيرفر');
+    // 12-29: the first ask of a long period prepares its days a few at a time (day-sums.js) and says how many are ready; the page asks again until it is whole.
+    if (r.status === 202 && d.building) {
+      if (n >= 80) throw Error('تجهيز الفترة طوّل؛ افتح الصفحة تاني وهيكمل من مكانه');
+      progress(d.building.done, d.building.total); stillAsked(period);
+      await new Promise(ok => setTimeout(ok, 700)); stillAsked(period);
+      return api(path, { method, body, timeout }, n + 1, period);
+    }
     if (d.serverNow) offset = Date.parse(d.serverNow) - Date.now();
     return d;
   }
+  api.pieces = pieces;
   const canWrite = () => ['admin', 'supervisor'].includes(who?.role), isAdmin = () => who?.perms ? who.perms.includes('settings') : who?.role === 'admin', canUsers = () => who?.perms ? who.perms.includes('users') : who?.role === 'admin';
   // Karim 11-16 «صفحة خدمة العملاء بس»: a customer-service account opens on that page alone and writes there under its own name.
   const csOnly = () => who?.role === 'cs', canCs = () => canWrite() || csOnly();
@@ -92,6 +119,8 @@
     columns = forFile(columns);
     window.MarsadXlsx.download(name + '-' + (label || periodLabel()), columns.map(c => ({ title: c.title, type: c.type })), rows.map(r => columns.map(c => { const v = c.get(r); return v instanceof Node ? v.textContent : v; })));
   }
+  // Largest and smallest of a long list: Math.max(...list) stops the page past some tens of thousands of values (12-29).
+  const most = (list, of) => list.reduce((m, x) => Math.max(m, of(x)), -Infinity), least = (list, of) => list.reduce((m, x) => Math.min(m, of(x)), Infinity);
   const pill = (text, kind = '') => h('span', { className: 'pill ' + kind, textContent: text });
   const C = window.MarsadCharts;
   // A number card. tone: good | warn | bad | info | a state name.
@@ -138,6 +167,16 @@
   const periodQuery = () => 'from=' + state.day + '&to=' + state.to;
   const periodLabel = () => state.day === state.to ? state.day : state.day + ' إلى ' + state.to;
   const dayData = (force = false) => { if (force) cache.delete(rangeKey()); return cached(rangeKey(), state.to === cairoToday() ? 20000 : 600000, () => api('/api/day?' + periodQuery())); };
+  // The calls, states and sessions row by row: a day has them already; a period brings them three days at a time, only for the pages that list them.
+  const rowsKey = () => 'rows:' + state.day + ':' + state.to;
+  const dayRows = async (force = false) => {
+    if (force) cache.delete(rowsKey());
+    const d = await dayData(force); if (!d.lean) return d;
+    return cached(rowsKey(), state.to === cairoToday() ? 120000 : 600000, async () => {
+      const got = await pieces(state.day, state.to, 3, (a, b) => api('/api/day?rows=1&from=' + a + '&to=' + b)), all = k => got.flatMap(x => x[k]);
+      return { ...d, calls: all('calls'), states: all('states'), sessions: all('sessions') };
+    });
+  };
   const dayHistory = async (force = false) => (await dayData(force)).history;
 
   function syncStatus(ok, text) { const s = $('sync'); s.textContent = text || (ok ? 'آخر تحديث ' + hms(Date.now()) : 'تعذر التحديث'); s.classList.toggle('bad', !ok); }
@@ -349,7 +388,7 @@
     requestRows = rows;
     const cnt = st => rows.filter(r => st.includes(r.status)).length, waits = rows.filter(r => r.decidedAt).map(r => (ms(r.decidedAt) - ms(r.createdAt)) / 1000);
     $('requestCards').replaceChildren(kpi('مستنية موافقة', pending.length, pending.length ? 'warn' : 'good'), kpi('اتوافق عليها', cnt(['approved', 'starting', 'completed']), 'good'),
-      kpi('اترفضت', cnt(['rejected']), cnt(['rejected']) ? 'bad' : ''), kpi('انتهت أو اتلغت', cnt(['expired', 'cancelled'])), kpi('إجمالي الطلبات', rows.length, 'info'), kpi('متوسط وقت الرد', waits.length ? span(avg(waits)) : '—', '', waits.length ? 'أطول رد ' + span(Math.max(...waits)) : ''));
+      kpi('اترفضت', cnt(['rejected']), cnt(['rejected']) ? 'bad' : ''), kpi('انتهت أو اتلغت', cnt(['expired', 'cancelled'])), kpi('إجمالي الطلبات', rows.length, 'info'), kpi('متوسط وقت الرد', waits.length ? span(avg(waits)) : '—', '', waits.length ? 'أطول رد ' + span(most(waits, x => x)) : ''));
     table('breakRequestHistory', requestColumns, rows, { empty: 'مفيش طلبات بريك إضافي في الفترة دي', onRow: showRequest });
     } finally { requestsBusy = false; if (requestsAgain) { requestsAgain = false; refreshRequests(); } }
   }
@@ -388,7 +427,7 @@
   async function compareDay(r) {
     if (!r) return;
     const [f, t] = prevRange(), view = state.view, key = state.day + state.to;
-    const before = await cached('day:' + f + ':' + t, 600000, () => api('/api/day?from=' + f + '&to=' + t));
+    const before = await cached('day:' + f + ':' + t, 600000, () => api('/api/day?from=' + f + '&to=' + t + (f === t ? '' : '&ready=1')));   // a longer period is compared only when the one before it is already kept
     let p = before.history?.report, at = '';
     // Today is not over: its counts are set against yesterday's up to the same half hour (12-29: «▼ 73» at 6 PM was yesterday's whole day).
     if (p && state.day === state.to && state.day === cairoToday() && (before.slots || []).length) {
@@ -415,7 +454,7 @@
     C.slots($('hoursChart'), list);
     const op = list.filter(x => x.operating && x.calls), peak = [...op].sort((a, b) => b.calls - a.calls)[0], worst = [...op].filter(x => x.sla != null).sort((a, b) => a.sla - b.sla)[0];
     const thin = op.filter(x => x.ready < 1).length, missedSlots = op.filter(x => x.abandoned).length, slot = x => x ? hm(x.start) : '—';
-    $('hoursCards').replaceChildren(kpi('أعلى نص ساعة ضغط', peak ? peak.calls + ' مكالمة' : '—', 'info', peak ? 'من ' + slot(peak) : ''), kpi('أقل رد خلال 10 ث', worst ? pct(worst.sla) : '—', worst ? toneHigh(worst.sla, 80, 60) : '', worst ? 'من ' + slot(worst) : ''),
+    $('hoursCards').replaceChildren(kpi('أعلى نص ساعة ضغط', peak ? peak.calls + ' مكالمة' : '—', 'info', peak ? 'من ' + slot(peak) + (d.lean ? ' · مجموع ' + d.days + ' يوم' : '') : ''), kpi('أقل رد خلال 10 ث', worst ? pct(worst.sla) : '—', worst ? toneHigh(worst.sla, 80, 60) : '', worst ? 'من ' + slot(worst) : ''),
       kpi('نص ساعات فيها فائتة', missedSlots, missedSlots ? 'warn' : 'good'), kpi('نص ساعات المتاحين فيها أقل من واحد', thin, thin ? 'bad' : 'good', 'في وقت فيه مكالمات'),
       kpi('أقصى متوسط في بريك مع بعض', op.length ? Math.max(...op.map(x => x.onBreak)) : '—', op.some(x => x.onBreak >= 2) ? 'warn' : ''));
     table('hoursTable', slotColumns, list);
@@ -464,7 +503,7 @@
   const segmentsOf = (d, id) => d.states.filter(s => s.employeeId === id).map(s => ({ from: ms(s.startedAt), to: ms(s.endedAt), state: s.state === 'offline' ? 'unknown' : s.state, label: stateLabel(s) }));
   const profileTables = {};
   async function renderProfile() {
-    const d = await dayData();
+    const d = await dayRows();
     const list = [...d.employees].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     if (!list.some(e => e.employeeId === state.profile)) state.profile = list[0]?.employeeId ?? null;
     $('profileEmployee').replaceChildren(...list.map(e => h('option', { value: e.employeeId, textContent: e.name, selected: e.employeeId === state.profile })));
@@ -484,8 +523,8 @@
     const w = d.window;
     // Zoomed to this employee's own hours, on the half hour.
     const segs = segmentsOf(d, e.employeeId), H = 1800000;
-    const from = segs.length ? Math.max(ms(w.start), Math.floor((Math.min(...segs.map(x => x.from)) - H) / H) * H) : ms(w.start);
-    const to = segs.length ? Math.min(ms(w.end), Math.ceil((Math.max(...segs.map(x => x.to)) + H) / H) * H) : ms(w.operatingEnd);
+    const from = segs.length ? Math.max(ms(w.start), Math.floor((least(segs, x => x.from) - H) / H) * H) : ms(w.start);
+    const to = segs.length ? Math.min(ms(w.end), Math.ceil((most(segs, x => x.to) + H) / H) * H) : ms(w.operatingEnd);
     C.timeline(parts.line, [{ name: e.name, segments: segs }], from, to);
     body.replaceChildren(parts.cards, h('article', { className: 'panel' }, h('h2', { textContent: 'خط اليوم' }), parts.line), h('div', { className: 'two' },
       h('article', { className: 'panel' }, h('h2', { textContent: 'الجلسات' }), parts.sessions), h('article', { className: 'panel' }, h('h2', { textContent: 'البريكات' }), parts.breaks)),
@@ -521,13 +560,14 @@
     const ready = buckets('ready'), away = buckets('break'), at = (m, t, id) => new Set((m.get(Math.floor(t / HOUR)) || []).filter(s => s.employeeId !== id && ms(s.startedAt) <= t && t < ms(s.endedAt)).map(s => s.employeeId));
     const states = by(d.states, s => s.employeeId), calls = by(d.calls || [], c => c.employeeId);
     for (const [id, list] of states) {
-      const breaks = list.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt)), work = list.filter(s => s.state === 'ready' || s.state === 'on_call');
+      const breaks = list.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt)), work = new Map(), called = by(calls.get(id) || [], c => dayOf(ms(c.startedAt)));   // by day: a month's breaks each read every state of the month and stopped the page (12-29)
+      for (const s of list) if (s.state === 'ready' || s.state === 'on_call') for (let k = dayOf(ms(s.startedAt)); k <= dayOf(ms(s.endedAt)); k++) (work.get(k) || work.set(k, []).get(k)).push(s);
       let day = null, n = 0, total = 0, from = -Infinity;
       for (const b of breaks) {
         const t = ms(b.startedAt), k = dayOf(t);
         if (k !== day) { day = k; n = 0; total = 0; from = ms(d.window.start) + k * 86400000; }
         n++; total += b.durationSeconds;
-        b.info = { n, total, work: work.reduce((x, s) => x + Math.max(0, Math.min(ms(s.endedAt), t) - Math.max(ms(s.startedAt), from)) / 1000, 0), calls: (calls.get(id) || []).filter(c => ms(c.startedAt) >= from && ms(c.startedAt) < t).length,
+        b.info = { n, total, work: (work.get(k) || []).reduce((x, s) => x + Math.max(0, Math.min(ms(s.endedAt), t) - Math.max(ms(s.startedAt), from)) / 1000, 0), calls: (called.get(k) || []).filter(c => ms(c.startedAt) >= from && ms(c.startedAt) < t).length,
           ready: at(ready, t, id).size, with: [...at(away, t, id)].map(name).join('، ') };
         from = ms(b.endedAt);
       }
@@ -537,10 +577,10 @@
   // ---------- الحضور والبريك ----------
   const att = {};
   async function renderAttendance() {
-    const d = await dayData(), w = d.window;
+    const d = await dayRows(), w = d.window;
     const people = [...new Set([...d.employees.map(e => e.employeeId), ...d.sessions.filter(s => s.workStartedAt != null).map(s => s.employeeId)])];
-    const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => Math.min(...a.segments.map(x => x.from)) - Math.min(...b.segments.map(x => x.from)));
-    C.timeline($('dayTimeline'), rows, ms(w.start), Math.max(ms(w.operatingEnd), ...rows.flatMap(r => r.segments.map(x => Math.min(x.to, ms(w.end))))), { onName: r => { state.profile = r.id; show('profile'); } });
+    const rows = people.map(id => ({ id, name: name(id), segments: segmentsOf(d, id) })).filter(r => r.segments.length).sort((a, b) => least(a.segments, x => x.from) - least(b.segments, x => x.from));
+    C.timeline($('dayTimeline'), rows, ms(w.start), Math.max(ms(w.operatingEnd), most(rows, r => most(r.segments, x => Math.min(x.to, ms(w.end))))), { onName: r => { state.profile = r.id; show('profile'); } });
     describeBreaks(d);
     const breaks = d.states.filter(s => s.state === 'break').sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
     att.totals = d.employees.filter(e => e.breakSeconds || e.breakCount || outTotal(e)).map(e => { const mine = breaks.filter(b => b.employeeId === e.employeeId); return { name: e.name, count: e.breakCount, total: e.breakSeconds, over: e.overBreakDays ?? (e.breakSeconds > 1800 ? 1 : 0), allowance: 1800 * (e.daysWorked || 1), longest: Math.max(0, ...mine.map(b => b.durationSeconds)), running: e.ongoingBreakSeconds, out: outTotal(e) }; }).sort((a, b) => b.total - a.total);
@@ -562,8 +602,9 @@
       if (on.size >= 2 && !open) { open = { from: t, people: new Set(on.keys()), max: on.size }; overlaps.push(open); }
       else if (open) { for (const x of on.keys()) open.people.add(x); open.max = Math.max(open.max, on.size); if (on.size < 2) { open.to = t; open = null; } }
     }
+    const readyBy = new Map(); for (const s of d.states) if (s.state === 'ready') for (let k = Math.floor(ms(s.startedAt) / 3600000); k <= Math.floor(ms(s.endedAt) / 3600000); k++) (readyBy.get(k) || readyBy.set(k, []).get(k)).push(s);
     att.overlaps = overlaps.filter(o => o.to && o.to - o.from >= 60000).map(o => {
-      const mid = (o.from + o.to) / 2, ready = new Set(d.states.filter(s => s.state === 'ready' && ms(s.startedAt) <= mid && mid < ms(s.endedAt)).map(s => s.employeeId)).size;
+      const mid = (o.from + o.to) / 2, ready = new Set((readyBy.get(Math.floor(mid / 3600000)) || []).filter(s => ms(s.startedAt) <= mid && mid < ms(s.endedAt)).map(s => s.employeeId)).size;
       return { from: new Date(o.from).toISOString(), to: new Date(o.to).toISOString(), seconds: (o.to - o.from) / 1000, max: o.max, names: [...o.people].map(name).join('، '), ready };
     });
     table('breakOverlaps', att.overlapColumns = [{ title: 'من', get: o => o.from, show: o => clock(o.from), type: 'datetime' }, { title: 'إلى', get: o => o.to, show: o => clock(o.to), type: 'datetime' }, { title: 'المدة', get: o => o.seconds, show: o => dur(o.seconds), type: 'duration' },
@@ -583,7 +624,7 @@
     { title: 'مكالمات الجلسة', get: s => s.callCount ?? null, type: 'number' }, { title: 'دخل تاني بعدها', get: s => s.backAt || null, show: s => s.backAt ? hm(s.backAt) : 'لأ', type: 'datetime' }, { title: 'قرار المشرف', get: s => s.decision ? DECISION[s.decision.action] + ' — ' + s.decision.note : '', show: s => s.decision ? h('span', {}, pill(DECISION[s.decision.action], s.decision.action === 'include' ? 'warn' : 'ok'), ' ' + s.decision.note + ' · ' + (s.decision.decidedBy || '')) : s.running || s.closureKnown ? '—' : pill('مستني قرار', 'info') }];
   let shiftRows = [];
   async function renderShifts() {
-    const d = await dayData();
+    const d = await dayRows();
     shiftRows = d.sessions.filter(s => s.workStartedAt != null).sort((a, b) => (a.workStartedAt ?? 0) - (b.workStartedAt ?? 0));
     const perSession = new Map(); for (const c of d.calls || []) if (c.sessionId != null) perSession.set(String(c.sessionId), (perSession.get(String(c.sessionId)) || 0) + 1);
     for (const s of shiftRows) { s.callCount = perSession.get(String(s.id)) || 0; const back = shiftRows.find(x => x.employeeId === s.employeeId && x !== s && x.workStartedAt > s.workStartedAt); s.backAt = back ? new Date(back.workStartedAt).toISOString() : null; }
@@ -612,7 +653,7 @@
     const gap = shiftGap(s), facts = [name(s.employeeId), s.shiftEnd == null ? 'مفيش ميعاد في الجدول' : 'ميعاد النهاية ' + hm(s.shiftEnd) + (gap > 300 ? ' — خرج قبله بـ ' + span(gap) : ' — في ميعاده'), 'آخر حالة ' + clock(s.endedAt || s.observedThrough), (s.callCount ?? 0) + ' مكالمة', s.backAt ? 'دخل تاني ' + hm(s.backAt) : 'مادخلش تاني'].join('\n');
     const note = prompt(facts + '\n\n' + (action === 'include' ? 'الجلسة دي هتتحسب عليه (خرج قبل ميعاده).' : 'تأكيد إن الشيفت خلص.') + ' اكتب السبب:');
     if (!note || !note.trim()) return;
-    try { await api('/api/shifts', { method: 'POST', body: { action, note: note.trim(), sessionId: Number(s.id), employeeId: s.employeeId, requestId: crypto.randomUUID() } }); await dayData(true); renderShifts(); } catch (e) { alert(e.message); }
+    try { await api('/api/shifts', { method: 'POST', body: { action, note: note.trim(), sessionId: Number(s.id), employeeId: s.employeeId, requestId: crypto.randomUUID() } }); await dayRows(true); renderShifts(); } catch (e) { alert(e.message); }
   }
 
   // ---------- المكالمات ----------
@@ -645,8 +686,13 @@
     const q = $('callSearch').value.trim(), emp = $('callEmployee').value, st = $('callStatus').value;
     return d.calls.filter(c => (!emp || c.employeeId === Number(emp)) && (!st || (st === 'complete') === c.complete) && (!q || (name(c.employeeId) + ' ' + c.phone).includes(q)));
   }
+  // Past a week the numbers come from the kept days; the calls one by one (thousands of rows) are read only when they are asked for (12-29).
+  let callsAsked = '';
   async function renderCalls() {
-    const d = await dayData(), list = filteredCalls(d), done = list.filter(c => c.complete);
+    const filtering = $('callSearch').value.trim() || $('callEmployee').value || $('callStatus').value;
+    const lean = await dayData();
+    if (lean.lean && lean.days > 7 && !filtering && callsAsked !== rowsKey() && !cache.has(rowsKey())) return renderCallTotals(lean);
+    const d = await dayRows(), list = filteredCalls(d), done = list.filter(c => c.complete);
     $('callsNote').textContent = list.length + ' مكالمة · متوسط المدة ' + dur(done.length ? done.reduce((n, c) => n + c.durationSeconds, 0) / done.length : null);
     table('callsTable', callColumns, list);
     loadPaths(() => table('callsTable', callColumns, filteredCalls(d)));
@@ -673,6 +719,20 @@
   // Answered calls nobody was signed in for: grouped into stretches (same extension, < 30 min apart), each with the
   // most likely employee from the day's data, assignable in one click (the whole stretch or call by call).
   const CONF = { high: ['ثقة عالية', 'ok'], medium: ['ثقة متوسطة', 'info'], low: ['ثقة ضعيفة', 'warn'], none: ['مفيش ترشيح', ''] };
+  function renderCallTotals(d) {
+    const r = d.history.report, sum = k => d.employees.reduce((n, e) => n + (e[k] || 0), 0), longCalls = sum('longCalls');
+    $('callsNote').textContent = 'الأرقام فوق للفترة كلها (' + d.days + ' يوم).';
+    $('callsCards').replaceChildren(...(r ? [kpi('إجمالي المكالمات', r.calls, 'info', 'نفس رقم ملخص اليوم'), kpi('اترد عليها', r.answered, 'good'),
+      kpi('فائتة', r.abandoned, r.abandoned ? toneLow(r.abandonmentRate, 5, 10) : 'good', 'نسبة الفائتة ' + pct(r.abandonmentRate)), kpi('صادرة', sum('outbound')), kpi('متوسط مدة المكالمة', dur(r.meanCallSeconds)),
+      kpi('أطول من 4 دقايق', longCalls, longCalls ? 'warn' : ''), kpi('فائتة قصيرة ≤10 ث', r.shortAbandoned, '', 'مش محسوبة'), kpi('خارج ساعات العمل', r.afterHours)] : []));
+    const hours = new Map(); for (const s of d.slots) { const k = cairoHour(s.start), x = hours.get(k) || { answered: 0, missed: 0 }; x.answered += s.answered; x.missed += s.abandoned; hours.set(k, x); }
+    C.bars($('callsChart'), DAY_HOURS.filter(k => hours.has(k) && (k >= 9 || k < 3)).map(k => ({ label: hourLabel(k), values: hours.get(k), tip: null })), [{ key: 'answered', label: 'اترد عليها', color: '--call' }, { key: 'missed', label: 'فائتة', color: '--bad' }]);
+    $('callsRanks').replaceChildren(rankList([...d.employees].sort((a, b) => b.calls - a.calls).slice(0, 8), x => x.calls, x => x.calls + ' · ' + dur(x.talkSeconds), 'var(--call)'));
+    const b = h('button', { type: 'button', textContent: 'اعرض المكالمات واحدة واحدة' });
+    b.onclick = () => { callsAsked = rowsKey(); b.disabled = true; b.textContent = 'جارٍ التحميل…'; renderCalls().then(() => syncStatus(true)).catch(e => { callsAsked = ''; showError(e); renderCallTotals(d); }); };
+    $('callsTable').replaceChildren(b);
+    renderUnattributed(d);
+  }
   function renderUnattributed(d) {
     const u = d.history.unattributed || [], done = d.history.assigned || [];
     $('unattributedNote').textContent = u.length ? u.length + ' مكالمة اترد عليها في أرابيكس وقت ما مكانش فيه موظف مسجل في المرصد على التحويلة. المرصد رشّح مين غالبًا ردّ عليها من شغل اليوم (مين كان على التحويلة قبلها أو بعدها، ومين كان برّه أو منقطع وقتها، ومين مستحيل يكون هو لأنه كان شغال على تحويلة تانية). اختار وانسب.'
@@ -681,7 +741,7 @@
     const assign = async (keys, employeeId, btn) => {
       if (!employeeId) return alert('اختار الموظف');
       btn.disabled = true; btn.textContent = 'جارٍ النسب…';
-      try { await api('/api/call-assignments', { method: 'POST', body: { action: 'assign', keys, employeeId: Number(employeeId) } }); await dayData(true); await renderCalls(); }
+      try { await api('/api/call-assignments', { method: 'POST', body: { action: 'assign', keys, employeeId: Number(employeeId) } }); await dayRows(true); await renderCalls(); }
       catch (e) { btn.disabled = false; btn.textContent = 'تعذر: ' + e.message; }
     };
     const picker = sug => {
@@ -703,7 +763,7 @@
           return h('div', { className: 'inline' }, h('span', { textContent: ampm(x.time) + ' · ' + x.phone + ' · ' + QUEUE(x.queue) }), canWrite() ? one : '', canWrite() ? b : ''); }));
       return h('div', { className: 'panel' }, head, why, canWrite() ? h('div', { className: 'inline' }, sel, all) : '', list);
     });
-    const undo = async (keys, btn) => { btn.disabled = true; try { await api('/api/call-assignments', { method: 'POST', body: { action: 'remove', keys } }); await dayData(true); await renderCalls(); } catch (e) { btn.disabled = false; btn.textContent = e.message; } };
+    const undo = async (keys, btn) => { btn.disabled = true; try { await api('/api/call-assignments', { method: 'POST', body: { action: 'remove', keys } }); await dayRows(true); await renderCalls(); } catch (e) { btn.disabled = false; btn.textContent = e.message; } };
     const doneBox = h('div');
     if (done.length) table(doneBox, [{ title: 'الوقت', get: x => ampm(x.time) }, { title: 'الرقم', get: x => x.phone }, { title: 'التحويلة', get: x => x.extension || '—' }, { title: 'اتنسبت لـ', get: x => x.name },
       { title: 'بواسطة', get: x => x.by + ' · ' + stamp(x.decidedAt) }, { title: '', get: () => '', show: x => { if (!canWrite()) return '—'; const b = h('button', { type: 'button', className: 'ghost', textContent: 'تراجع' }); b.onclick = () => undo([x.key], b); return b; } }], done);
@@ -712,6 +772,7 @@
 
   // ---------- الفائتة ----------
   const missedColumns = [
+    { title: 'اليوم', get: m => m.businessDate || state.to },
     { title: 'الوقت', get: m => ampm(m.end || m.start) }, { title: 'الرقم', get: m => m.phone, show: m => phoneCell(m.phone) }, { title: 'نوع الطلب', get: m => m.queueLabel },
     { title: 'الانتظار', get: m => m.waitSeconds, show: m => dur(m.waitSeconds), type: 'duration' }, { title: 'التصنيف', get: m => MISSED[m.classification] || m.classification, show: m => pill(MISSED[m.classification] || m.classification, m.classification === 'counted' ? 'bad' : '') },
     { title: '', get: () => '', show: m => { const b = h('button', { className: 'ghost small', textContent: 'مين كان متاح؟' }); b.onclick = e => { e.stopPropagation(); showContext(m); }; return b; } }];
@@ -721,7 +782,7 @@
     const by = k => all.filter(m => m.classification === k), counted = by('counted'), waits = counted.map(m => m.waitSeconds).filter(v => v != null);
     $('missedCards').replaceChildren(kpi('فائتة محتسبة', counted.length, counted.length ? toneLow(r?.abandonmentRate, 5, 10) : 'good', 'العميل استنى أكتر من 10 ث'), kpi('نسبة الفائتة', pct(r?.abandonmentRate), toneLow(r?.abandonmentRate, 5, 10)),
       kpi('قصيرة ≤10 ث', by('short_exempt').length, '', 'مش محسوبة'), kpi('خارج ساعات العمل', by('after_hours').length), kpi('متوسط انتظار اللي قفلوا', waits.length ? secs(avg(waits)) : '—', waits.length ? toneLow(avg(waits), 20, 40) : ''),
-      kpi('أطول انتظار قبل ما يقفل', waits.length ? dur(Math.max(...waits)) : '—', waits.length && Math.max(...waits) > 60 ? 'bad' : ''));
+      kpi('أطول انتظار قبل ما يقفل', waits.length ? dur(most(waits, x => x)) : '—', waits.length && most(waits, x => x) > 60 ? 'bad' : ''));
     C.bars($('missedChart'), hourly(all.filter(m => m.classification !== 'after_hours'), m => textHour(m.end || m.start), g => ({ counted: g.filter(m => m.classification === 'counted').length, short: g.filter(m => m.classification === 'short_exempt').length })),
       [{ key: 'counted', label: 'محتسبة', color: '--bad' }, { key: 'short', label: 'قصيرة ≤10 ث', color: '--muted' }]);
     const qs = new Map(); for (const m of counted) { const x = qs.get(m.queueLabel) || { name: m.queueLabel, n: 0 }; x.n++; qs.set(m.queueLabel, x); }
@@ -1282,9 +1343,9 @@
       if (OR.exportKind(kind) || SITE.exportKind(kind) || INS.exportKind(kind)) return;
       if (kind === 'queues') exportRows('انواع-الطلبات', queueColumns, (await dayHistory()).queues || []);
       if (kind === 'team') exportRows('اداء-الموظفين', teamColumns, teamRows(await dayData()));
-      if (kind === 'calls') exportRows('المكالمات', callColumns, filteredCalls(await dayData()));
+      if (kind === 'calls') exportRows('المكالمات', callColumns, filteredCalls(await dayRows()));
       if (kind === 'hours') exportRows('على-مدار-اليوم', slotColumns, hourRows(await dayData()));
-      if (kind === 'profile') { await dayData(); const t = profileTables; exportSheets('ملف-' + name(state.profile), [['الجلسات', ...t.sessions], ['البريكات', ...t.breaks], ['المكالمات', ...t.calls], ['الحالات', ...t.states]]); }
+      if (kind === 'profile') { await dayRows(); const t = profileTables; exportSheets('ملف-' + name(state.profile), [['الجلسات', ...t.sessions], ['البريكات', ...t.breaks], ['المكالمات', ...t.calls], ['الحالات', ...t.states]]); }
       if (kind === 'breakTotals') exportRows('البريك-لكل-موظف', att.totalColumns.slice(0, 4), att.totals);
       if (kind === 'overlaps') exportRows('بريكات-مع-بعض', att.overlapColumns, att.overlaps);
       if (kind === 'breaks') exportRows('البريكات', breakColumns, att.breaks);
@@ -1365,7 +1426,7 @@
     for (const c of document.querySelectorAll('[data-range]')) c.classList.toggle('on', rangeOf(c.dataset.range).join() === [state.day, state.to].join());
     $('top').hidden = view === 'now' || view === 'branchesNow' || view === 'transferLive' || view === 'home';
     try { history.replaceState(null, '', '#' + view); } catch {}
-    showError(null); gapNote(view).catch(() => {});
+    showError(null); sayOneDay(); gapNote(view).catch(() => {});
     refreshRequests();
     if (view === 'now') return tick();
     if (view === 'home') { AGENTS.renderQueues(); tick(); OR.drawBoard(); OR.refreshBoard().catch(() => {}); TL.refresh().catch(() => {}); }

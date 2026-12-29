@@ -92,7 +92,7 @@ function setup(app) {
         index: r.index, queue: r.queue, queueLabel: A.queueLabel(r.queue), date: r.date, start: r.start, end: r.end, phone: r.phone,
         waitSeconds: r.waitSeconds, classification: c.classification, precision: r.precision })),
     };
-    if (cache.size > 50) cache.delete(cache.keys().next().value);
+    if (cache.size > 16) cache.delete(cache.keys().next().value);
     cache.set(key, value);
     return value;
   }

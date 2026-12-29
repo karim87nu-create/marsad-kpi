@@ -138,6 +138,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const kids = [cards];
     for (const x of mine) { if (x.rangNotAnswered || x.rangBusy) kids.push(rangDetails(x.ext, day, x.first, x.last)); if (x.hung) kids.push(hungDetails(x.ext, day, x.first, x.last)); }
     if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
+    // The card reads one day; over a period it said «0» beside a month's numbers without saying so (12-29).
+    if (state.day !== state.to) kids.unshift(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'أرقام أرابيكس دي ليوم ' + day + ' بس. أرقام الفترة كلها تحت.' }));
     box.replaceChildren(...kids);
   }
 

@@ -915,7 +915,11 @@ const MINE = [['calls', 'مكالمات اترد عليها', ''], ['avgAnswerWa
   ['missedMine', 'فائتة كان ممكن تلحقها', ''], ['occupancy', 'الانشغال', '%'], ['breakPerDay', 'البريك في اليوم', 'د'], ['adherencePct', 'الالتزام بالشيفت', '%'], ['lateDays', 'أيام تأخير', ''], ['absentDays', 'غياب', ''], ['qaScore', 'درجة الجودة', '%']];
 async function loadMine() {
   try {
-    const d = await api('GET', '/api/me/kpi?range=' + mineRange), e = d.me || {}, b = d.before || {};
+    const asked = mineRange; let d = await api('GET', '/api/me/kpi?range=' + asked);
+    // The first ask of the week prepares its days a few at a time and says how many are ready.
+    for (let n = 0; d.building && n < 12; n++) { $('mineRank').textContent = 'بيجهّز أرقامك: ' + d.building.done + ' من ' + d.building.total + ' يوم'; await new Promise(ok => setTimeout(ok, 1500)); if (mineRange !== asked || $('mine').hidden) return; d = await api('GET', '/api/me/kpi?range=' + asked); }
+    if (d.building) throw new Error('الأرقام لسه بتتجهّز؛ افتحها تاني كمان دقيقة');
+    const e = d.me || {}, b = d.before || {};
     $('mineRank').textContent = d.rank ? 'ترتيبك ' + d.rank + ' من ' + d.of : 'لسه مفيش أرقام كفاية للترتيب';
     const ok = (k, v) => { const t = d.targets[k]; if (!t || v == null) return ''; return (t.max != null && v > t.max) || (t.min != null && v < t.min) ? 'bad' : 'good'; };
     $('mineCards').innerHTML = MINE.map(([k, label, unit]) => { const v = e[k], t = d.targets[k];

@@ -68,9 +68,9 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
   // Calls (Arabicss): totals, missed (not the short ones), after hours, the missed on the order queue.
   let calls = keptCalls;
   if (!calls && withCalls) try {
-    const d = await app.heavy('day', day, now), r = d?.history?.report;
+    const d = (await app.daySums(day, day, now))[0].core, r = d.report;   // the day's kept totals (12-29)
     if (r) calls = { calls: r.calls, recordedCalls: r.recordedCalls ?? r.calls, shortAbandoned: r.shortAbandoned ?? 0, answered: r.answered, abandoned: r.abandoned, afterHours: r.afterHours,
-      orderQueueMissed: (d.history.queues || []).filter(q => String(q.queue) === ORDER_QUEUE).reduce((n, q) => n + (q.abandoned || 0), 0) };
+      orderQueueMissed: (d.queues || []).filter(q => String(q.queue) === ORDER_QUEUE).reduce((n, q) => n + (q.abandoned || 0), 0) };
   } catch {}
   const branches = new Map(), B = name => branches.get(name) || branches.set(name, { name, kinds: {}, sales: [], offers: { talabat: 0, site: 0 }, site: { app: 0, web: 0, other: 0 }, cancels: {} }).get(name);
   for (const b of full?.branches || []) { Object.assign(B(b.name).kinds, b.kinds || {}); if (b.sources) B(b.name).sources = { whatsapp: Number(b.sources.whatsapp) || 0, page: Number(b.sources.page) || 0 }; }
@@ -117,7 +117,7 @@ function setup(app) {
   app.route('GET', '/api/reports/cancel-match', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
-    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
+    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 93)) app.fail(400, to >= addDays(from, 93) ? 'أكبر فترة 93 يوم؛ قسّمها على مرتين' : 'اختار فترة صحيحة');
     const jobs = await jobsByApexNo(db, from, to), byRef = new Map();
     for (const [no, j] of jobs) if (j.source === 'talabat') byRef.set(j.ref, no);
     const orders = await db.prepare(`SELECT id, day, code, vendor_id, store, status, placed_at, cancelled_at, cancel_owner, cancel_reason, total, subtotal, json_extract(milestones, '$.EARNINGS') earnings FROM talabat_orders WHERE day BETWEEN ? AND ?`).all(from, to);
@@ -155,7 +155,7 @@ function setup(app) {
   app.route('GET', '/api/reports/platform-cancels', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), to = String(ctx.query.to || ''), from = String(ctx.query.from || '');
-    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
+    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 93)) app.fail(400, to >= addDays(from, 93) ? 'أكبر فترة 93 يوم؛ قسّمها على مرتين' : 'اختار فترة صحيحة');
     // 12-16 (Karim: «كل ارقامنا المفروض من ابيكس»): the orders of each platform, the ratio's denominator, are Apex's — Talabat's and the
     // site's orders as the day's Apex report counts them; the website orders only say app or web (the website's own record of the channel).
     const siteRows = await db.prepare(`SELECT d.day, json_extract(o.value, '$.branch') AS branch, json_extract(o.value, '$.no') AS no, json_extract(o.value, '$.tag') AS tag, json_extract(o.value, '$.customer.name') AS name
@@ -248,7 +248,7 @@ function setup(app) {
   app.route('GET', '/api/reports/sales', async ctx => {
     await app.requireAdmin(ctx);
     const today = businessDay(ctx.now), from = String(ctx.query.from || ''), to = String(ctx.query.to || '');
-    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 62)) app.fail(400, 'اختار فترة صحيحة');
+    if (!validDate(from) || !validDate(to) || from > to || to > today || to >= addDays(from, 93)) app.fail(400, to >= addDays(from, 93) ? 'أكبر فترة 93 يوم؛ قسّمها على مرتين' : 'اختار فترة صحيحة');
     const snapshots = await db.prepare('SELECT day, data, received_at FROM orders_days WHERE day BETWEEN ? AND ?').all(from, to);
     const byDay = new Map(snapshots.map(row => [row.day, row]));
     const days = [];
@@ -300,15 +300,17 @@ function setup(app) {
     const today = businessDay(ctx.now), to = validDate(String(ctx.query.to || '')) ? ctx.query.to : addDays(today, -1);
     const from = validDate(String(ctx.query.from || '')) ? ctx.query.from : to;
     if (from > to || to > today) app.fail(400, 'اختار فترة صحيحة');
-    if (to >= addDays(from, 62)) app.fail(400, 'أكبر فترة للتقرير 62 يوم؛ قسّمها على مرتين');   // it answered the first 62 days under the whole period's name
+    if (to >= addDays(from, 93)) app.fail(400, 'أكبر فترة للتقرير 93 يوم؛ قسّمها على مرتين');   // it once answered the first 62 days under the whole period's name
     const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
-    const out = [];
+    const out = [], t0 = Date.now();
     for (const d of days) {
+      if (Date.now() - t0 > 12000) app.fail(202, 'building', { building: { done: out.length, total: days.length } });   // the days done are kept; the page asks again
       const done = d < today;
       let calls = null;
-      if (done) { const kept = await db.prepare('SELECT r.data, r.at, o.received_at FROM report_days r LEFT JOIN orders_days o ON o.day = r.day WHERE r.day = ?').get(d).catch(() => null), hit = parseJson(kept?.data, null);
+      if (done) { const kept = await db.prepare('SELECT r.data, r.at, o.received_at, (SELECT MAX(h.imported_at) FROM history_reports h WHERE h.date = r.day) log_at, (SELECT MIN(h.imported_at) FROM history_reports h WHERE h.date = ?) next_at FROM report_days r LEFT JOIN orders_days o ON o.day = r.day WHERE r.day = ?').get(addDays(d, 1), d).catch(() => null), hit = parseJson(kept?.data, null);
         // Apex sent the day again after it was kept: its part is built again (the calls stay).
-        if (hit?.calls?.recordedCalls != null) { if (hit.v === BUILT && !(kept.received_at > kept.at)) { out.push(hit); continue; } calls = hit.calls; } }
+        // 12-29: its log came (or came whole) after it was kept: the calls are counted again too.
+        if (hit?.calls?.recordedCalls != null && !(kept.log_at > kept.at) && !(kept.next_at > kept.at)) { if (hit.v === BUILT && !(kept.received_at > kept.at)) { out.push(hit); continue; } calls = hit.calls; } }
       const v = await reportDay(app, d, ctx.now, calls, ctx.query.calls !== '0');   // calls=0: the orders' sheet has no calls in it (12-25)
       // Kept only when the day is complete (Apex and the calls both there), so a day read early is built again.
       if (done && v.linked && v.calls) await db.prepare('INSERT INTO report_days (day, data, at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, at = excluded.at').run(d, JSON.stringify(v), ctx.now).catch(() => {});
