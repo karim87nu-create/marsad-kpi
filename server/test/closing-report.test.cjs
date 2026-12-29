@@ -42,3 +42,19 @@ test('closing report: cancellations on the restaurant come from what the server 
     assert.equal(t.app.db.raw.prepare("SELECT COUNT(*) n FROM telegram_log WHERE key LIKE 'orders:2026-11-07:dayend2:2%' OR reply_to LIKE 'orders:2026-11-07:dayend2:2%'").get().n, 2);
   } finally { await t.close(); }
 });
+
+test('closing report: cancelled on Talabat before it was on Apex is told in Talabat\'s words and put on nobody; a website order that never reached Apex is left out (29-12)', async () => {
+  const t = await start({ at: cairoToUtc(2026, 11, 8, 2, 20, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/orders/token')).body, raw = t.app.db.raw;
+    const put = (table, row) => { const cols = raw.prepare('PRAGMA table_info(' + table + ')').all(), o = {}; for (const c of cols) if (row[c.name] !== undefined) o[c.name] = row[c.name]; else if (c.notnull && c.dflt_value == null && !(c.pk && /INT/i.test(c.type))) o[c.name] = /INT|REAL/i.test(c.type) ? 0 : ''; raw.prepare('INSERT INTO ' + table + ' (' + Object.keys(o).join(',') + ') VALUES (' + Object.keys(o).map(() => '?').join(',') + ')').run(...Object.values(o)); };
+    const placed = cairoToUtc(2026, 11, 7, 20, 0, 0);
+    put('talabat_orders', { id: '900001', code: '4886', day: '2026-11-07', store: 'التجمع', status: 'CANCELLED', placed_at: placed, accepted_at: placed + 60000, cancelled_at: placed + 240000, cancel_owner: 'Owner: Customer', cancel_reason: 'Changed mind', subtotal: 323, total: 323 });
+    put('site_orders', { id: 35457, day: '2026-11-07', branch: 'التجمع', status: 'cancelled', total: 210, created_at: placed, gone_at: placed + 60000, modified_at: placed + 60000 });
+    const r = await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': token }, body: { v: 1, day: '2026-11-07', alerts: [{ key: 'dayend2:2', kind: 'ordersLate', text: '📊 التقرير الختامي — التجمع | 2026-11-07\n\nx', branch: 'التجمع', cancels: [], orders: 100 }] } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const cc = raw.prepare("SELECT text FROM telegram_log WHERE key = 'orders:2026-11-07:dayend2:2:center'").get().text;
+    assert.match(cc, /قبل ما ينزلوا على Apex: 1 \| 323 ج/); assert.match(cc, /• طلبات 4886 — السبب: Changed mind، على العميل، اتلغى بعد القبول بـ 3 دقيقة \| 323 ج/);
+    assert.doesNotMatch(cc, /35457|على الكول سنتر \(/);
+  } finally { await t.close(); }
+});

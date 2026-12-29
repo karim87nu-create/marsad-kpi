@@ -77,7 +77,11 @@ function setup(app) {
       const ownerTxt = String(o.cancel_owner || '').replace(/^Owner:\s*/i, '');
       if (a?.items && !a.items.ok && !a.items.uncertain && !a.items.reviewedOk) ev.push({ owner: 'employee', text: 'الأصناف على Apex مش زي طلبات: ' + [...a.items.missingOnApex, ...a.items.extraOnApex].slice(0, 4).join('، ') });
       if (a && o.accepted_at && Date.parse(a.at) - o.accepted_at > LATE_ENTRY_MIN * 60000) ev.push({ owner: 'employee', text: 'اتضرب على Apex بعد ' + Math.round((Date.parse(a.at) - o.accepted_at) / 60000) + ' دقيقة من القبول' });
-      if (!a && o.accepted_at && o.status === 'CANCELLED') ev.push({ owner: 'employee', text: 'اتقبل على طلبات ومالقيناهوش على Apex' });
+      if (!a && o.accepted_at && o.status === 'CANCELLED') {
+        // 12-29 «يعني إيه»: accepted, then cancelled before it was on Apex says nothing about who is behind it; only Talabat's own owner and reason do.
+        const m1 = o.cancelled_at ? Math.max(0, Math.round((o.cancelled_at - o.accepted_at) / 60000)) : null;
+        ev.push({ text: 'اتلغى ' + (m1 == null ? 'بعد القبول' : m1 < 1 ? 'في نفس دقيقة القبول' : 'بعد القبول بـ ' + m1 + ' دقيقة') + ' ومانزلش على Apex' });
+      }
       const lo = a && lateOut.get(String(a.no));
       if (lo) ev.push({ owner: 'branch', text: 'خرج من الفرع بعد ' + lo.wait + ' دقيقة' });
       if (o.picked_up_at && o.cancelled_at && o.cancelled_at - o.picked_up_at > 0) ev.push({ text: 'اتلغى بعد ما الطيار استلم بـ ' + Math.round((o.cancelled_at - o.picked_up_at) / 60000) + ' دقيقة' });
@@ -98,9 +102,11 @@ function setup(app) {
       const matches = (await app.site?.apexMatch(day, rows))?.matches;
       for (const o of website) {
         const a = matches?.get(o.id);
-        if (a) usedApex.add(String(a.no));
-        out.push({ key: 'site:' + o.id, source: 'site', ref: String(o.id), branch: a?.branch || o.branch,
-          apexNo: a?.no ?? null, apexSn: a?.sn ?? null, at: iso(o.at || o.gone_at || o.modified_at), amount: o.total,
+        // Karim 12-16: a website order that never reached a branch (not on Apex) is not counted.
+        if (!a) continue;
+        usedApex.add(String(a.no));
+        out.push({ key: 'site:' + o.id, source: 'site', ref: String(o.id), branch: a.branch || o.branch,
+          apexNo: a.no ?? null, apexSn: a.sn ?? null, at: iso(o.at || o.gone_at || o.modified_at), amount: o.total,
           reason: o.reason, reasonKey: reasonKey(o.reason), ...suggest(o.reason, []) });
       }
     }
@@ -135,7 +141,7 @@ function setup(app) {
   // Each part goes to whom it concerns (Karim 08-11): the branch reads what is on the branch and its pilots; what is on
   // the call center, on Talabat, or still undecided goes to the call center's group in a message of its own.
   const BRANCH_GROUPS = [['branch', '❌ على الفرع'], ['pilot', '🛵 على الطيار'], ['customer', 'ℹ️ من العميل']];
-  const CENTER_GROUPS = [['employee', '☎️ على الكول سنتر (اللي ضرب الأوردر)'], ['platform', '📱 من طلبات / المنصة'], ['other', '❔ سبب تاني'], [null, '⚠️ مش محدد — راجعه في صفحة الإلغاءات']];
+  const CENTER_GROUPS = [['employee', '☎️ على الكول سنتر (اللي ضرب الأوردر)'], ['platform', '📱 من طلبات / المنصة'], ['other', '❔ سبب تاني'], [null, '⚠️ لسه مش معروف على مين — حدده من صفحة الإلغاءات']];
   const mins = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 60000) : null);
   app.closingCancels = async function closingCancels(day, branch, text, cancels, orders) {
     if (!Array.isArray(cancels)) return { text, center: null };
@@ -157,9 +163,8 @@ function setup(app) {
       items.push({ owner: owner || null, why, who, no: apexOrderNumber(c), amount: Number(c.amount) || 0, kind: c.kind });
     }
     // Talabat cancellations of this branch that never reached Apex.
-    for (const x of known) if (x.source !== 'apex' && x.apexNo == null && sameBranch(x.branch || x.store, branch))
-      items.push({ owner: x.final || null, why: (x.why[0] || x.reason || '') + ' (مش على Apex)', who: x.user || null,
-        no: (x.source === 'site' ? 'الموقع ' : 'طلبات ') + (x.code || x.ref), amount: Number(x.amount) || 0, platformOnly: true });
+    // They were never cooked nor sent: listed apart with Talabat's own words, not counted on anyone in the percentages.
+    const before = known.filter(x => x.source === 'talabat' && x.apexNo == null && sameBranch(x.branch || x.store, branch));
     const lines = String(text).split('\n');
     const cut = lines.indexOf(''), head = cut < 0 ? lines : lines.slice(0, cut);
     const tail = lines.filter(l => /^(🔚|🗑️)/.test(l));
@@ -167,7 +172,7 @@ function setup(app) {
     const section = (groups, withWho) => {
       const out = [];
       for (const [key, title] of groups) {
-        const g = items.filter(i => (i.owner || null) === key && (withWho || (!i.platformOnly && i.no)));
+        const g = items.filter(i => (i.owner || null) === key && (withWho || i.no));
         if (!g.length) continue;
         const amt = g.reduce((a, i) => a + i.amount, 0);
         out.push('', title + ': ' + g.length + (all ? ' — ' + Math.round(1000 * g.length / all) / 10 + '%' : '') + (amt > 0 ? ' | ' + Math.round(amt) + ' ج' : ''));
@@ -179,8 +184,15 @@ function setup(app) {
       return out;
     };
     const mine = section(BRANCH_GROUPS, false), center = section(CENTER_GROUPS, true);
-    for (const i of items.filter(x => x.platformOnly && BRANCH_GROUPS.some(([owner]) => owner === x.owner)))
-      center.push('• ' + i.no + ' — ' + i.why);
+    if (before.length) {
+      const amt = before.reduce((n, x) => n + (Number(x.amount) || 0), 0), said = { customer: 'العميل', branch: 'المطعم', pilot: 'طيار طلبات', platform: 'طلبات' };
+      center.push('', '📱 اتلغوا على طلبات قبل ما ينزلوا على Apex: ' + before.length + (amt > 0 ? ' | ' + Math.round(amt) + ' ج' : ''));
+      for (const x of before.slice(0, 12)) {
+        const reason = String(x.reason || '').split(' — ').pop(), on = x.confirmed ? OWNERS[x.confirmed.owner] : said[x.final];
+        center.push('• طلبات ' + (x.code || x.ref) + ' — ' + [reason ? 'السبب: ' + reason : 'طلبات مش كاتبة سبب', on ? 'على ' + on : null, x.why.find(w => /مانزلش على Apex/.test(w))?.replace(' ومانزلش على Apex', '')].filter(Boolean).join('، ') + (x.amount > 0 ? ' | ' + Math.round(x.amount) + ' ج' : ''));
+      }
+      if (before.length > 12) center.push('• و' + (before.length - 12) + ' كمان');
+    }
     const out = [...head, ...(mine.length ? mine : ['', '✅ مفيش إلغاءات على الفرع'])];
     if (tail.length) out.push('', ...tail);
     const branchName = (head[0] || '').replace(/^📊 التقرير الختامي — /, '').trim() || branch || '';
