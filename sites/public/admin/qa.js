@@ -79,27 +79,79 @@ window.MarsadQa = function MarsadQa(ctx) {
     } catch (x) { showError(x); }
   }
 
-  // The old sheet: «تقييم QA» from row 4 — date, name, number, time, type, the 11 items, …, notes (column U).
+  // The sheet «تقييم QA», sent by day so that a day is never cut between two parts.
   async function importSheet(file) {
     const msg = t => { $('qaImportMsg').textContent = t; };
     try {
       msg('بيقرا الملف…');
-      const rows = await window.MarsadXlsxRead.rows(file, 'تقييم QA');
-      const asDay = v => typeof v === 'number' ? new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null;
-      const asTime = v => { if (typeof v === 'number') { const m = Math.round((v % 1) * 1440); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); } const m = /(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
-      const list = rows.map((r, i) => ({ row: i + 1, day: asDay(r[0]), name: r[1], phone: r[2], time: asTime(r[3]), type: r[4], scores: r.slice(5, 16).map(v => v === '' || v == null ? null : v), notes: r[20] }))
-        .filter(x => x.day && x.name && x.scores.some(v => v != null));
+      const list = window.MarsadQaRows(await window.MarsadXlsxRead.rows(file, 'تقييم QA')).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.row - b.row);
       if (!list.length) return msg('مالقيتش تقييمات في شيت «تقييم QA»');
-      let added = 0, skipped = 0; const unmatched = new Map();
-      for (let i = 0; i < list.length; i += 400) {
-        msg('بينقل ' + Math.min(i + 400, list.length) + ' من ' + list.length + '…');
-        const r = await api('/api/qa/import', { method: 'POST', body: { rows: list.slice(i, i + 400) }, timeout: 60000 });
-        added += r.added; skipped += r.skipped; for (const u of r.unmatched) unmatched.set(u.name, (unmatched.get(u.name) || 0) + u.n);
+      let added = 0, skipped = 0, bad = 0; const unmatched = new Map();
+      for (let i = 0; i < list.length;) {
+        let end = Math.min(i + 400, list.length);
+        if (end < list.length) { let e = end; while (e > i && list[e].day === list[e - 1].day) e--; if (e > i) end = e; }
+        msg('بينقل ' + end + ' من ' + list.length + '…');
+        const r = await api('/api/qa/import', { method: 'POST', body: { rows: list.slice(i, end) }, timeout: 60000 });
+        added += r.added; skipped += r.skipped; bad += r.bad || 0; for (const u of r.unmatched) unmatched.set(u.name, (unmatched.get(u.name) || 0) + u.n);
+        i = end;
       }
-      msg('اتنقل ' + added + ' تقييم' + (skipped ? ' (' + skipped + ' كانوا متنقلين قبل كده)' : '') + (unmatched.size ? ' · أسامي مش موجودة في الموظفين (اتحفظت باسمها): ' + [...unmatched].map(([n, k]) => n + ' ' + k).join('، ') : ''));
+      msg('اتنقل ' + added + ' تقييم' + (skipped ? ' (' + skipped + ' كانوا متنقلين قبل كده)' : '') + (bad ? ' · ' + bad + ' ماتنقلوش: درجة أكبر من حدها' : '') + (unmatched.size ? ' · أسامي مش موجودة في الموظفين (اتحفظت باسمها): ' + [...unmatched].map(([n, k]) => n + ' ' + k).join('، ') : ''));
       await render();
     } catch (x) { msg(''); showError(x); }
   }
+
+  // Evaluations that went in twice, rows with no mark, and names not linked to an employee: read only when asked.
+  async function review() {
+    const box = $('qaReview');
+    try {
+      box.replaceChildren(h('p', { className: 'muted', textContent: 'بيراجع…' }));
+      const d = await api('/api/qa/review', { timeout: 60000 }), parts = [];
+      const group = (what, title, list, ask) => {
+        parts.push(h('h3', { textContent: title + ': ' + list.length }));
+        if (!list.length) return;
+        const id = 'qaReview-' + what;
+        parts.push(h('div', { id }), h('div', { className: 'inline' }, h('button', { type: 'button', className: 'danger', textContent: 'مسح ' + list.length, onclick: async () => {
+          if (!confirm(ask)) return;
+          try { const r = await api('/api/qa/clean', { method: 'POST', body: { what, count: list.length }, timeout: 60000 }); $('qaImportMsg').textContent = 'اتمسح ' + r.removed; await review(); await render(); } catch (x) { showError(x); }
+        } })));
+        later.push(() => table(id, [{ title: 'اليوم', get: e => e.day }, { title: 'الموظف', get: e => e.employee }, { title: 'الرقم', get: e => e.phone || '—' }, { title: 'الوقت', get: e => e.time || '—' }, { title: 'النسبة', get: e => e.pct, show: e => pct(e.pct), type: 'number' }, { title: 'ملاحظات', get: e => e.notes || '', cls: () => 'wrap' }], list, { pageSize: 10 }));
+      };
+      const later = [];
+      group('duplicates', 'تقييمات متسجلة مرتين', d.duplicates, 'مسح ' + d.duplicates.length + ' نسخة مكررة؟ النسخة الأولى من كل تقييم بتفضل.');
+      group('zeros', 'سطور صفر اتقرت بأعمدة غلط (من غير نوع ولا ملاحظات)', d.zeros, 'مسح ' + d.zeros.length + ' سطر صفر من غير نوع ولا ملاحظات؟ الأصفار اللي المقيم كاتبها بتفضل.');
+      parts.push(h('h3', { textContent: 'أسامي من الشيت مش مربوطة بموظف: ' + d.names.length }));
+      for (const n of d.names) {
+        const pick = h('select', { ariaLabel: 'الموظف' }, h('option', { value: '', textContent: 'اختار الموظف' }), ...d.employees.map(e => h('option', { value: e.id, textContent: e.name })));
+        parts.push(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: n.name + ' — ' + n.n + ' تقييم · آخرهم ' + n.last }), pick, h('button', { type: 'button', className: 'ghost small', textContent: 'اربط', onclick: async () => {
+          if (!pick.value || !confirm('ربط «' + n.name + '» بـ «' + pick.selectedOptions[0].textContent + '»؟')) return;
+          try { const r = await api('/api/qa/name', { method: 'POST', body: { name: n.name, employeeId: Number(pick.value) } }); $('qaImportMsg').textContent = 'اتربط ' + r.linked + ' تقييم بـ ' + r.employee; await review(); await render(); } catch (x) { showError(x); }
+        } })));
+      }
+      box.replaceChildren(...parts); for (const f of later) f();
+    } catch (x) { box.replaceChildren(); showError(x); }
+  }
+  $('qaReviewBtn').onclick = review;
   $('qaFile').onchange = e => { const f = e.target.files?.[0]; if (f) importSheet(f); e.target.value = ''; };
   return { render };
+};
+
+// The rows of the QA sheet, by its header line. The first form had the number, the time and the type in columns of their
+// own; since 2026-12 one column («بيانات المكالمه») holds the call type or the whole recording text (Number, Queue, Start…).
+window.MarsadQaRows = rows => {
+  const flat = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const head = rows.findIndex(r => r?.some(c => /^الافتتاح/.test(flat(c)))), titles = head < 0 ? [] : Array.from(rows[head], flat);
+  const first = head < 0 ? 5 : titles.findIndex(c => /^الافتتاح/.test(c)), one = first === 3;
+  const noteAt = titles.findIndex(c => /ملاحظات/.test(c)), notes = noteAt > first ? noteAt : one ? 17 : 20;
+  const asDay = v => typeof v === 'number' ? new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null;
+  const asTime = v => { if (typeof v === 'number') { const m = Math.round((v % 1) * 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); } const m = /(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
+  const call = v => {
+    const t = String(v ?? ''), get = re => re.exec(t)?.[1]?.trim() || null, queue = get(/Queue:(.*)/), phone = get(/Number:\s*([+\d]+)/);
+    if (!queue && !phone) return { phone: null, time: null, type: v };
+    return { phone, time: asTime(get(/Start:\s*(\d{1,2}:\d{2})/)), type: /Compl/i.test(queue) ? 'شكوى' : /Follow/i.test(queue) ? 'استفسار' : /Order/i.test(queue) ? 'اوردر' : null };
+  };
+  return rows.map((r, i) => {
+    const scores = Array.from({ length: 11 }, (_, k) => { const v = r[first + k]; return v === '' || v == null ? null : v; }), any = scores.some(v => v != null);
+    // An item left empty in a scored row is a zero in the sheet's own total; the 11th is empty in the old form out of 100.
+    return { row: i + 1, day: asDay(r[0]), name: r[1], ...(one ? call(r[2]) : { phone: r[2], time: asTime(r[3]), type: r[4] }), scores: scores.map((v, k) => v == null && any && k < 10 ? 0 : v), notes: r[notes], any };
+  }).filter(x => x.day && x.name && x.any && !/^الافتتاح/.test(flat(x.scores[0]))).map(({ any, ...x }) => x);
 };

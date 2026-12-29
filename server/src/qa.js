@@ -141,15 +141,24 @@ function setup(app) {
     return { ok: true };
   });
 
-  // The old sheet, sent by the admin page in parts (the browser reads the Excel file). Each row once (same day,
-  // name, number and time); a name not found among the employees is kept by its name and reported back.
+  // Karim 12-29: the sheet writes some employees by another name («اماني احمد»); a name he linked once stays linked.
+  const linkedNames = async () => { try { return JSON.parse((await db.prepare("SELECT value FROM settings WHERE key = 'qa_names'").get())?.value || '{}') || {}; } catch { return {}; } };
+  const setting = (key, value) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, JSON.stringify(value));
+  // What makes two rows of the sheet the same evaluation: the call itself (number and time) when it is written, else the
+  // employee with the marks and the notes. Never the row number: a sheet that grew a line above is still the same sheet.
+  const sameAs = (day, name, phone, time, scores, notes) => phone && time ? day + '|' + phone + '@' + time
+    : [day, normName(name), FORM.map((_, i) => scores[i] ?? (i < 10 ? 0 : '')).join(','), String(notes || '').replace(/\s+/g, ' ').trim()].join('|');
+
+  // The sheet, sent by the admin page in parts (the browser reads the Excel file; a day is never cut between two parts).
+  // An evaluation already in the Marsad is not added again, however often the sheet is sent; a name not found among the
+  // employees is kept by its name and reported back.
   app.route('POST', '/api/qa/import', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
     const list = Array.isArray(ctx.body?.rows) ? ctx.body.rows.slice(0, 500) : [];
-    const emps = await db.prepare('SELECT id, name FROM employees').all(), byName = new Map();
+    const emps = await db.prepare('SELECT id, name FROM employees').all(), byName = new Map(), byId = new Map(emps.map(e => [e.id, e])), alias = await linkedNames();
     for (const e of emps) { const n = normName(e.name); if (!byName.has(n)) byName.set(n, e); }
-    const find = n => { const k = normName(n); if (byName.has(k)) return byName.get(k); const two = k.split(' ').slice(0, 2).join(' '); return [...byName].find(([x]) => x.split(' ').slice(0, 2).join(' ') === two)?.[1] || null; };
-    const writes = [], unmatched = new Map(); let bad = 0;
+    const find = n => { const k = normName(n); if (byName.has(k)) return byName.get(k); if (byId.has(alias[k])) return byId.get(alias[k]); const two = k.split(' ').slice(0, 2).join(' '); return [...byName].find(([x]) => x.split(' ').slice(0, 2).join(' ') === two)?.[1] || null; };
+    const writes = [], unmatched = new Map(), rows = []; let bad = 0;
     for (const x of list) {
       const day = String(x.day || ''), name = String(x.name || '').replace(/\s+/g, ' ').trim();
       if (!validDate(day) || !name) { bad++; continue; }
@@ -157,13 +166,59 @@ function setup(app) {
       let s; try { s = scoreOf(scores); } catch { s = null; } if (!s) { bad++; continue; }
       const e = find(name); if (!e) unmatched.set(name, (unmatched.get(name) || 0) + 1);
       const ph = String(x.phone ?? '').replace(/\D/g, '').slice(0, 20), phone = (/^1\d{9}$/.test(ph) ? '0' + ph : ph) || null, time = /^\d{1,2}:\d{2}/.test(String(x.time || '')) ? String(x.time).slice(0, 5).padStart(5, '0') : null;
+      rows.push({ day, id: e?.id ?? null, name: e?.name || name, phone, time, type: typeOf(x.type), scores, s, notes: String(x.notes || '').trim().slice(0, 1000) || null });
+    }
+    // The days of this part only are read, once (indexed by day).
+    const have = new Map(), days = rows.map(r => r.day).sort();
+    if (days.length) for (const r of await db.prepare("SELECT day, employee_id, employee_name, phone, call_time, scores, notes FROM qa_scores WHERE day BETWEEN ? AND ?").all(days[0], days.at(-1))) {
+      const k = sameAs(r.day, find(r.employee_name)?.name || r.employee_name, r.phone, r.call_time, JSON.parse(r.scores || '[]'), r.notes); have.set(k, (have.get(k) || 0) + 1);
+    }
+    const seen = new Map();
+    for (const r of rows) {
+      const k = sameAs(r.day, r.name, r.phone, r.time, r.scores, r.notes), n = (seen.get(k) || 0) + 1; seen.set(k, n);
+      if (n <= (have.get(k) || 0)) continue;
       writes.push(db.prepare('INSERT OR IGNORE INTO qa_scores (day, employee_id, employee_name, phone, call_time, call_type, call_key, scores, total, max_total, pct, notes, evaluator, source, ext_key, created_at) VALUES (?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?)')
-        .bind(day, e?.id ?? null, e?.name || name, phone, time, typeOf(x.type), JSON.stringify(scores), s.total, s.max, s.pct, String(x.notes || '').trim().slice(0, 1000) || null, 'الشيت', 'import', 'x|' + day + '|' + normName(name) + '|' + (phone || '') + '|' + (time || '') + '|' + (x.row ?? ''), ctx.now));
+        .bind(r.day, r.id, r.name, r.phone, r.time, r.type, JSON.stringify(r.scores), r.s.total, r.s.max, r.s.pct, r.notes, 'الشيت', 'import', 's|' + k + '|' + n, ctx.now));
     }
     let added = 0;
     for (let i = 0; i < writes.length; i += 100) for (const r of await db.batch(writes.slice(i, i + 100))) added += r?.changes || 0;
     if (added) await app.audit('qa_import', null, { actor: who.name, added });
-    return { ok: true, added, skipped: writes.length - added, bad, unmatched: [...unmatched].map(([name, n]) => ({ name, n })) };
+    return { ok: true, added, skipped: rows.length - added, bad, unmatched: [...unmatched].map(([name, n]) => ({ name, n })) };
+  });
+
+  // Karim 12-29 (the sheet of 12-12 went in twice, 18 minutes apart): the evaluations of one call that came in from two
+  // uploads, and the shadows of the sheet's real zeros (the new form read by the old columns kept only its zero rows, with
+  // no type and no notes; the real zero has both and stays). Shown first; removed only when he presses, and what was
+  // removed is kept in the settings (qa_removed:…).
+  const WASTE = {
+    duplicates: `SELECT id FROM (SELECT id, created_at, MIN(id) OVER w AS first_id, MIN(created_at) OVER w AS first_at FROM qa_scores WHERE source = 'import' AND phone IS NOT NULL AND call_time IS NOT NULL
+      WINDOW w AS (PARTITION BY day, employee_name, phone, call_time, scores, COALESCE(notes, ''))) WHERE id > first_id AND created_at > first_at + 60000 ORDER BY id LIMIT 1000`,
+    zeros: "SELECT id FROM qa_scores WHERE source = 'import' AND total = 0 AND phone IS NULL AND call_type IS NULL AND call_time = '00:00' AND notes IS NULL ORDER BY id LIMIT 1000",
+  };
+  const waste = what => db.prepare('SELECT * FROM qa_scores WHERE id IN (' + WASTE[what] + ') ORDER BY day, id').all();
+  app.route('GET', '/api/qa/review', async ctx => {
+    await app.requireAdmin(ctx, 'admin');
+    const out = {};
+    for (const what of Object.keys(WASTE)) out[what] = (await waste(what)).map(shape);
+    out.names = (await db.prepare("SELECT employee_name AS name, COUNT(*) AS n, MAX(day) AS last FROM qa_scores WHERE employee_id IS NULL GROUP BY employee_name ORDER BY last DESC, n DESC").all());
+    out.employees = await db.prepare('SELECT id, name FROM employees ORDER BY name COLLATE NOCASE').all();
+    return out;
+  });
+  app.route('POST', '/api/qa/clean', async ctx => {
+    const who = await app.requireAdmin(ctx, 'admin'), what = String(ctx.body?.what || '');
+    if (!Object.hasOwn(WASTE, what)) fail(400, 'invalid');
+    const rows = await waste(what);
+    if (!rows.length || rows.length !== Number(ctx.body?.count)) fail(409, 'العدد اتغيّر. راجع القايمة تاني قبل المسح');
+    const r = await db.batch([setting('qa_removed:' + ctx.now + ':' + what, rows), db.prepare('DELETE FROM qa_scores WHERE id IN (' + WASTE[what] + ')').bind()]);
+    await app.audit('qa_score_deleted', null, { actor: who.name, what, count: rows.length });
+    return { ok: true, removed: r[1]?.changes ?? rows.length };
+  });
+  app.route('POST', '/api/qa/name', async ctx => {
+    const who = await app.requireAdmin(ctx, 'admin'), name = String(ctx.body?.name || '').trim();
+    const e = await db.prepare('SELECT id, name FROM employees WHERE id = ?').get(Number(ctx.body?.employeeId)); if (!e || !name) fail(400, 'اختار الموظف');
+    const r = await db.batch([setting('qa_names', { ...await linkedNames(), [normName(name)]: e.id }), db.prepare('UPDATE qa_scores SET employee_id = ?, employee_name = ? WHERE employee_id IS NULL AND employee_name = ?').bind(e.id, e.name, name)]);
+    await app.audit('qa_score', e.id, { actor: who.name, name, linked: r[1]?.changes || 0 });
+    return { ok: true, linked: r[1]?.changes || 0, employee: e.name };
   });
 
   // For the KPI page: each employee's quality score in a period (the sheet's percent; the first form's days too).

@@ -347,9 +347,10 @@
       <details class="panel more"><summary>مكالمات مقترحة للتقييم <span class="muted" id="qaWeek"></span></summary>
         <p class="muted">المرصد بيقترح 5 مكالمات لكل موظف في الأسبوع: المعلّم عليها الأول (شكوى، قصيرة أو طويلة، العميل اتصل تاني، ماطلبش مننا وطلب من طلبات أو الموقع) وبعدين عشوائي. «قيّم» بتملا الموظف والوقت في الفورم.</p>
         <div id="qaCalls"></div></details>
-      <details class="panel more" id="qaImportPanel"><summary>نقل شيت الجودة القديم</summary>
-        <p class="muted">اختار ملف شيت الجودة (QA). كل سطر بيتنقل مرة واحدة، ولو اتنقل تاني مش بيتكرر.</p>
-        <div class="inline"><input type="file" id="qaFile" accept=".xlsx"><span id="qaImportMsg" class="muted"></span></div></details>
+      <details class="panel more" id="qaImportPanel"><summary>رفع شيت الجودة</summary>
+        <p class="muted">اختار ملف شيت الجودة (QA). ارفع الشيت كله زي ما هو كل مرة: اللي متنقل قبل كده مش بيتكرر.</p>
+        <div class="inline"><input type="file" id="qaFile" accept=".xlsx"><span id="qaImportMsg" class="muted"></span></div>
+        <div class="inline"><button type="button" class="ghost" id="qaReviewBtn">راجع المكرر والأسامي</button></div><div id="qaReview"></div></details>
     </section>
     <section id="view-cs" class="view page" hidden>
       <div id="csCards" class="cards"></div>
@@ -678,7 +679,7 @@
 <script src="roster.js?v=1"></script>
 <script src="users.js?v=1"></script>
 <script src="imports.js?v=2"></script>
-<script src="qa.js?v=6"></script>
+<script src="qa.js?v=7"></script>
 <script src="cs.js?v=6"></script>
 <script src="complaints-sheet.js?v=1"></script>
 <script src="reasons.js?v=9"></script>
