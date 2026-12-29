@@ -58,7 +58,8 @@ function perHour(list) {
 
 const met = (targets, k, v) => { const t = targets[k]; if (!t || v == null) return null; return !(t.max != null && v > t.max) && !(t.min != null && v < t.min); };
 const shareMet = list => { const l = list.filter(x => x != null); return l.length ? Math.round(l.filter(Boolean).length / l.length * 100) : null; };
-const employeeScore = e => shareMet([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
+// Less than two hours in the period says nothing (12-29: 1.1 hours without a call was 100% and first).
+const employeeScore = e => e.workHours != null && e.workHours < 2 ? null : shareMet([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
   ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]].map(([k, v]) => met(TARGETS, k, v)));
 
 // Karim 12-24 «تقييم لأداء التيم ليدرز والسوبرفايزر»: half of a leader's work is the team's result, half what they do themselves (answers to
@@ -156,7 +157,7 @@ function setup(app) {
     for (const r of await safe(db.prepare("SELECT decided_by, created_at, decided_at FROM break_requests WHERE decided_by IS NOT NULL AND decided_at BETWEEN ? AND ?").all(w1, w2))) { const s = S(r.decided_by); s.breaks++; s.breakMs += r.decided_at - r.created_at; }
     for (const r of await safe(db.prepare("SELECT decided_by, COUNT(*) n FROM shift_decisions WHERE decided_at BETWEEN ? AND ? GROUP BY decided_by").all(w1, w2))) if (r.decided_by) S(r.decided_by).shiftDecisions += r.n;
     const qa = app.qaRange ? await app.qaRange(from, to) : null;
-    if (qa) for (const [name, n] of qa.supervisors) S(name).qaDone += n;
+    if (qa) for (const [name, n] of qa.supervisors) if (name !== 'الشيت') S(name).qaDone += n;   // «الشيت» = the uploaded sheet, not a person
     const weeks = Math.max(1, daysOf(from, to).length / 7);
     return [...by.values()].map(s => ({ name: s.name, approvals: s.approvals, approvalMin: s.approvals ? r1(s.approvalMs / s.approvals / 60000) : null, reviews: s.reviews, reviewMin: s.reviews ? r1(s.reviewMs / s.reviews / 60000) : null,
       breaks: s.breaks, breakReplyMin: s.breaks ? r1(s.breakMs / s.breaks / 60000) : null, qaDone: s.qaDone, qaPerWeek: daysOf(from, to).length >= 7 ? r1(s.qaDone / weeks) : null, shiftDecisions: s.shiftDecisions })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
@@ -184,7 +185,7 @@ function setup(app) {
       const onApex = new Set((await safe(db.prepare("SELECT d.day, json_extract(c.value, '$.tag') tag FROM orders_days d, json_each(d.data, '$.cancels') c WHERE d.day BETWEEN ? AND ? AND json_extract(c.value, '$.kind') = 'طلبات'").all(from, to))).filter(x => x.tag != null).map(x => x.day + '|' + x.tag));
       for (const r of gone) { const n = onApex.has(r.day + '|' + r.code) && find(r.store); if (n) { const o = out.get(n); o.talabatOrders++; o.talabatCancels++; } }
     }
-    for (const r of await safe(db.prepare("SELECT branch, transfer_at, out_at, scheduled_at FROM site_orders WHERE day BETWEEN ? AND ? AND transfer_at IS NOT NULL AND out_at IS NOT NULL AND out_at > transfer_at").all(from, to))) {
+    for (const r of await safe(db.prepare("SELECT branch, transfer_at, out_at, scheduled_at FROM site_orders WHERE day BETWEEN ? AND ? AND transfer_at IS NOT NULL AND out_at IS NOT NULL AND out_at > transfer_at AND LOWER(TRIM(COALESCE(fulfillment, 'delivery'))) <> 'pickup'").all(from, to))) {
       const n = find(r.branch); if (!n) continue; const o = out.get(n); o.siteOut += Math.max(0, r.out_at - prepStart(r.transfer_at, r.scheduled_at)) / 60000; o.siteOutN++;
     }
     for (const r of await safe(db.prepare('SELECT branch, kind, COUNT(*) n FROM bot_cases WHERE day BETWEEN ? AND ? AND parent_id IS NULL GROUP BY branch, kind').all(from, to))) {

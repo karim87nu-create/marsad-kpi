@@ -459,6 +459,7 @@ function parseHistory(html, date) {
   if (di < 0 || rows.some(r => r[di] !== date)) throw Error('تاريخ السجل لا يطابق المطلوب' + info);
   return { header, rows, count };
 }
+const historyGapTries = {};
 let historyBusy = false, liveBusy = false, lastHistoryRun = 0, historyRetry = false;
 async function collectHistory() {
   if (historyBusy || !(await store.get(COLLECTOR, null))) return;
@@ -471,8 +472,8 @@ async function collectHistory() {
     if (!from || from > yesterday) from = yesterday;
     const weekAgo = cairoDate(Date.now() - 7 * 86400000); if (from < weekAgo) from = weekAgo;
     const dates = []; for (let d = from; d <= today; d = nextDate(d)) dates.push(d);
-    const done = [];
-    for (const date of dates) {
+    const done = []; let missing = [];
+    const pull = async date => {
       let got = null, source = 'new';
       if (newSiteUp()) {
         try { got = await historyFromNewSite(date); } catch (e) { newSiteDown(e); }
@@ -484,11 +485,18 @@ async function collectHistory() {
         got = parseHistory(html, date);
       }
       const { header, rows, count } = got;
-      await collectorPost({ rows: [header, ...rows], expectedCount: count, reportDate: date });
+      const said = await collectorPost({ rows: [header, ...rows], expectedCount: count, reportDate: date });
+      if (Array.isArray(said?.missing)) missing = said.missing;
       setState({ historySource: source });
       done.push(date + ': ' + rows.length);
-      if (date < today) await store.set(HISTORY_NEXT, nextDate(date));
       setState({ lastHistory: new Date().toISOString(), historyError: null, historyDays: done, message: 'السجل محدث — ' + done.join(' · ') + ' مكالمة' });
+    };
+    for (const date of dates) { await pull(date); if (date < today) await store.set(HISTORY_NEXT, nextDate(date)); }
+    // Karim 12-29: dates Marsad says were never read to their end (12-28 stayed at 6:18 PM after the connector was linked again): newest first, two tries each.
+    for (const date of [...missing].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < today && !dates.includes(d)).sort().reverse().slice(0, 6)) {
+      if ((historyGapTries[date] || 0) >= 2) continue;
+      historyGapTries[date] = (historyGapTries[date] || 0) + 1;
+      try { await pull(date); } catch {}
     }
     historyRetry = false;
   } catch (e) {

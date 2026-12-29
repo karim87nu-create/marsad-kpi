@@ -17,7 +17,7 @@ window.MarsadForecast = function MarsadForecast(ctx) {
         kpi('الاتجاه', Math.round((d.trend - 1) * 100) + '%', 'info', 'آخر 7 أيام مقارنة بالـ 7 اللي قبلهم'),
         kpi('متوسط المكالمة', d.aht + ' ث', 'info', 'شامل 15 ث بعد المكالمة'),
         ...(d.errorPct != null ? [kpi('خطأ التوقع', n1(d.errorPct) + '%', d.errorPct <= 20 ? 'ok' : 'warn', 'الفرق بين المتوقع واللي جه')] : []));
-      $('fcShort').textContent = d.shortSlots.length ? 'ناقص موظفين في: ' + d.shortSlots.join('، ') : 'الجدول مغطي الاحتياج في كل الأوقات.';
+      $('fcShort').textContent = !d.totals.rosteredHours ? 'جدول المواعيد لليوم ده مش متسجل، فمش ممكن نعرف الناقص. سجّله من «جدول المواعيد».' : d.shortSlots.length ? 'ناقص موظفين في: ' + d.shortSlots.join('، ') : 'الجدول مغطي الاحتياج في كل الأوقات.';
       table('fcTable', [
         { title: 'الوقت', get: r => r.label },
         { title: 'مكالمات متوقعة', get: r => r.calls, show: r => n1(r.calls), type: 'number' },

@@ -1,4 +1,4 @@
-import { RULES, businessDay, dayWindow, validDate, addDays, iso, cairoToUtc, parseDate } from './time.js';
+import { RULES, businessDay, dayWindow, validDate, addDays, iso, cairoToUtc, cairoParts, parseDate } from './time.js';
 import { sha256, randomToken } from './security.js';
 import * as A from './arabicss.js';
 import { advanceWaitState, unpackWaitState, waitsForDay } from './queue-wait.js';
@@ -97,12 +97,27 @@ function setup(app) {
     return value;
   }
   app.dayHistory = dayHistory;
+  // Karim 12-29: the calendar dates whose call log was never read after they ended (the supervisor's PC was closed, or its connector was linked anew
+  // and forgot where it stopped). until = when the date was last read, null = never. The numbers of these days are lower than the truth.
+  async function logGaps(from, to, now) {
+    const today = cairoDateOf(now), rows = new Map((await db.prepare('SELECT date, MAX(imported_at) t FROM history_reports WHERE date BETWEEN ? AND ? GROUP BY date').all(from, to)).map(r => [r.date, r.t])), out = [];
+    for (let d = from, i = 0; d <= to && d < today && i < 70; d = addDays(d, 1), i++) { const t = rows.get(d) ?? null, end = cairoToUtc(...parseDate(addDays(d, 1)), 0); if (t == null || t < end) out.push({ day: d, until: t == null ? null : iso(t) }); }
+    return out;
+  }
+  app.logGaps = logGaps;
+  app.route('GET', '/api/log-gaps', async ctx => {
+    await app.requireAdmin(ctx);
+    const to = validDate(String(ctx.query.to || '')) ? ctx.query.to : businessDay(ctx.now), from = validDate(String(ctx.query.from || '')) && ctx.query.from <= to ? ctx.query.from : to;
+    const first = (await db.prepare('SELECT MIN(date) d FROM history_reports').get())?.d;
+    return { gaps: first ? await logGaps(from < first ? first : from, to, ctx.now) : [], serverNow: iso(ctx.now) };
+  });
 
   // ---------- live snapshots ----------
   const latestLive = () => db.prepare('SELECT * FROM live_snapshots ORDER BY observed_at DESC, id DESC LIMIT 1').get();
   app.latestLive = latestLive;
 
   // Karim 12-12: the queues' available / waiting counts as Arabicss shows them. One small row, written only when it changes.
+  const cairoDateOf = ms => { const p = cairoParts(ms); return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0'); };
   let lastQueuesJson = '';
   async function saveQueues(q, now) {
     if (!q || typeof q !== 'object') return;
@@ -250,7 +265,9 @@ function setup(app) {
     if (!Array.isArray(header) || rows.some(r => !Array.isArray(r) || r.length !== header.length)) fail(400, 'invalid_report');
     if (Number(b.expectedCount) !== rows.length) fail(400, 'report_count_mismatch');
     const stored = await storeReport(b.reportDate, header.map(String), rows.map(r => r.map(v => String(v ?? ''))), { source: 'collector', verified: true, expected: rows.length, now: ctx.now });
-    return { ok: true, ...stored };
+    // The dates of the last days it never finished: the supervisor's PC reads them too (its own place is lost when the connector is linked again).
+    const missing = b.reportDate === cairoDateOf(ctx.now) ? (await logGaps(addDays(b.reportDate, -5), b.reportDate, ctx.now).catch(() => [])).map(g => g.day) : [];
+    return { ok: true, ...stored, ...(missing.length ? { missing } : {}) };
   }, { raw: true, limit: 8 * 1024 * 1024 });
 
   async function importWorkbook(ctx) {

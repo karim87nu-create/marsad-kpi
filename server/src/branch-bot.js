@@ -231,10 +231,10 @@ function setup(app) {
   // Supervisors (admin page): approvals, messages to answer, and the day's review.
   app.route('GET', '/api/bot', async ctx => {
     await app.requireAdmin(ctx, 'read');
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now), to = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.query.to || '')) && ctx.query.to > day ? ctx.query.to : day;
     const open = await db.prepare("SELECT * FROM bot_cases WHERE needs IN ('approval','review') AND state IN ('open','claimed') ORDER BY id").all();
-    const cases = await db.prepare('SELECT * FROM bot_cases WHERE day = ? ORDER BY id DESC LIMIT 300').all(day);
-    const answers = await db.prepare('SELECT * FROM bot_log WHERE day = ? ORDER BY id DESC LIMIT 300').all(day);
+    const cases = await db.prepare('SELECT * FROM bot_cases WHERE day BETWEEN ? AND ? ORDER BY id DESC LIMIT 300').all(day, to);
+    const answers = await db.prepare('SELECT * FROM bot_log WHERE day BETWEEN ? AND ? ORDER BY id DESC LIMIT 300').all(day, to);
     const groups = await app.telegramBranchGroups?.() || {}, on = await enabledBranches();
     return { day, open: await Promise.all(open.map(k => withOrder(k, ctx.now))), cases: cases.map(caseOut),
       answers: answers.map(a => ({ at: iso(a.at), branch: a.branch, kind: a.kind, kindLabel: KINDS[a.kind]?.label || a.kind, asked: a.asked, answer: a.answer, caseId: a.case_id })),

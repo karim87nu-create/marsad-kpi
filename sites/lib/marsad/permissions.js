@@ -37,7 +37,7 @@ const MAP = [
   [/^\/api\/(call-reasons\/(import|setting)|ops-settings|backup|migrate|import-old|system|telegram|data-quality)(\/|$)/, 'settings'],
   [/^\/api\/admin-access(\/|$)/, 'users'],
   [/^\/api\/employees(\/|$)/, 'users'],
-  [/^\/api\/(day|daily|trend|kpi|history|agent-day|forecast|insights-day|ivr-drops|link-day|recon-day|customer-story|follow-day|queue-state|unanswered-day|trace-day|trace-raw|arabicss-page|saved-reports|reports|learned|call-reasons|me\/kpi)(\/|$)/, 'reports'],
+  [/^\/api\/(day|daily|trend|kpi|history|agent-day|forecast|insights-day|ivr-drops|link-day|recon-day|customer-story|follow-day|queue-state|unanswered-day|log-gaps|trace-day|trace-raw|arabicss-page|saved-reports|reports|learned|call-reasons|me\/kpi)(\/|$)/, 'reports'],
   [/^\/api\/roster(\/|$)/, 'roster'],
   [/^\/api\/(shifts|call-assignments|attendance|punches)(\/|$)/, 'attendance'],
   [/^\/api\/break-requests(\/|$)/, 'breaks'],

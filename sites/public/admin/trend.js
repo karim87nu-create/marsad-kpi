@@ -46,7 +46,7 @@ window.MarsadTrend = function MarsadTrend(ctx) {
       const lastV = have.length ? have[have.length - 1].v : null, inT = have.filter(p => (t.min == null || p.v >= t.min) && (t.max == null || p.v <= t.max)).length;
       const goal = goalText(t);
       return h('article', { className: 'panel tr-card' }, h('div', { className: 'tr-head' }, h('span', { className: 'tr-label', textContent: t.label }),
-        h('b', { className: 'tr-last', textContent: withUnit(lastV, t.unit) })),
+        h('b', { className: 'tr-last', textContent: withUnit(lastV, t.unit) }), ...(have.length && have[have.length - 1].day !== d.to ? [h('small', { className: 'muted', textContent: 'آخر رقم يوم ' + have[have.length - 1].day.slice(5) })] : [])),
         h('small', { className: 'muted', textContent: 'الهدف ' + goal + (have.length ? ' · في الهدف ' + inT + ' من ' + have.length + ' يوم' : '') }), chart(t, pts));
     }));
   }

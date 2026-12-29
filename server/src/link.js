@@ -35,7 +35,7 @@ export function linkDay({ traces = [], orders = [], complaints = [], missed = []
     }
   }
   const alerts = [];
-  for (const r of repeat) if (r.calls >= repeatAlert) alerts.push({ kind: 'repeat', text: 'عميل اتصل ' + r.calls + ' مرات' + (r.abandoned ? ' (منهم ' + r.abandoned + ' فاتت)' : '') + (r.complaint ? ' وعنده شكوى' : '') + (r.onlineOrder ? ' وعنده أوردر أونلاين (' + r.onlineOrder + ')' : ''), at: r.lastAt });
+  for (const r of repeat) if (r.calls >= repeatAlert) alerts.push({ kind: 'repeat', phone: r.phone || null, text: 'عميل اتصل ' + r.calls + ' مرات' + (r.abandoned ? ' (منهم ' + r.abandoned + ' فاتت)' : '') + (r.complaint ? ' وعنده شكوى' : '') + (r.onlineOrder ? ' وعنده أوردر أونلاين (' + r.onlineOrder + ')' : ''), at: r.lastAt });
   repeat.sort((a, b) => b.calls - a.calls || (b.complaint ? 1 : 0) - (a.complaint ? 1 : 0));
   return { ...day, alerts, agents: [...agents.values()].map(({ qaSum, ...a }) => ({ ...a, qaPct: a.evaluated ? Math.round(qaSum / a.evaluated * 10) / 10 : null })).sort((a, b) => b.answered - a.answered), repeat: repeat.slice(0, 50), repeatTruncated: repeat.length > 50 };
 }

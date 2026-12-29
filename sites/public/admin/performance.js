@@ -39,8 +39,8 @@ window.MarsadPerformance = function ({ api, h, $, kpi, state, table, exportSheet
   const empCols = [
     named('الموظف'), numeric('المكالمات', 'calls'), numeric('متوسط المكالمة (ث)', 'meanCall'), numeric('متوسط الانتظار (ث)', 'avgAnswerWait'),
     percent('تحويل الطلبات', 'conversionPct'), numeric('أوردرات سجّلها', 'entered'), percent('FCR', 'fcrPct'),
-    numeric('فائتة ممكن يلحقها', 'missedMine'), percent('الالتزام', 'adherencePct'), numeric('تأخير (د)', 'lateMinutes'),
-    numeric('أيام الغياب', 'absentDays'), numeric('البريك (د/يوم)', 'breakPerDay'), percent('الجودة', 'qaScore'), numeric('عينات الجودة', 'qaCount'),
+    numeric('فائتة ممكن يلحقها', 'missedMine'), percent('الالتزام', 'adherencePct'), col('تأخير (د)', r => r.rosterDays ? r.lateMinutes : null, 'number', n),
+    col('أيام الغياب', r => r.rosterDays ? r.absentDays : null, 'number', n), numeric('البريك (د/يوم)', 'breakPerDay'), percent('الجودة', 'qaScore'), numeric('عينات الجودة', 'qaCount'),
   ];
   const supCols = [
     named('المشرف'), numeric('متوسط انتظار الموافقة (د)', 'approvalMin'), numeric('متوسط مراجعة الأوردر (د)', 'reviewMin'),

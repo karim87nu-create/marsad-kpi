@@ -295,7 +295,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     if (my !== tk.renderCustomers) return;
     recordingsRoot = d.recordingsRoot || null;
     note.textContent = d.calls ? 'الربط بيتم برقم العميل. الرقم بيظهر للمكالمات اللي اتسحبت بعد آخر تحديث للإضافة، وغيرها بيظهر بكود بس. الأوردرات هنا أوردرات الموقع وطلبات اللي عدّت على التحويل؛ أوردرات التليفون اللي بتتكتب في Apex مش بتوصل لمرصد.' : 'لسه مفيش تتبع متسحوب لليوم ده، فمفيش ربط.';
-    $('linkAlerts').replaceChildren(...d.alerts.map(a => { const p = document.createElement('p'); p.append(pill('تنبيه', 'warn'), ' ' + a.text); return p; }));
+    $('linkAlerts').replaceChildren(...d.alerts.map(a => { const p = document.createElement('p'); p.append(pill('تنبيه', 'warn'), ' ' + a.text + ' '); if (a.phone) p.append(phoneCell(a.phone)); return p; }));
     $('linkCards').replaceChildren(kpi('عملاء اتصلوا', number.format(d.customers)), kpi('اتصلوا أكتر من مرة', number.format(d.repeatCustomers), d.repeatCustomers ? 'warn' : 'good'),
       kpi('عندهم أوردر أونلاين', number.format(d.onlineOrderCustomers), '', number.format(d.callsFromOnlineOrderCustomers) + ' مكالمة'),
       kpi('عندهم شكوى', number.format(d.complaintCustomers), d.complaintCustomers ? 'warn' : 'good'),

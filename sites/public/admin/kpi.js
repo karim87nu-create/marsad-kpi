@@ -38,7 +38,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
   const score = list => { const t = list.map(([k, v]) => tone(k, v)).filter(Boolean); return t.length ? Math.round(t.filter(x => x === 'good').length / t.length * 100) : null; };
   const scorePill = s => s == null ? '—' : pill(s + '%', s >= 80 ? 'ok' : s >= 50 ? 'warn' : 'bad');
 
-  const empScore = e => score([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
+  const empScore = e => e.workHours != null && e.workHours < 2 ? null : score([['occupancy', e.occupancy], ['breakPerDay', e.breakPerDay], ['callsVsTeam', e.callsVsTeam], ['avgAnswerWait', e.avgAnswerWait], ['conversionPct', (e.convBase ?? e.orderCalls) ? e.conversionPct : null],
     ['fcrPct', e.fcrPct], ['missedMine', e.rosterDays || e.missedMine ? e.missedMine : null], ['adherencePct', e.adherencePct], ['lateDays', e.rosterDays ? e.lateDays : null], ['qaScore', e.qaCount ? e.qaScore : null]]);
   const brScore = b => score([['avgOut', b.avgOut], ['latePct', b.latePct], ['discountPct', b.discountPct], ['cancelPct', b.cancelPct], ['closedHours', b.closedHours], ['talabatCancelPct', b.talabatCancelPct], ['siteOutMin', b.siteOutMin]]);
   const supScore = x => score([['approvalMin', x.approvalMin], ['reviewMin', x.reviewMin], ['breakReplyMin', x.breakReplyMin], ['qaDone', x.qaPerWeek]]);
@@ -83,7 +83,7 @@ window.MarsadKpi = function MarsadKpi(ctx) {
     const pe = new Map(data.before.employees.map(e => [e.id, e])), pb = new Map(data.before.branches.map(b => [b.name, b]));
     const T = data.team, P = data.before.team || {};
 
-    $('kpiPeriod').textContent = 'الفترة ' + data.from + (data.to !== data.from ? ' إلى ' + data.to : '') + ' · مقارنة بـ ' + data.prev.from + (data.prev.to !== data.prev.from ? ' إلى ' + data.prev.to : '');
+    $('kpiPeriod').textContent = 'الفترة ' + data.from + (data.to !== data.from ? ' إلى ' + data.to : '') + (data.before.team ? ' · مقارنة بـ ' + data.prev.from + (data.prev.to !== data.prev.from ? ' إلى ' + data.prev.to : '') : '') + (data.to === ctx.cairoToday() ? ' · النهارده لسه ماخلصش، فالأعداد مش ليوم كامل' : '');
     // The headline: the team and the branches together.
     const all = data.branches.reduce((a, b) => ({ orders: a.orders + b.orders, sales: a.sales + b.sales, late: a.late + b.outLate, cancels: a.cancels + b.cancels, disc: a.disc + b.discounts, out: a.out + (b.avgOut || 0) * b.orders, outN: a.outN + (b.avgOut != null ? b.orders : 0) }), { orders: 0, sales: 0, late: 0, cancels: 0, disc: 0, out: 0, outN: 0 });
     const pall = data.before.branches.reduce((a, b) => ({ orders: a.orders + b.orders, sales: a.sales + b.sales }), { orders: 0, sales: 0 });

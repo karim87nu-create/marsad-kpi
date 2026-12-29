@@ -564,3 +564,5 @@ a.arc-cap{text-decoration:none;color:inherit}
 
 /* The figures of the period before, while the chosen one loads. */
 .view.stale { opacity: .35; pointer-events: none; }
+.warnline{margin:0 0 14px;padding:10px 14px;border:1px solid #b45309;border-radius:10px;background:rgba(180,83,9,.14);line-height:1.7}
+.warnline[hidden]{display:none}

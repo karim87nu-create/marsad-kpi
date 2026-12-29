@@ -888,7 +888,7 @@
     { title: 'المفروض', get: x => x.target, type: 'number' },
     { title: 'Apex قبل التعديل', get: x => x.before, type: 'number' },
     { title: 'الفرق', get: x => x.short ? -x.short : x.unexplained, show: x => x.short > 1 ? pill('Apex أقل بـ ' + x.short, 'bad') : x.unexplained > 1 ? pill('Apex أزيد بـ ' + x.unexplained + ' (اتخصم)', 'warn') : '—', type: 'number' },
-    { title: 'السبب', get: x => x.error ? x.error : x.short > 1 ? 'صنف أو إضافة ناقصة، أو سعر Apex أقل من طلبات' : x.unexplained > 1 ? 'سعر صنف على Apex أعلى من طلبات، أو صنف/حجم غلط' : '', cls: () => 'wrap' },
+    { title: 'السبب', get: x => x.error ? x.error : x.short > 1 ? 'صنف أو إضافة ناقصة، أو سعر Apex أقل من ' + (x.source === 'site' ? 'الموقع' : 'طلبات') : x.unexplained > 1 ? 'سعر صنف على Apex أعلى من ' + (x.source === 'site' ? 'الموقع' : 'طلبات') + '، أو صنف/حجم غلط' : '', cls: () => 'wrap' },
     { title: 'الأصناف', get: x => x.items.map(i => i.qty + '× ' + (i.name || i.no)).join('، '), cls: () => 'wrap' },
     { title: 'سجله', get: x => x.by || '—' }, orderColumn(x => ({ source: x.source, ref: x.ref, day: x.day }))];
   async function renderPriceDiffs() {
@@ -1338,6 +1338,16 @@
       if (ok.length && !canView(lastIn[sec])) lastIn[sec] = ok[0];
     }
   }
+  // Karim 12-29: days whose Arabicss call log stopped early are said above the numbers that count on them.
+  const GAP_VIEWS = ['day', 'team', 'kpi', 'trend', 'missed', 'profile', 'performance'];
+  async function gapNote(view) {
+    const el = $('gapNote'), from = state.day === state.to ? prevRange()[0] : state.day, key = from + '|' + state.to; if (!GAP_VIEWS.includes(view)) { el.hidden = true; return; }
+    let d; try { d = await cached('gaps:' + key, 300000, () => api('/api/log-gaps?from=' + from + '&to=' + state.to)); } catch { return; }
+    if (state.view !== view || state.to !== key.split('|')[1]) return;
+    el.hidden = !d.gaps.length;
+    el.textContent = 'تنبيه: مكالمات أرابيكس مش كاملة — ' + d.gaps.map(g => g.day.slice(8) + '/' + g.day.slice(5, 7) + (g.until ? ' لحد ' + (cairoDay(g.until) === g.day ? '' : 'يوم ') + hm(g.until) : ' ماتسحبتش')).join('، ') + '. أرقام المكالمات في الأيام دي أقل من الحقيقة، والمقارنة بيها مش دقيقة.';
+  }
+  const cairoDay = v => new Date(v).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
   let showTurn = null;
   async function show(view, force = false) {
     view = ALIAS[view] || view;
@@ -1355,7 +1365,7 @@
     for (const c of document.querySelectorAll('[data-range]')) c.classList.toggle('on', rangeOf(c.dataset.range).join() === [state.day, state.to].join());
     $('top').hidden = view === 'now' || view === 'branchesNow' || view === 'transferLive' || view === 'home';
     try { history.replaceState(null, '', '#' + view); } catch {}
-    showError(null);
+    showError(null); gapNote(view).catch(() => {});
     refreshRequests();
     if (view === 'now') return tick();
     if (view === 'home') { AGENTS.renderQueues(); tick(); OR.drawBoard(); OR.refreshBoard().catch(() => {}); TL.refresh().catch(() => {}); }
@@ -1364,7 +1374,7 @@
     // Karim 12-29: while another period loads, the figures still on the page belong to the one before: they are dimmed until the new ones are in.
     const page = $('view-' + view), period = state.day + '|' + state.to, turn = showTurn = {};
     if (page && dated) page.classList.toggle('stale', !!page.dataset.period && page.dataset.period !== period);
-    try { syncStatus(true, 'جارٍ التحميل…'); if (force) cache.delete(rangeKey()); await VIEWS[view][1](); if (turn === showTurn && page && dated) { page.dataset.period = period; page.classList.remove('stale'); } syncStatus(true); } catch (e) { syncStatus(false); showError(e); }
+    try { syncStatus(true, 'جارٍ التحميل…'); if (force) cache.delete(rangeKey()); await VIEWS[view][1](); if (turn === showTurn && page && dated) { page.dataset.period = period; page.classList.remove('stale'); } if (turn === showTurn) syncStatus(true); } catch (e) { if (turn !== showTurn) return; syncStatus(false); showError(e); }
   }
   $('nav').onclick = e => { const v = e.target.closest('[data-view]')?.dataset.view; if (v) show(v); };
   $('reqBell').onclick = () => show('breaks');

@@ -83,13 +83,16 @@ function setup(app) {
 
   async function forecast(day, now) {
     const past = [7, 14, 21, 28].map(k => addDays(day, -k));
-    const calls = await Promise.all(past.map(d => callsBySlot(d, now))), orders = await Promise.all(past.map(ordersBySlot));
+    // Karim 12-29: a day whose log stopped half way is not a sample of how busy a day is. One read for all the days asked.
+    const gone = new Set((await app.logGaps?.(addDays(day < businessDay(now) ? day : businessDay(now), -30), businessDay(now), now).catch(() => []) || []).filter(g => g.until).map(g => g.day));
+    const sample = async d => gone.has(d) ? { n: (await callsBySlot(d, now)).n, total: null, aht: null } : callsBySlot(d, now);
+    const calls = await Promise.all(past.map(sample)), orders = await Promise.all(past.map(ordersBySlot));
     const blend = list => { const len = list[0].n.length, out = new Array(len).fill(0); let wsum = 0;
       list.forEach((x, i) => { if (x.total == null) return; wsum += WEIGHTS[i]; for (let j = 0; j < len; j++) out[j] += x.n[j] * WEIGHTS[i]; });
       return wsum ? out.map(v => v / wsum) : null; };
     // Trend: the last 7 days against the 7 before them (calls), limited to ±20%.
     const ref = businessDay(now) < day ? businessDay(now) : day;
-    const sumDays = async (from, n) => { let s = 0, k = 0; for (const c of await Promise.all(Array.from({ length: n }, (_, i) => callsBySlot(addDays(from, -i), now)))) if (c.total != null) { s += c.total; k++; } return k ? s / k : null; };
+    const sumDays = async (from, n) => { let s = 0, k = 0; for (const c of await Promise.all(Array.from({ length: n }, (_, i) => sample(addDays(from, -i))))) if (c.total != null) { s += c.total; k++; } return k ? s / k : null; };
     const [recent, before] = await Promise.all([sumDays(addDays(ref, -1), 7), sumDays(addDays(ref, -8), 7)]);
     const trend = recent && before ? Math.min(1.2, Math.max(0.8, recent / before)) : 1;
     const ahts = calls.map(c => c.aht).filter(Boolean), aht = (ahts.length ? ahts.reduce((a, b) => a + b, 0) / ahts.length : 120) + TUNE.forecastWrapSec;
