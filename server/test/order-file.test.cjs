@@ -64,6 +64,7 @@ test('order file shows the discount and card story (Karim 12-29)', async () => {
     db.prepare("INSERT INTO talabat_orders (id, day, code, store, status, placed_at, received_at, first_seen, updated_at, total) VALUES ('777',?,'99','الدهان، التجمع الخامس','DELIVERED',?,?,?,?,268)").run(day, at, at, at, at);
     db.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, payload, result) VALUES ('talabat','777',?,'auto_done','المرصد آلي',?,?,?)").run(day, at, payload, result);
     db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ online: [{ no: 7029245, sn: 826, branch: 'التجمع', kind: 'طلبات', at: new Date(at).toISOString(), user: 'MARSAD', amount: 268 }] }), at);
+    db.prepare("INSERT INTO match_profiles (source, ref, data) VALUES ('talabat','777',?)").run(JSON.stringify({ bill: [{ k: 'خصم طلبات', text: 'خصم ممول من قبل Talabat | -100.00' }, { k: 'كوبون', text: 'كوبون WELCOME | -20.00' }] }));
     db.prepare("INSERT INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES ('mark:' || ? || ':7029245:online', 'markRestored', NULL, '🖥️ Apex | ⚠️ أحمد فتح بطاقة العميل لأوردر المرصد 99 وحفظها', ?, ?, 'online')").run(day, at + 600000, at + 600000);
     const f = (await admin('GET', '/api/orders/file?day=' + day + '&source=talabat&ref=777')).body;
     assert.ok(f.discount, 'discount block present');
@@ -78,6 +79,8 @@ test('order file shows the discount and card story (Karim 12-29)', async () => {
     assert.equal(f.discount.card.worth, 50);
     assert.equal(f.discount.card.oneTime, true);
     assert.equal(f.discount.card.next, 'فاضله 25 للأوردر الجاي');
+    assert.ok(Array.isArray(f.discount.lines) && f.discount.lines.length >= 1, 'per-discount lines');
+    assert.ok(f.discount.lines.some(l => l.who === 'platform' && l.amount === 100), JSON.stringify(f.discount.lines));
     assert.ok(f.events.some(e => /فتح بطاقة العميل/.test(e.text) && e.tone === 'warn'), 'card change in the timeline');
   } finally { await t.close(); }
 });

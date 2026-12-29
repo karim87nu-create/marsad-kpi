@@ -8,6 +8,7 @@ import { REASONS } from './reviews.js';
 import { OWNERS } from './cancels.js';
 import { TUNE } from './tune.js';
 import { otherDish } from './items.js';
+import { talabatDiscounts, websiteDiscounts } from './transfer.js';
 
 const MIN = 60000, NEAR = 30 * MIN, TRIP = 10 * MIN;
 const PLATFORM_OWNER = { Customer: 'العميل', Vendor: 'المطعم', Platform: 'طلبات', Transport: 'التوصيل', Rider: 'الطيار' };
@@ -59,6 +60,13 @@ function setup(app) {
     const jp = parseJson(job?.payload, {}) || {}, jr = parseJson(job?.result, {}) || {};
     const cardKey = jr.orderNo != null ? String(jr.orderNo) : apex?.no;
     const cardChanges = cardKey ? await db.prepare("SELECT text, created_at FROM telegram_log WHERE kind = 'markRestored' AND key LIKE ?").all('mark:%:' + cardKey + ':%').catch(() => []) : [];
+    // Karim 12-29: each discount line on the order (coupon/offer), its amount and who funds it (طلبات / المطعم) — the same parse the transfer used.
+    const prof = platform ? parseJson((await db.prepare('SELECT data FROM match_profiles WHERE source = ? AND ref = ?').get(platform, String(platformRef)).catch(() => null))?.data, {}) || {} : {};
+    const rawLines = platform === 'talabat' ? talabatDiscounts(prof.bill || [])
+      : platform === 'site' ? (p => websiteDiscounts(p, p?.method === 'mixed' && Number(p.onlinePaid) > 0.01 && Number(p.due) > 0.01))(prof.payment || null) : [];
+    const discountLines = (rawLines || []).filter(d => Number(d.amount)).map(d => ({
+      text: String(d.text || '').split('|')[0].replace(/[:：]\s*$/, '').trim().slice(0, 60) || 'خصم',
+      amount: Math.round((Number(d.amount) || 0) * 100) / 100, who: d.who || null }));
 
     const events = [], add = (t, text, by, tone) => { if (t) events.push({ at: iso(t), text, by: by || null, tone: tone || null }); };
     if (T) {
@@ -122,6 +130,7 @@ function setup(app) {
         next: jp.apexCustomerBenefit.next || null,
         freeItems: Array.isArray(jp.apexCustomerBenefit.items) ? jp.apexCustomerBenefit.items.length : 0,
       } : null,
+      lines: discountLines,
       auto: job.employee_name === 'المرصد آلي',
     } : null;
     return {

@@ -1770,4 +1770,4 @@ function setup(app) {
   });
 }
 
-export { setup, apexDayClosed, talabatPayment, talabatDiscounts, sitePayment, apexBranchOf, siteLines, rolled };
+export { setup, apexDayClosed, talabatPayment, talabatDiscounts, websiteDiscounts, sitePayment, apexBranchOf, siteLines, rolled };
