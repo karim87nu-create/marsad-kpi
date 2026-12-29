@@ -27,4 +27,5 @@ export const RELEASES = [
   { version: '3.1.100', sha256: '2994555b5589c43e891539b4967755255e7c114df37683a06141d331250589ba', min: '142.0' },
   { version: '3.1.101', sha256: '0e5a71b002c87f3a255da87ace1faecf7d3bdeb9c25ad0d4316686270183a591', min: '142.0' },
   { version: '3.1.102', sha256: 'a4a130c7da847a19d45d0c6317224bbb41e4acd662e13a7350e6ed09c558e418', min: '142.0' },
+  { version: '3.1.103', sha256: 'f9ee4d92c5cb7e8a21535c0d1d908ee2f9766259e8a00682accba0a4ed3cb219', min: '142.0' },
 ];
