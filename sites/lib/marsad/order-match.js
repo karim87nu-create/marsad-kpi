@@ -24,6 +24,8 @@ export function fullerAddress(previous, incoming) {
   if (!next) return previous || '';
   return next.length < before.length && (' ' + before + ' ').includes(' ' + next + ' ') ? previous : incoming;
 }
+// A Talabat order cancelled within minutes of its arrival and never accepted: no rider can have taken it (12-29: gone after 26 seconds, listed as «after loading»).
+export const goneAtOnce = o => { const from = o.received_at || o.placed_at; return !o.picked_up_at && !o.accepted_at && !!from && !!o.cancelled_at && o.cancelled_at - from < 5 * 60000; };
 export const parseJson = (x, fallback = null) => { try { return JSON.parse(x) ?? fallback; } catch { return fallback; } };
 const similar = (a, b) => {
   const x = textKey(a), y = textKey(b); if (!x || !y) return null;

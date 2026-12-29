@@ -71,7 +71,8 @@ export function buildIvrDay(day, byDate, { minSec = 15, answered = [] } = {}) {
   }
   const numbers = [...byNumber.values()].map(e => ({ caller: e.caller, times: e.times, lastAt: e.last.at, time: e.last.time, dur: e.last.dur, kind: e.last.kind, answeredLater: e.answeredLater }))
     .sort((a, b) => b.lastAt - a.lastAt);
-  return { day, total: list.length, counts, followUp: followUp.length, numbers, open: numbers.filter(n => !n.answeredLater).length, minSec };
+  const lost = new Set(numbers.map(n => digits(n.caller))), short = [...new Set(list.filter(x => !x.follow).map(x => digits(x.caller)))].filter(p => p && !lost.has(p));
+  return { day, short, total: list.length, counts, followUp: followUp.length, numbers, open: numbers.filter(n => !n.answeredLater).length, minSec };
 }
 
 export const validIvrDate = validDate;

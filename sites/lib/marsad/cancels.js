@@ -5,6 +5,7 @@
 //   - the pilot (ours or Talabat's), the customer, Talabat, or another reason.
 // A supervisor confirms it or picks another from the admin page; each answer teaches which owner that reason usually
 // means, so the next cancellation with the same reason is suggested from what was answered (2 answers and up).
+import { goneAtOnce } from './order-match.js';
 import { businessDay, iso, validDate } from './time.js';
 import { sameBranch } from './talabat.js';
 import { apexOrderNumber } from './order-identifiers.js';
@@ -78,7 +79,7 @@ function setup(app) {
     for (const o of m.rows) {
       if (o.status !== 'CANCELLED' && o.status !== 'REJECTED') continue;
       const a = m.matches.get(o.id), ev = [];
-      if (!(a && loadedNos.has(String(a.no))) && !o.picked_up_at && (o.accepted_at || a || o.status === 'REJECTED')) continue;
+      if (!(a && loadedNos.has(String(a.no))) && !o.picked_up_at && (o.accepted_at || a || o.status === 'REJECTED' || goneAtOnce(o))) continue;
       if (a) usedApex.add(String(a.no));
       const ownerTxt = String(o.cancel_owner || '').replace(/^Owner:\s*/i, '');
       // Written on Apex by the Marsad: how and when it was entered is no employee's doing.

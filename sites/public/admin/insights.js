@@ -207,7 +207,7 @@ window.MarsadInsights = function MarsadInsights(ctx) {
   let co = { key: '', data: null };
   async function owners(force) {
     const k = state.day + ':' + state.to;
-    if (force || co.key !== k || !co.data) co = { key: k, data: await api('/api/cancels/owners?from=' + state.day + '&to=' + state.to) };
+    if (force || co.key !== k || !co.data) { const mine = co = { key: k, data: api('/api/cancels/owners?from=' + state.day + '&to=' + state.to) }; mine.data.catch(() => { if (co === mine) co = { key: '', data: null }; }); }
     return co.data;
   }
   const OWN_CLS = { employee: 'bad', branch: 'warn', pilot: 'warn', customer: '', platform: 'info', other: '' };
@@ -256,5 +256,5 @@ window.MarsadInsights = function MarsadInsights(ctx) {
     else if (kind === 'sales' && sales) exportRows('المبيعات', salesColumns, sales); else return false;
     return true;
   }
-  return { reviews, judge, counts, cell, reviewColumn, items, renderSales, renderBranch, employeeOrders, renderCancelOwners, exportKind, aliases, canon };
+  return { reviews, judge, counts, cell, reviewColumn, items, renderSales, renderBranch, employeeOrders, renderCancelOwners, owners, exportKind, aliases, canon };
 };

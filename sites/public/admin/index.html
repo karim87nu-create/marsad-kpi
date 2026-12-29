@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مرصد الدهان — الإدارة</title>
 <link rel="preload" href="fonts/plex-arabic-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
 <!-- Icons: drawn in one stroke style (after Lucide, ISC license). -->
@@ -218,14 +218,14 @@
 
     <section id="view-missed" class="view page" hidden>
       <div class="filters">
-        <select id="missedClass" aria-label="نوع المكالمات الفائتة"><option value="">كل الفائتة</option><option value="counted">محتسبة (أكثر من 7 ث)</option><option value="short_exempt">قصيرة — للتوضيح</option><option value="after_hours">خارج ساعات العمل</option></select>
+        <select id="missedClass" aria-label="نوع المكالمات الفائتة"><option value="">كل الفائتة</option><option value="counted">محتسبة (أكثر من 10 ث)</option><option value="short_exempt">قصيرة — للتوضيح</option><option value="after_hours">خارج ساعات العمل</option></select>
         <button class="ghost small" data-export="missed">تصدير Excel</button>
       </div>
       <div id="missedCards" class="cards"></div>
       <p id="missNote" class="muted"></p>
       <div id="missCards" class="cards"></div>
       <article class="panel lost-panel"><div class="lost-head"><h2>مسار كل مكالمة ضايعة</h2>
-        <div class="seg" id="lostFilter" role="group" aria-label="نوع المكالمة"><button type="button" data-k="" class="on">الكل</button><button type="button" data-k="refused">رفض مكالمة</button><button type="button" data-k="hung">رد وقفل على طول</button><button type="button" data-k="missed">فاتت</button><button type="button" data-k="after">برّه ساعات الشغل</button></div></div>
+        <div class="seg" id="lostFilter" role="group" aria-label="نوع المكالمة"><button type="button" data-k="" class="on">الكل</button><button type="button" data-k="refused">رفض أو مردّش</button><button type="button" data-k="hung">رد وقفل على طول</button><button type="button" data-k="missed">فاتت</button><button type="button" data-k="after">برّه ساعات الشغل</button></div></div>
         <p class="muted">دوس على أي مكالمة تشوف مسارها خطوة خطوة: دخلت الطابور، رنّت على مين، حصل إيه، وقفل بعد كام ثانية. المصدر تتبع أرابيكس للمكالمة نفسها.</p>
         <div id="lostList" class="lost-list"></div></article>
       <div class="two">
@@ -643,10 +643,10 @@
         <h3>يوم التشغيل</h3><p>اليوم بيبدأ 9 الصبح ويخلص 9 الصبح اللي بعده. ساعات التشغيل من 9 الصبح لحد 2 الفجر؛ اللي بعد 2 الفجر بيظهر بس مش داخل في الإجماليات.</p>
         <h3>المكالمات من سجل أرابيكس</h3>
         <ul><li><b>المكالمات المحتسبة</b>: مكالمات ساعات التشغيل في طوابير طلب أوردر ومتابعة أوردر والشكاوى، من غير الفائتة القصيرة.</li>
-        <li><b>الفائتة القصيرة</b>: العميل قفل في 7 ثواني أو أقل. بتظهر للتوضيح ومش داخلة في أي نسبة.</li>
+        <li><b>الفائتة القصيرة</b>: العميل قفل في 10 ثواني أو أقل. بتظهر للتوضيح ومش داخلة في أي نسبة.</li>
         <li><b>الرد خلال 10 ث</b>: المكالمات اللي اترد عليها في 10 ثواني أو أقل ÷ المكالمات المحتسبة.</li>
         <li><b>متوسط انتظار الرد</b>: متوسط انتظار المكالمات اللي اترد عليها.</li>
-        <li><b>نسبة الفائتة</b>: الفائتة المحتسبة (أكتر من 7 ثواني) ÷ المكالمات المحتسبة.</li></ul>
+        <li><b>نسبة الفائتة</b>: الفائتة المحتسبة (أكتر من 10 ثواني) ÷ المكالمات المحتسبة.</li></ul>
         <h3>مكالمات الموظف</h3><p>من الإضافة: بداية المكالمة ونهايتها على تحويلة الموظف. المكالمة اللي اترد عليها في سجل أرابيكس والإضافة مشافتهاش، بتتحسب للموظف اللي كان شغال لوحده على التحويلة دي وقتها. لو مفيش حد مسجل على التحويلة بتظهر في «مكالمات من غير موظف مسجل».</p>
         <h3>الحالات والحضور</h3>
         <ul><li>الحالة (متاح، في مكالمة، بريك) من اللي أرابيكس عارضه للموظف، وبتفضل لحد الإشارة اللي بعدها، بحد أقصى 90 ثانية بعد آخر إشارة.</li>
@@ -671,9 +671,9 @@
 <script src="xls-read.js?v=1"></script>
 <script src="charts.js?v=4"></script>
 <script src="now-arc.js?v=10"></script>
-<script src="orders.js?v=6"></script>
-<script src="site.js?v=22"></script>
-<script src="insights.js?v=6"></script>
+<script src="orders.js?v=7"></script>
+<script src="site.js?v=23"></script>
+<script src="insights.js?v=7"></script>
 <script src="kpi.js?v=7"></script>
 <script src="bot.js?v=2"></script>
 <script src="roster.js?v=1"></script>
@@ -684,7 +684,7 @@
 <script src="complaints-sheet.js?v=1"></script>
 <script src="reasons.js?v=9"></script>
 <script src="ivr.js?v=2"></script>
-  <script src="agents.js?v=32"></script>
+  <script src="agents.js?v=33"></script>
   <script src="follow.js?v=2"></script>
 <script src="exports.js?v=20"></script>
 <script src="forecast.js?v=1"></script>
@@ -695,7 +695,7 @@
 <script src="trend.js?v=2"></script>
 <script src="performance.js?v=4"></script>
 <script src="page-head.js?v=5"></script>
-<script src="app.js?v=109"></script>
+<script src="app.js?v=110"></script>
 </body>
 </html>
 

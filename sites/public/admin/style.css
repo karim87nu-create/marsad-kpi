@@ -524,6 +524,7 @@ a.arc-cap{text-decoration:none;color:inherit}
 /* رأس موحّد لكل صفحة (Karim 12-12) */
 .pghead{display:grid;grid-template-columns:1fr auto;align-items:end;column-gap:var(--sp-4);row-gap:2px;margin:0 0 var(--sp-4);padding:0 0 var(--sp-3);border-bottom:1px solid var(--line)}
 .pghead h1{grid-column:1;margin:0;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:0}
+@media screen{.pghead h1{display:none}}
 .pghead-q{grid-column:1;margin:0;color:var(--muted);font-size:15px}
 .pghead-how{grid-column:2;grid-row:1 / span 2;align-self:center;max-width:360px;font-size:13px}
 .pghead-how summary{cursor:pointer;color:var(--accent);font-weight:600;list-style:none;text-align:end}

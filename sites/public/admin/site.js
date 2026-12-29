@@ -226,10 +226,11 @@ window.MarsadSite = function MarsadSite(ctx) {
       [...all].reverse(), { pageSize: 50, empty: d.linked ? 'مفيش أوردرات طلبات لليوم ده' : 'شاشة مراقبة طلبات مش متربطة لسه' });
   }
   // The dishes in English with what they are on Apex in Arabic (from the comparison), and whether Apex matches.
+  const extras = i => (i.modifiers || []).filter(m => !/^[-+]?\d[\d,.]*\s*(?:E£|£E|EGP|ج\.?م?)$/i.test(String(m).trim()));   // a price line read as an extra
   function itemsText(x) {
     const ar = new Map((x.apex?.items?.pairs || []).map(p => [p.talabat, p.apex]));
     return x.items.map(i => i.qty + '× ' + i.name + (ar.get(i.name) ? ' (' + ar.get(i.name) + ')' : '') +
-      (i.modifiers?.length ? ' [إضافات: ' + i.modifiers.join('، ') + ']' : i.modifierRead !== true ? ' [الإضافات غير مقروءة]' : '') +
+      (extras(i).length ? ' [إضافات: ' + extras(i).join('، ') + ']' : i.modifierRead !== true ? ' [الإضافات غير مقروءة]' : '') +
       (i.modifierComplete === true ? '' : ' [قد توجد إضافات أخرى]')).join('، ');
   }
   function itemsCell(x) {

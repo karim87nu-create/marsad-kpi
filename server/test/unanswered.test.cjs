@@ -17,3 +17,19 @@ test('12-28: the same customer with and without the leading zero is one line, an
   const r = buildUnanswered({ abandoned: [{ phone: '1114494440', at: 1000 }], follow: [{ caller: '01114494440', count: 1, entered: 1000, status: 'new' }, { caller: '0862156559', count: 1, entered: 900 }], answered: [{ phone: '1114494440', at: 9000 }] });
   assert.equal(r.total, 2); assert.equal(r.back, 1); assert.equal(r.list.find(x => x.back).phone, '01114494440'); assert.ok(r.list.some(x => x.phone === '0862156559'));
 });
+test('Karim 12-29: a menu drop the board lists too is one loss; short drops are not lost customers; the board\'s «back» counts; the state is in Arabic with who took it', async () => {
+  const { buildUnanswered } = await import('../src/unanswered.js'), { followCallers } = await import('../src/follow-days.js'), { dayWindow } = await import('../src/time.js');
+  const w = dayWindow('2026-12-29').start, i = (caller, o) => ({ id: caller, caller, queue: 'notq', count: 1, status: 'new', entered: w + 1000, last: null, at: null, owner: '', assigned: '', ...o });
+  const follow = followCallers('2026-12-29', [i('01000000001'), i('01000000002'), i('01000000003', { status: 'returned', at: w + 60000 }), i('01000000004', { queue: '7671', assigned: 'مي' , status: 'assigned' }), i('01000000005', { entered: w - 5000 }),
+    i('01000000006', { count: 2, last: w + 90000 }), i('01000000007', { status: 'closed' })]);
+  const r = buildUnanswered({ ivr: [{ caller: '01000000001', times: 1, lastAt: w + 1000 }], follow, short: ['1000000002'], answered: [{ phone: '1000000006', at: w + 50000 }] }), of = n => r.list.find(x => x.phone === '0100000000' + n);
+  assert.deepEqual([r.total, r.open, r.back, r.repeat], [4, 3, 1, 1]);
+  assert.equal(of(1).attempts, 1); assert.equal(of(1).status, 'جديد — ماحدش لمسه'); assert.equal(of(2), undefined); assert.equal(of(3).back, true);
+  assert.equal(of(4).owner, 'مي'); assert.equal(of(6).back, false, 'answered between his two losses is not back');
+});
+test('Karim 12-29: a Talabat order gone before anyone accepted it, within minutes, was never loaded', async () => {
+  const { goneAtOnce } = await import('../src/order-match.js'), t = 1e12;
+  assert.equal(goneAtOnce({ received_at: t, cancelled_at: t + 26000 }), true);
+  assert.equal(goneAtOnce({ received_at: t, cancelled_at: t + 26000, picked_up_at: t }), false);
+  assert.equal(goneAtOnce({ placed_at: t, cancelled_at: t + 40 * 60000 }), false); assert.equal(goneAtOnce({ cancelled_at: t }), false);
+});

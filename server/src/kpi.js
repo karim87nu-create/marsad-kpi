@@ -175,7 +175,7 @@ function setup(app) {
     }
     // Karim 12-29: an order cancelled before it was loaded counts in nothing — not among the cancellations nor the orders they are divided by.
     // Loaded = Talabat's rider picked it up, or it is among the day's Apex cancellations (only loaded ones are there).
-    const talGone = "UPPER(COALESCE(status,'')) IN ('CANCELLED','REJECTED') AND picked_up_at IS NULL AND (accepted_at IS NOT NULL OR UPPER(status) = 'REJECTED')";
+    const talGone = "UPPER(COALESCE(status,'')) IN ('CANCELLED','REJECTED') AND picked_up_at IS NULL AND (accepted_at IS NOT NULL OR UPPER(status) = 'REJECTED' OR cancelled_at - COALESCE(received_at, placed_at) < 300000)";
     for (const r of await safe(db.prepare(`SELECT store, UPPER(COALESCE(status,'')) st, COUNT(*) n FROM talabat_orders WHERE day BETWEEN ? AND ? AND NOT (${talGone}) GROUP BY store, st`).all(from, to))) {
       const n = find(r.store); if (!n) continue; const o = out.get(n); o.talabatOrders += r.n; if (/CANCEL|REJECT/.test(r.st)) o.talabatCancels += r.n;
     }

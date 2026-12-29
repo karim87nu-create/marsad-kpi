@@ -181,6 +181,8 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     const s = dayStates.states.find(v => v.employeeId === id && Date.parse(v.startedAt) <= at && at < Date.parse(v.endedAt));
     return s && s.state !== 'ready' ? ' · المرصد: ' + ctx.stateLabel(s) : '';
   }
+  // Refused = the trace says so; a ring that ran out on a free employee is «not answered».
+  const saidNo = c => !(c.path || []).some(x => x.kind === 'ring') ? c.refused > 0 : c.path.some(x => x.kind === 'ring' && /reject|declin|refus/i.test(String(x.action || '')));
   function ringSummary(c) {
     const by = new Map(), out = [];
     for (const x of c.path || []) {
@@ -209,7 +211,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       for (const r of rings) who.append(el('span', 'ring-chip ring-' + r.tone, r.text));
       if (!rings.length) who.textContent = c.rang.length ? c.rang.map(r => (r.name || r.ext) + (r.busy ? ' — كان في مكالمة' : ' — مدة الرنّة مش محفوظة')).join('، ') : 'ماحدش (ماتوزّعتش على حد)';
       const brief = rings.length > 0, done = rings.some(r => r.tone === 'ok');
-      sum.append(el('b', 'lost-time', exact(c.at)), phoneCell(c.ph), pill(c.kind === 'hung' ? 'رد وقفل على طول' : c.kind === 'two' ? 'مكالمتين في نفس اللحظة' : c.kind === 'refused' ? 'رفض مكالمة' : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' || c.kind === 'hung' ? 'bad' : isAfter(c) || c.kind === 'two' ? '' : 'warn'),
+      sum.append(el('b', 'lost-time', exact(c.at)), phoneCell(c.ph), pill(c.kind === 'hung' ? 'رد وقفل على طول' : c.kind === 'two' ? 'مكالمتين في نفس اللحظة' : c.kind === 'refused' ? (saidNo(c) ? 'رفض مكالمة' : 'رنّت ومردّش') : isAfter(c) ? 'برّه ساعات الشغل' : 'فاتت', c.kind === 'refused' || c.kind === 'hung' ? 'bad' : isAfter(c) || c.kind === 'two' ? '' : 'warn'),
         el('span', 'lost-wait', c.gave == null ? '' : 'استنى ' + c.gave + ' ث'), ...(c.hung ? [el('span', 'ring-chip ring-bad', 'قفل بعد ' + c.talk + ' ث من الرد')] : []), who, el('span', 'lost-why muted', brief && (done || c.answeredBy) ? '' : c.answeredBy ? 'رد عليها: ' + (c.answeredBy.name || c.answeredBy.ext) : c.label), pill(c.sureLabel || '', c.sure === 'sure' || c.sure === 'both' ? 'good' : c.sure === 'team' ? '' : 'warn'), el('span', 'lost-end muted', c.endedBy ? c.endedBy.label : ''));
       const body = el('div', 'lost-body'), tl = el('ol', 'lost-steps');
       const steps = (c.path || []).filter(x => x.kind);
@@ -265,7 +267,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     if (my !== tk.renderMisses) return;
     const m = d.misses;
     $('missNote').textContent = d.traced ? 'كل رقم هنا مأخوذ من تتبع أرابيكس للمكالمة نفسها. «مؤكد من مسار المكالمة» = شفناه في خطوات المكالمة (رنّ/رفض/وقت القفل)، «من حالة الفريق وقتها» = مبني على حالة الموظفين لحظة المكالمة، «تقدير» = استنتاج من غير دليل مباشر. مبني على ' + number.format(d.traced) + ' مكالمة. «العميل قفل بسرعة» مش تقصير بالضرورة (الحد من إعدادات التشغيل).' : 'لسه مفيش تتبع متسحوب لليوم ده.';
-    $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'), kpi('رنّت على موظف فاضي ومردّش', number.format(m.passedOn || 0), m.passedOn ? 'warn' : 'good', 'اتحوّلت وحد تاني رد (داخلة في قايمة رفض مكالمة)'));
+    $('missCards').replaceChildren(kpi('فاتت', number.format(m.missed), m.missed ? 'warn' : 'good', 'العميل قفل ومحدش رفض'), kpi('رفض مكالمة', number.format(m.refused || 0), m.refused ? 'bad' : 'good', 'موظف رفض أو ماقبلش المكالمة (من تتبع أرابيكس)'), kpi('رنّت على موظف فاضي ومردّش', number.format(m.passedOn || 0), m.passedOn ? 'warn' : 'good', 'اتحوّلت وحد تاني رد (داخلة في قايمة «رفض أو مردّش»)'));
     if (d.hangSec) $('missCards').append(kpi('الموظف رد وقفل على طول', number.format(m.hung || 0), m.hung ? 'bad' : 'good', 'قفل خلال ' + number.format(d.hangSec) + ' ث من الرد (من إعدادات التشغيل)'));
     lostRows = d.lost || []; dayStates = null; drawLost();
     // The states are already on this page's day data (cached): the reasons are completed when they arrive.

@@ -153,7 +153,7 @@ window.MarsadOrders = function MarsadOrders(ctx) {
   const lateColumns = () => [...dayCol(), { title: 'الأوردر', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'النوع', get: x => x.kind, show: x => kindPill(x.kind) },
     { title: 'اتضرب', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'اتحمّل على الطيار', get: x => x.out, show: x => hm(x.out), type: 'datetime' },
     { title: 'الميعاد', get: x => x.sched || null, show: x => x.sched ? hm(x.sched) : '—', type: 'datetime' },
-    { title: 'وقت الخروج (د)', get: x => x.wait, type: 'number', cls: x => (x.over ?? x.wait - 30) >= 15 ? 'bad' : 'warn' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, ...(ctx.review ? [R().reviewColumn(R().items.lateOut)] : []), ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
+    { title: 'وقت الخروج (د)', get: x => x.wait, show: x => x.sched && x.over != null ? 'بميعاد — اتأخر ' + x.over + ' د عن وقت خروجه' : x.wait, type: 'number', cls: x => (x.over ?? x.wait - 30) >= 15 ? 'bad' : 'warn' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, ...(ctx.review ? [R().reviewColumn(R().items.lateOut)] : []), ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
   const pickB = sel => x => !$(sel).value || (x.branch ?? x.name) === $(sel).value;
   async function renderBranches(force) {
     const [m] = await Promise.all([period(force), R().reviews()]); rep = m;
@@ -165,13 +165,13 @@ window.MarsadOrders = function MarsadOrders(ctx) {
     $('branchCards').replaceChildren(kpi('الأوردرات', sum('orders'), 'info', kindsIn(ks).filter(k => ks[k]).map(k => k + ' ' + ks[k]).join(' · ')), kpi('المبيعات', money(sum('sales'))),
       kpi('متوسط وقت الخروج', avgOut == null ? '—' : avgOut.toFixed(1) + ' د', avgOut == null ? '' : avgOut < 20 ? 'good' : avgOut < 30 ? 'warn' : 'bad', 'من ضرب الأوردر لحد ما اتحمّل على الطيار'),
       kpi('خرجوا بعد 30 دقيقة', late, late ? 'warn' : 'good', rate == null ? '' : rate.toFixed(1) + '% من ' + outCount + ' أوردر خرج'),
-      kpi('إلغاء بعد التحميل', sum('cancels'), sum('cancels') ? 'bad' : 'good', money(sum('cancelSales'))));
+      kpi('إلغاء بعد التحميل على Apex', sum('cancels'), sum('cancels') ? 'bad' : 'good', money(sum('cancelSales')) + ' · إلغاءات طلبات والموقع في صفحة «الإلغاءات»'));
     table('branchTable', branchColumns(), list, { empty: m.linked ? 'مفيش بيانات للفترة دي' : 'مرصد الأوردرات مش متربط لسه' });
     // Hours: all branches (the summary per hour is not split by branch).
     const series = kindsIn(Object.assign({}, ...m.hours.map(x => x.kinds))).map(k => ({ key: k, label: k, color: KIND_COLOR[k] || 'var(--off)' }));
     if (m.hours.length) C.bars($('branchHours'), m.hours.map(x => ({ label: (x.h % 12 || 12) + (x.h < 12 ? 'ص' : 'م'), values: Object.fromEntries(series.map(s => [s.key, x.kinds[s.key] || 0])), tip: x.orders + ' أوردر · ' + series.filter(s => x.kinds[s.key]).map(s => s.label + ' ' + x.kinds[s.key]).join(' · ') })), series);
     else $('branchHours').replaceChildren(h('p', { className: 'muted', textContent: 'مفيش بيانات' }));
-    table('lateOutTable', lateColumns(), m.lateOut.filter(pickB('branchPick')).sort((a, b) => b.wait - a.wait), { empty: m.hasLateOut || !m.receivedAt ? 'مفيش أوردرات خرجت بعد 30 دقيقة' : 'القايمة دي بتظهر مع نسخة سكريبت الكاشير الجديدة' });
+    table('lateOutTable', lateColumns(), m.lateOut.filter(pickB('branchPick')).filter(x => !/^استلام/.test(String(x.pilot || '').trim())).sort((a, b) => (b.over ?? b.wait - 30) - (a.over ?? a.wait - 30)), { empty: m.hasLateOut || !m.receivedAt ? 'مفيش أوردرات خرجت بعد 30 دقيقة' : 'القايمة دي بتظهر مع نسخة سكريبت الكاشير الجديدة' });
   }
   $('branchPick').onchange = () => renderBranches().catch(ctx.showError);
 
@@ -181,18 +181,20 @@ window.MarsadOrders = function MarsadOrders(ctx) {
     { title: 'المبلغ', get: x => Math.round(x.amount || 0), show: x => money(x.amount), type: 'number' }, { title: 'الطيار', get: x => x.pilot }, { title: 'ضربه', get: x => x.user }, { title: 'لغاه', get: x => x.by },
     { title: 'وقت الإلغاء', get: x => x.at, show: x => hm(x.at), type: 'datetime' }, { title: 'بعد التحميل بـ (د)', get: x => x.afterOut, type: 'number' }, { title: 'السبب', get: x => [...new Set([x.reasonName, x.reason])].filter(Boolean).join(' — ') || '—', cls: () => 'wrap' }, ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: x.day }))];
   async function renderCancels(force) {
-    const m = can = await period(force);
+    const [m, all] = await Promise.all([period(force), ctx.cancelList().catch(() => null)]); can = m;
     fillBranches($('cancelPick'), m);
     const list = m.cancels.filter(pickB('cancelPick')), total = list.reduce((n, c) => n + (Number(c.amount) || 0), 0);
     const after = list.filter(c => c.afterOut != null).map(c => c.afterOut), byWho = new Map();
     for (const c of list) byWho.set(c.by || '—', (byWho.get(c.by || '—') || 0) + 1);
     const top = [...byWho].sort((a, b) => b[1] - a[1])[0];
-    $('cancelCards').replaceChildren(kpi('إلغاء بعد التحميل', list.length, list.length ? 'bad' : 'good'), kpi('قيمة الإلغاء', money(total), list.length ? 'bad' : ''),
-      kpi('الوقت بعد التحميل (الوسيط)', after.length ? [...after].sort((a, b) => a - b)[Math.floor((after.length - 1) / 2)] + ' د' : '—'), kpi('أكتر حد لغى', top ? top[0] : '—', '', top ? top[1] + ' إلغاء' : ''));
-    const byB = new Map(); for (const c of list) { const x = byB.get(c.branch) || { name: c.branch, n: 0, v: 0 }; x.n++; x.v += Number(c.amount) || 0; byB.set(c.branch, x); }
+    // Talabat's, the website's and Apex's together, each order once (12-29: the cards said 0 over three Talabat cancellations of 1,664).
+    const pick = $('cancelPick').value, every = all ? all.list.filter(c => !pick || c.branch === pick) : list.map(c => ({ ...c, source: 'apex' })), from = s => every.filter(c => c.source === s).length, value = every.reduce((n, c) => n + (Number(c.amount) || 0), 0);
+    $('cancelCards').replaceChildren(kpi('إلغاء بعد التحميل', every.length, every.length ? 'bad' : 'good', 'طلبات ' + from('talabat') + ' · الموقع ' + from('site') + ' · Apex ' + from('apex')), kpi('قيمة الإلغاء', money(value), every.length ? 'bad' : ''),
+      kpi('الوقت بعد التحميل على Apex (الوسيط)', after.length ? [...after].sort((a, b) => a - b)[Math.floor((after.length - 1) / 2)] + ' د' : '—'), kpi('أكتر حد لغى على Apex', top ? top[0] : '—', '', top ? top[1] + ' إلغاء' : ''));
+    const byB = new Map(); for (const c of every) { const k = c.branch || c.store || '—', x = byB.get(k) || { name: k, n: 0, v: 0 }; x.n++; x.v += Number(c.amount) || 0; byB.set(k, x); }
     const rows = [...byB.values()].sort((a, b) => b.n - a.n), max = Math.max(1, ...rows.map(r => r.n));
     $('cancelRanks').replaceChildren(rows.length ? h('div', { className: 'ranks' }, ...rows.map(r => h('div', { className: 'r' }, h('span', { textContent: r.name }), h('b', { textContent: r.n + ' · ' + money(r.v) }), C.meter(r.n, max, 'var(--bad)')))) : h('p', { className: 'muted', textContent: 'مفيش إلغاءات بعد التحميل' }));
-    table('cancelTable', cancelColumns(), [...list].sort((a, b) => String(b.at).localeCompare(String(a.at))), { empty: m.linked ? 'مفيش إلغاءات بعد التحميل' : 'مرصد الأوردرات مش متربط لسه' });
+    table('cancelTable', cancelColumns(), [...list].sort((a, b) => String(b.at).localeCompare(String(a.at))), { empty: m.linked ? 'مفيش إلغاءات بعد التحميل على Apex' : 'مرصد الأوردرات مش متربط لسه' });
   }
   $('cancelPick').onchange = () => renderCancels().catch(ctx.showError);
 

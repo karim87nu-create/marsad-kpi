@@ -145,7 +145,7 @@
   // الفروع وضرب الأوردرات (orders.js).
   let INS = null;
   const rerender = () => { if (DAY_VIEWS.includes(state.view)) show(state.view); };
-  const OR = window.MarsadOrders({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, C, exportRows, serverNow, cairoToday, state, hm: v => hm(v), showError, review: () => INS });
+  const OR = window.MarsadOrders({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, C, exportRows, serverNow, cairoToday, state, hm: v => hm(v), showError, review: () => INS, cancelList: () => INS.owners() });
   const SITE = window.MarsadSite({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, serverNow, state, showError, exportRows, canWrite: () => canWrite(), extensionCall: (...a) => extensionCall(...a), review: () => INS });
   const setRange = (from, to) => { $('day').value = from; $('dayTo').value = to; $('applyRange').click(); };
   const TL = window.MarsadTransferLive({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi });
@@ -388,10 +388,16 @@
   async function compareDay(r) {
     if (!r) return;
     const [f, t] = prevRange(), view = state.view, key = state.day + state.to;
-    const p = (await cached('day:' + f + ':' + t, 600000, () => api('/api/day?from=' + f + '&to=' + t))).history?.report;
+    const before = await cached('day:' + f + ':' + t, 600000, () => api('/api/day?from=' + f + '&to=' + t));
+    let p = before.history?.report, at = '';
+    // Today is not over: its counts are set against yesterday's up to the same half hour (12-29: «▼ 73» at 6 PM was yesterday's whole day).
+    if (p && state.day === state.to && state.day === cairoToday() && (before.slots || []).length) {
+      const read = ms(r.importedAt) || serverNow(), upTo = before.slots.filter(s => ms(s.start) + 1800000 <= read - 86400000), n = k => upTo.reduce((x, s) => x + (s[k] || 0), 0);
+      p = { ...p, calls: n('calls'), answered: n('answered'), abandoned: n('abandoned') }; at = 'امبارح لحد نفس الوقت';
+    }
     if (!p || state.view !== view || state.day + state.to !== key) return;
     const map = { 'مكالمات محتسبة': ['calls'], 'تم الرد': ['answered'], 'فائتة محتسبة': ['abandoned', true], 'الرد خلال 10 ث': ['sla', false, v => v.toFixed(1) + '%'], 'متوسط انتظار الرد': ['asa', true, v => v.toFixed(1) + ' ث'], 'نسبة الفائتة': ['abandonmentRate', true, v => v.toFixed(1) + '%'] };
-    for (const card of $('dayCards').children) { const m = map[card.querySelector('span')?.textContent]; if (!m) continue; card.querySelector('.delta')?.remove(); const d = deltaEl(r[m[0]], p[m[0]], m[1], m[2]); if (d) card.append(d); }
+    for (const card of $('dayCards').children) { const m = map[card.querySelector('span')?.textContent]; if (!m) continue; card.querySelector('.delta')?.remove(); const d = deltaEl(r[m[0]], p[m[0]], m[1], m[2]); if (d && at && !m[2]) d.textContent = d.textContent.replace('عن اللي قبلها', 'عن ' + at).replace('زي اللي قبلها', 'زي ' + at); if (d) card.append(d); }
   }
 
   // ---------- على مدار اليوم ----------
@@ -713,7 +719,7 @@
     const hd = await dayHistory(), f = $('missedClass').value, all = hd.missed || [], r = hd.report;
     table('missedTable', missedColumns, all.filter(m => !f || m.classification === f), { empty: hd.report ? 'مفيش مكالمات فائتة' : 'مفيش سجل أرابيكس لليوم ده' });
     const by = k => all.filter(m => m.classification === k), counted = by('counted'), waits = counted.map(m => m.waitSeconds).filter(v => v != null);
-    $('missedCards').replaceChildren(kpi('فائتة محتسبة', counted.length, counted.length ? toneLow(r?.abandonmentRate, 5, 10) : 'good', 'العميل استنى أكتر من 7 ث'), kpi('نسبة الفائتة', pct(r?.abandonmentRate), toneLow(r?.abandonmentRate, 5, 10)),
+    $('missedCards').replaceChildren(kpi('فائتة محتسبة', counted.length, counted.length ? toneLow(r?.abandonmentRate, 5, 10) : 'good', 'العميل استنى أكتر من 10 ث'), kpi('نسبة الفائتة', pct(r?.abandonmentRate), toneLow(r?.abandonmentRate, 5, 10)),
       kpi('قصيرة ≤10 ث', by('short_exempt').length, '', 'مش محسوبة'), kpi('خارج ساعات العمل', by('after_hours').length), kpi('متوسط انتظار اللي قفلوا', waits.length ? secs(avg(waits)) : '—', waits.length ? toneLow(avg(waits), 20, 40) : ''),
       kpi('أطول انتظار قبل ما يقفل', waits.length ? dur(Math.max(...waits)) : '—', waits.length && Math.max(...waits) > 60 ? 'bad' : ''));
     C.bars($('missedChart'), hourly(all.filter(m => m.classification !== 'after_hours'), m => textHour(m.end || m.start), g => ({ counted: g.filter(m => m.classification === 'counted').length, short: g.filter(m => m.classification === 'short_exempt').length })),

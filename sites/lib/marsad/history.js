@@ -6,7 +6,7 @@ import { readSheet } from './xlsx-read.js';
 import { TUNE } from './tune.js';
 import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay, ownerFinder } from './agent-days.js';
-import { cleanFollowItems, buildFollowDay } from './follow-days.js';
+import { cleanFollowItems, buildFollowDay, followCallers } from './follow-days.js';
 import { memo } from './memo.js';
 import { rawTrace, cleanTrace, summarizeTraces, linkRings, callPaths, hungAfter, busyOf, fullPhone } from './call-traces.js';
 import { linkDay } from './link.js';
@@ -373,10 +373,10 @@ function setup(app) {
     const ph = r => digits(r.phone);
     const answered = h.records.filter(r => A.classify(r).answered && r.startMs != null && r.phone).map(r => ({ phone: ph(r), at: r.startMs }));
     const abandoned = h.records.filter(r => A.classify(r).abandoned && r.phone).map(r => ({ phone: ph(r), at: r.startMs ?? r.endMs }));
-    const ivr = buildIvrDay(day, byDate, { minSec: TUNE.ivrMinSec, answered }).numbers;
+    const { numbers: ivr, short } = buildIvrDay(day, byDate, { minSec: TUNE.ivrMinSec, answered });
     const fol = await db.prepare('SELECT data FROM follow_days WHERE date = ?').get(day);
-    const follow = fol ? buildFollowDay(day, JSON.parse(fol.data), { now: ctx.now, fastSec: TUNE.followFastSec, listMax: 2000 }).list : [];
-    return { day, ...buildUnanswered({ abandoned, answered, ivr, follow }), serverNow: iso(ctx.now) };
+    const follow = fol ? followCallers(day, JSON.parse(fol.data)) : [];
+    return { day, ...buildUnanswered({ abandoned, answered, ivr, follow, short }), serverNow: iso(ctx.now) };
   });
 
   // Karim 12-12: the same customer's calls, online orders, complaints and missed calls, linked by a hash of the phone (no numbers are kept).
@@ -481,7 +481,11 @@ function setup(app) {
     // reading, while Marsad's log goes on. Only the calls that had started when each part was counted are set against it.
     const arabicss = a.pm + (n ? n.am : 0), started = r => r.startMs ?? r.endMs;
     const marsad = h.records.filter(r => { const t = started(r); return t == null || (t < midnight ? t <= a.at : !!n && t <= n.at); }).length, diff = arabicss - marsad;
-    return { day, known: true, arabicss, marsad, diff, ok: Math.abs(diff) <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(a.at), serverNow: iso(ctx.now) };
+    // On the running day the log is some minutes older than the count: the calls of those minutes are not missing (12-29: «313 ↔ 309»). As many as
+    // came in the half hour before the log's last pull, by the minutes between them.
+    const read = Date.parse(h.report?.importedAt || ''), lag = day === businessDay(ctx.now) && read ? Math.max(0, a.at - read) : 0;
+    const between = lag ? Math.ceil(h.records.filter(r => { const t = started(r); return t != null && t > read - 1800000 && t <= read; }).length * lag / 1800000 * 1.5) : 0;
+    return { day, known: true, arabicss, marsad, diff, ok: diff <= TUNE.reconTolerance + between && -diff <= TUNE.reconTolerance, tolerance: TUNE.reconTolerance, at: iso(a.at), serverNow: iso(ctx.now) };
   });
 
   // Queues with callers waiting and nobody available — shown on the live page, on screen only.

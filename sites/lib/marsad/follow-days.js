@@ -35,6 +35,12 @@ const pct = (n, d) => (d ? Math.round(n * 100 / d) : null);
 const quantile = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null);
 
 // One business day: items whose call entered inside [09:00, next 09:00).
+// Every customer of the day on the board, open or back, for the one-line-per-customer list.
+function followCallers(day, items) {
+  const w = dayWindow(day);
+  return items.filter(i => i.entered >= w.start && i.entered < w.end && i.status !== 'closed').map(i => ({ caller: i.caller, queue: i.queue, count: i.count, entered: i.entered, last: i.last, status: i.status,
+    label: FOLLOW_STATUS[i.status] || i.status, owner: i.owner || i.assigned || '', back: i.status === 'returned' || i.status === 'answered', backAt: i.at }));
+}
 function buildFollowDay(day, items, { now = Date.now(), fastSec = 300, listMax = 60 } = {}) {
   const w = dayWindow(day);
   const mine = items.filter(i => i.entered >= w.start && i.entered < w.end);
@@ -53,4 +59,4 @@ function buildFollowDay(day, items, { now = Date.now(), fastSec = 300, listMax =
     listTruncated: open.length > listMax };
 }
 
-export { cleanFollowItems, buildFollowDay, FOLLOW_STATUS, MAX_ITEMS };
+export { cleanFollowItems, buildFollowDay, followCallers, FOLLOW_STATUS, MAX_ITEMS };
