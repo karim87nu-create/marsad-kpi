@@ -30,11 +30,11 @@ test('closing report: cancellations on the restaurant come from what the server 
     assert.match(sent.text, /ℹ️ من العميل: 2 — 2% \| 280 ج/);
     assert.doesNotMatch(sent.text, /• 12|• 15|ماخرجش/, 'customer cancellations: count only; none before a pilot is a delay');
     assert.doesNotMatch(sent.text, /الكول سنتر|مش محدد|سبب تاني|على الطيار|المنصة/, 'only what is on the branch');
-    assert.match(sent.text, /^📊 التقرير الختامي — التجمع/); assert.match(sent.text, /🔚 آخر خروج: 77/);
+    assert.match(sent.text, /^🖥️ Apex \| 📊 التقرير الختامي — التجمع/); assert.match(sent.text, /🔚 آخر خروج: 77/);
     // What is on the call center goes to the call center's group, on its own.
     const cc = t.app.db.raw.prepare("SELECT text, target FROM telegram_log WHERE key = 'orders:2026-11-07:dayend2:2:center'").get();
     assert.equal(cc.target, 'online');
-    assert.match(cc.text, /^📋 إلغاءات تخص الكول سنتر — التجمع \| 2026-11-07/);
+    assert.match(cc.text, /^🖥️ Apex وطلبات \| 📋 إلغاءات تخص الكول سنتر — التجمع \| 2026-11-07/);
     assert.match(cc.text, /☎️ على الكول سنتر.*: 1/); assert.match(cc.text, /• 14 — اتأكد من كريم/);
     // The monitor repeats it until acknowledged: nothing more is sent.
     await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': token }, body: { v: 1, day: '2026-11-07',

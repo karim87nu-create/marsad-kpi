@@ -27,16 +27,14 @@ const RULE_LIST = {
   notBound: 'سجّل الباسورد ومدخلش التحويلة من دقيقتين',
   logout: 'خروج موظف: من التحويلة / من أرابيكس / قفل المتصفح (مع ملخص يومه)',
   gap: 'موظف مش متصل أكتر من 3 دقايق أثناء الشيفت (بالسبب)',
-  source: 'وقف أو رجوع قراءة الانتظار المباشر',
   ordersLate: 'الأوردرات: أوردر ماخرجش من الفرع بعد 30 / 45 دقيقة',
   ordersCancel: 'الأوردرات: إلغاء أوردر',
   ordersDiscount: 'الأوردرات: خصم كبير على أوردر',
   ordersEntry: 'الأوردرات: خطأ إدخال محتمل أو أوردر متكرر',
   ordersEntryLate: 'الأوردرات: تأخير ضرب الأوردر',
-  ordersStale: 'الأوردرات: مرصد الأوردرات واقف أو رجع',
-  system: 'السيستم: جزء من المرصد وقف أو رجع (أرابيكس، شاشات طلبات، كاتب Apex، الموقع)',
+  system: 'موظف فاتح الشيفت أكتر من 12 ساعة (أعطال السيستم بتتسجل جوه المرصد بس)',
   siteTransfer: 'الأوردرات: أوردر موقع ماتحوّلش للفرع بعد 5 دقايق',
-  sitePrep: 'الأوردرات: أوردر موقع لسه بيتجهز بعد 30 دقيقة من التحويل',
+  sitePrep: 'الأوردرات: أوردر موقع عدّى 30 دقيقة من التحويل ولسه مش ظاهر على Apex (اللي على Apex بيتبعت مرة واحدة من Apex)',
   talabatNotEntered: 'الأوردرات: أوردر طلبات اتقبل وماتضربش على Apex بعد 10 دقايق',
   talabatCancel: 'الأوردرات: إلغاء أوردر على طلبات (الوقت والسبب)',
   talabatScreen: 'طلبات: شاشة لايف فرع وقفت (أوردراته مش بتظهر في التحويل) ورجعت',
@@ -335,8 +333,7 @@ function setup(app) {
             const waited = seen ? Math.round((seen.at - entry) / 1000) : Math.round((first - entry) / 1000);
             const left = seen ? seen.at : first;
             text = '🔴 العميل ' + mask(phone) + ' خرج من الانتظار من غير ما حد يرد عليه — انتظر حوالي ' + fmt(waited) + ' وخرج ' + clock(left)
-              + '\nمحدش من المسجلين في المرصد استلم المكالمة، ومش ظاهرة كمكالمة شغالة في أرابيكس، فغالبًا قفل الخط.'
-              + '\nهتتأكد من سجل أرابيكس: لو اتسجلت فائتة هتوصل «مكالمة فائتة» ردًا على الرسالة دي.'
+              + '\nالتأكيد من سجل أرابيكس هييجي رد على الرسالة دي.'
               + await teamDuring(entry, left);
           }
         }
@@ -458,9 +455,7 @@ function setup(app) {
         add('confirm:' + u.waitKey, 'waitConfirm', emp?.employee_id ?? null, '↩️ تصحيح من سجل أرابيكس: العميل ' + mask(phone) + ' اترد عليه' + (rec.extension ? ' من تحويلة ' + rec.extension + (emp ? ' (' + name(emp.employee_id) + ')' : '') : '') + (rec.waitSeconds != null ? ' بعد ' + fmt(rec.waitSeconds) + ' انتظار' : ''), { replyTo: u.waitKey });
       }
     }
-    // ---- the live queue reader stopped (during operating hours) ----
-    if (on('source') && operatingNow && snap && now - snap.observed_at > 90000)
-      addNew('source:' + snap.observed_at, 'source', null, '⚠️ قراءة الانتظار المباشر واقفة من ' + clock(snap.observed_at) + ' (' + fmt((now - snap.observed_at) / 1000) + ')\nافتح تقرير الانتظار في أرابيكس على جهاز المشرف، أو راجع صفحة «حالة النظام»');
+    // The live queue reader stopped: a system matter, written inside the Marsad only (system-watch.js «liveWait»).
     // 12-03 (Karim): a management user is not followed on break, break overrun, exit or lost-signal alerts.
     const mgr = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
     const PERSONAL = new Set(['breakStart', 'breakOver', 'breakRequest', 'gap', 'logout']);

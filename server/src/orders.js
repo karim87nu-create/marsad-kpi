@@ -2,14 +2,13 @@ import { apexAlertText, apexReceipt } from './order-identifiers.js';
 // مرصد الأوردرات: the monitor on the restaurant PC reads Apex (read-only) and pushes a summary of the
 // operating day here every few seconds. The admin page shows it; its alerts go out through the appropriate
 // department group, including replies when an alert changes state (each kind can be switched off from the Telegram settings).
-import { addDays, businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
+import { addDays, businessDay, dayWindow, iso, validDate } from './time.js';
 import { sha256, randomToken } from './security.js';
 import { parseJson } from './order-match.js';
 import { entrySignature } from './reviews.js';
 
 const KINDS = ['ordersLate', 'ordersCancel', 'ordersComment', 'ordersDiscount', 'ordersEntry', 'ordersEntryLate', 'ordersStale'];
 // Karim 12-26: a reading comes every ~2 minutes at the rush, so one lost reading passed 3 minutes and was announced as a stop.
-const STALE_MS = 10 * 60000, CHECK_MS = 60000;
 // Which group: delays leaving the branch and all cancellations go to the branch managers.
 const BRANCH_KINDS = new Set(['ordersLate', 'ordersCancel']);
 const DELAY_KINDS = new Set(['ordersLate', 'ordersEntryLate']);
@@ -222,8 +221,13 @@ function setup(app) {
         } catch {}
       }
       const key = 'orders:' + b.day + ':' + String(a.key).slice(0, 80);
+      // Marsad copies the platform's own discount, and never writes one platform order twice: neither is an entry mistake to ask about.
+      const by = /^\s*اللي ضرب(?: الأوردر|هم):\s*(.+)$/mu.exec(String(a.text))?.[1];
+      if (!states[key] && by && /^(?:disc|dup):/.test(String(a.key)) && by.split('/').every(u => /marsad|المرصد/i.test(u))) continue;
       const old = states[key], no = orderNo(a), branch = a.branch || branchOfNo(no);
-      const text = withOrderContext(apexAlertText(String(a.text).slice(0, 3500), findNo(no) || { no, sn: a.sn }), no, a.kind);
+      const plain = BRANCH_KINDS.has(a.kind) ? String(a.text) : String(a.text).replace(/\n+📊 حالة الفرع دلوقتي:[\s\S]*$/u, '')
+        .replace(/كل رقم أوردر مستقل لازم يوصل[^\n]*/u, 'كل رقم منهم أوردر لوحده عند الفرع. لو المفروض يبقوا أوردر واحد راجعوا الموظف اللي ضربهم');
+      const text = withOrderContext(apexAlertText(plain.slice(0, 3500), findNo(no) || { no, sn: a.sn }), no, a.kind);
       const target = BRANCH_KINDS.has(a.kind) ? 'branches' : 'online';
       const status = String(a.status || 'active').slice(0,80);
       const version = sha256(JSON.stringify([status, text]));
@@ -372,17 +376,7 @@ function setup(app) {
       linked: !!await setting('orders_token_hash'), alerts, apexNames: app.apexNameMap ? await app.apexNameMap() : {}, serverNow: iso(ctx.now) };
   });
 
-  // ---- the monitor stopped (someone closed it, the PC is off, the network is down) ----
-  let lastCheck = 0;
-  app.afterRequest(async now => {
-    if (now - lastCheck < CHECK_MS) return;
-    lastCheck = now;
-    const last = await app.ordersSeen();
-    if (!last || now - last < STALE_MS || !isOperating(now)) return;
-    if (await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get('orders:stale:' + last)) return;
-    const at = new Date(last).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
-    await queue([{ key: 'orders:stale:' + last, kind: 'ordersStale', text: '🖥️ Apex | ⚠️ مرصد الأوردرات مش بيقرا من Apex من ' + at + ' (' + Math.round((now - last) / 60000) + ' دقيقة)\nاتأكد إن جهاز الكاشير شغال ومتوصل بالنت' }], now);
-  });
+  // The monitor stopped: a system matter, written inside the Marsad only (system-watch.js «monitor»), not on Telegram.
 }
 
 export { setup, KINDS };

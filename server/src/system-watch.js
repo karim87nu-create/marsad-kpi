@@ -31,6 +31,8 @@ function setup(app) {
     return [
       { id: 'arabicss', name: 'سحب سجل مكالمات أرابيكس', last: history, after: 20, target: null,
         fix: 'افتح تقارير أرابيكس على جهاز المشرف وسجّل دخول، وراجع «حالة النظام»' },
+      { id: 'liveWait', name: 'قراءة الانتظار المباشر من أرابيكس', last: (await app.latestLive?.().catch(() => null))?.observed_at || null, after: 5, target: null,
+        fix: 'افتح تقرير الانتظار في أرابيكس على جهاز المشرف' },
       { id: 'talabat', name: 'شاشة طلبات الأساسية (سجل الأوردرات)', last: await num('talabat_last_push'), after: 10, target: 'online',
         fix: 'اتأكد إن جهاز شاشة طلبات شغال وفايرفوكس مفتوح على طلبات' },
       { id: 'talabatLive', name: 'شاشات لايف طلبات', last: liveScreen, after: 10, target: 'online',
@@ -134,7 +136,7 @@ function setup(app) {
     for (const x of long?.results || long || []) {
       const key = 'system:longSession:' + x.id;
       if (await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get(key)) continue;
-      send(key, '⏱️ ' + (x.name || 'موظف') + ' فاتح الشيفت من ' + clock(x.issued_at) + ' (' + Math.round((now - x.issued_at) / 3600000) + ' ساعة) — غالبًا نسي يقفل. اقفل الشيفت من «نهاية الشيفت» في الإدارة.', null);
+      send(key, '⏱️ ' + (x.name || 'موظف') + ' فاتح الشيفت من ' + clock(x.issued_at) + ' (' + Math.round((now - x.issued_at) / 3600000) + ' ساعة) \nلو مش شغال دلوقتي اقفل الشيفت من «نهاية الشيفت» في الإدارة.', null);
     }
     if (logged.length) {
       const old = parseJson(await setting('system_log'), []), seen = new Set(old.map(x => x.key));

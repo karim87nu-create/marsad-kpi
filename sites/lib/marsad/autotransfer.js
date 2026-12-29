@@ -414,7 +414,7 @@ function setup(app) {
           const c = await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null);
           if (parseJson(c?.rules, {}).autoWaiting !== false) {
             const waitingForCard = systemOnly && d.why.includes(CARD_WAIT);
-            const title = waitingForCard ? '🟠 قراءة بطاقة العميل اتأخرت | ' : '🟠 مستني تحويل بإيد موظف | ';
+            const title = waitingForCard ? '🟠 التحويل الآلي | قراءة بطاقة العميل من Apex اتأخرت\n' : '🟠 التحويل الآلي | مستني موظف يسجله\n';
             const order = (o.source === 'talabat' ? 'طلبات' : 'الموقع') + ' #' + (o.code || o.ref) + (BRANCH_NAME[o.apexBranch] ? ' — فرع ' + BRANCH_NAME[o.apexBranch] : '');
             const detail = waitingForCard ? '\nمرصد هيعيد فحص التحويل بعد القراءة. راجع اتصال جهاز الكاشير.' : '\nالمرصد ماحوّلوش لوحده: ' + reasons + '\nحد يفتح صفحة التحويل ويسجله';
             const text = title + order + detail;

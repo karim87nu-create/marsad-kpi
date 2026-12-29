@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { start } = require('./helpers.cjs');
+const { cairoToUtc } = require('../src/time.js');
 
 const payload = (extra = {}) => ({
   v: 1, day: '2026-10-22', generatedAt: '2026-10-22T10:00:00Z',
@@ -49,7 +50,7 @@ test('orders: monitor key, push, live view and alerts into the Telegram log', as
   } finally { await t.close(); }
 });
 
-test('orders: a switched-off kind is logged but not sent; the monitor stopping is reported once and its return answered', async () => {
+test('orders: a switched-off kind is logged but not sent; the monitor stopping is written in the Marsad only, not on Telegram', async () => {
   const t = await start();
   try {
     const admin = await t.admin();
@@ -72,12 +73,10 @@ test('orders: a switched-off kind is logged but not sent; the monitor stopping i
     await admin('GET', '/api/orders/token');
     t.advance(61000);
     await admin('GET', '/api/orders/token');
-    const stale = await t.app.db.prepare("SELECT key FROM telegram_log WHERE key LIKE 'orders:stale:%'").all();
-    assert.equal(stale.length, 1);
-    await push(payload());
-    const back = await t.app.db.prepare("SELECT text, reply_to FROM telegram_log WHERE key = ?").get('resolved:' + stale[0].key);
-    assert.match(back.text, /رجع يقرا/);
-    assert.equal(back.reply_to, stale[0].key);
+    // Karim: system errors are not sent on Telegram; it is written inside the Marsad (system_log), once, and so is its return.
+    assert.equal(await stops(), 0);
+    const log = () => JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'system_log'").get()?.value || '[]').filter(x => /system:monitor:/.test(x.key));
+    assert.equal(log().length, 1); assert.match(log()[0].text, /مرصد Apex/);
   } finally { await t.close(); }
 });
 
@@ -247,5 +246,20 @@ test('a late warning carries the order\'s area and comment on their own lines (n
     assert.match(sent.text, /\n📍 المنطقة: النرجس/);
     assert.match(sent.text, /\n💬 ملاحظة الأوردر: الدور التالت/);
     assert.doesNotMatch(sent.text, /\\n/);
+  } finally { await t.close(); }
+});
+
+test('telegram texts (29-12 review): no branch status or wrong blame in entry messages; what the Marsad wrote itself is no entry mistake', async () => {
+  const t = await start({ at: cairoToUtc(2026, 10, 22, 13, 0, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/orders/token')).body, day = '2026-10-22', status = '\n\n📊 حالة الفرع دلوقتي: 4 أوردر لسه ماخرجوش\n🔴 1 عدّى 45 د';
+    const a = (key, kind, text) => ({ key, kind, branch: 'التجمع', text: text + status });
+    const r = await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': token }, body: { v: 1, day, alerts: [
+      a('disc:1', 'ordersDiscount', '🖥️ Apex | 💸 خصم كبير على أوردر\nاللي ضرب الأوردر: MARSAD'), a('disc:2', 'ordersDiscount', '🖥️ Apex | 💸 خصم كبير على أوردر\nاللي ضرب الأوردر: Sara'),
+      a('dup:3', 'ordersEntry', '🖥️ Apex | 🔁 مرتين\nاللي ضربهم: MARSAD / MARSAD'), a('dup:4', 'ordersEntry', '🖥️ Apex | 🔁 مرتين\nاللي ضربهم: Sara / MARSAD'), a('late:5', 'ordersLate', '🖥️ Apex | 🟠 أوردر عدّى 30 دقيقة')] } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const got = Object.fromEntries(t.app.db.raw.prepare("SELECT key, text FROM telegram_log WHERE key LIKE 'orders:%'").all().map(x => [x.key.split(':').slice(2).join(':'), x.text]));
+    assert.deepEqual(Object.keys(got).sort(), ['disc:2', 'dup:4', 'late:5']);
+    assert.doesNotMatch(got['disc:2'] + got['dup:4'], /حالة الفرع|45 د/); assert.match(got['late:5'], /حالة الفرع دلوقتي/);
   } finally { await t.close(); }
 });

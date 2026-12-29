@@ -104,7 +104,7 @@ test('talabat: «accepted and not on Apex» is answered when it is entered on Ap
     await push([]);
     const rep = t.app.db.raw.prepare("SELECT text, reply_to FROM telegram_log WHERE key = 'resolved:talabat:notEntered:3977400009'").get();
     assert.equal(rep.reply_to, 'talabat:notEntered:3977400009');
-    assert.match(rep.text, /اتأكدت مطابقته على Apex/); assert.ok(!rep.text.includes('512')); assert.match(rep.text, /بعد 12 دقيقة من القبول/);
+    assert.match(rep.text, /اتسجل على Apex/); assert.ok(!rep.text.includes('512')); assert.match(rep.text, /بعد 12 دقيقة من القبول/);
     assert.ok(!rep.text.includes('3526900'), 'never the internal number');
   } finally { await t.close(); }
 });

@@ -563,14 +563,15 @@ function setup(app) {
     let mt = new Map(); try { mt = (await apexMatch(day, rows, { teach: true })).matches; } catch {}
     const more = o => { const a = mt.get(o.id);
       return (o.total ? '\nقيمة الأوردر: ' + Math.round(o.total) + ' ج' : '') +
-        (a ? '\nالمطابقة مع Apex مؤكدة' : '\nالمطابقة مع Apex غير مؤكدة') + (a ? det.extra(a.no) : ''); };
+        (a ? '' : '\nلسه مش ظاهر على Apex') + (a ? det.extra(a.no) : ''); };
     const where = app.transferWhere ? await app.transferWhere('site', rows.filter(o => o.received_at && !o.transfer_at).map(o => o.id)) : () => '';
     for (const o of rows) {
       if (o.received_at && !o.transfer_at && now - o.received_at > TUNE.siteTransferMin * 60000)
         list.push({ key: 'site:transfer:' + o.id, kind: 'siteTransfer', target: 'online', text: '🌐 الموقع | ⏳ أوردر وصل على الموقع ولسه ماتحوّلش لأي فرع\nرقم أوردر الموقع: #' + o.id + '\nوصل الساعة ' + clock(o.received_at) + '، وبقاله ' + Math.round((now - o.received_at) / 60000) + ' دقيقة' + more(o) + where(o.id) });
       if (o.fulfillment === 'delivery' && o.transfer_at && !o.out_at && now - prepStart(o.transfer_at, o.scheduled_at) > TUNE.sitePrepMin * 60000) {
-        const apex = apexOrderNumber(mt.get(o.id));
-        list.push({ key: 'site:prep:' + o.id + (apex ? '' : ':online'), kind: 'sitePrep', target: apex ? 'branches' : 'online', branch: o.branch || null, text: '🌐 الموقع | 🟠 أوردر عدّى 30 دقيقة من التحويل ولسه ماخرجش للتوصيل\nالفرع: ' + (o.branch || 'غير معروف') + '\n' + (apex ? 'رقم أوردر Apex: #' + apex : 'رقم أوردر الموقع: #' + o.id) + '\nاتحوّل للفرع الساعة ' + clock(o.transfer_at) + '، وبقاله ' + Math.round((now - prepStart(o.transfer_at, o.scheduled_at)) / 60000) + ' دقيقة' + more(o) });
+        // On Apex: the branch already gets Apex's «عدّى 30 دقيقة» for it; a second message for the same order is not sent.
+        const apex = apexOrderNumber(mt.get(o.id)); if (apex) continue;
+        list.push({ key: 'site:prep:' + o.id + ':online', kind: 'sitePrep', target: 'online', branch: o.branch || null, text: '🌐 الموقع | 🟠 أوردر عدّى ' + TUNE.sitePrepMin + ' دقيقة من التحويل ولسه ماخرجش للتوصيل\nالفرع: ' + (o.branch || 'غير معروف') + '\n' + (apex ? 'رقم أوردر Apex: #' + apex : 'رقم أوردر الموقع: #' + o.id) + '\nاتحوّل للفرع الساعة ' + clock(o.transfer_at) + '، وبقاله ' + Math.round((now - prepStart(o.transfer_at, o.scheduled_at)) / 60000) + ' دقيقة' + more(o) });
       }
     }
     // Each warning is answered when the order moves on: transferred, out for delivery, delivered, or cancelled.
@@ -587,7 +588,7 @@ function setup(app) {
       else if (w.kind === 'siteTransfer' && o.transfer_at) text = '🌐 الموقع | ✅ أوردر الموقع #' + o.id + ' اتحوّل لـ ' + (o.branch || 'الفرع') + ' الساعة ' + clock(o.transfer_at) + (o.received_at ? ' (بعد ' + mins(o.received_at, o.transfer_at) + ' دقيقة من الاستلام)' : '');
       else if (w.kind === 'sitePrep' && o.out_at) {
         const actor = (await db.prepare('SELECT actor FROM site_dispatch_actors WHERE site_id = ?').get(o.id))?.actor;
-        text = '🌐 الموقع | ✅ ' + ref + ' خرج للتوصيل الساعة ' + clock(o.out_at) + (o.transfer_at ? ' (بعد ' + mins(o.transfer_at, o.out_at) + ' دقيقة من التحويل)' : '') + (o.driver ? ' · ' + o.driver : '') + '\nالتحميل على الطيار في الموقع: ' + (dispatchActorLabel(actor) || 'غير مؤكد');
+        text = '🌐 الموقع | ✅ ' + ref + ' خرج للتوصيل الساعة ' + clock(o.out_at) + (o.transfer_at ? ' (بعد ' + mins(o.transfer_at, o.out_at) + ' دقيقة من التحويل)' : '') + (o.driver ? ' · ' + o.driver : '') + (dispatchActorLabel(actor) ? '\nاللي حمّله على الطيار في الموقع: ' + dispatchActorLabel(actor) : '');
       }
       else if (w.kind === 'sitePrep' && o.delivered_at) text = '🌐 الموقع | ⚠️ ' + ref + ' اتقفل «تم التوصيل» الساعة ' + clock(o.delivered_at) + ' من غير «خروج للتوصيل» — محتاج مراجعة';
       if (text) list.push({ key: 'resolved:' + w.key, kind: w.kind, target: w.target, branch: w.branch, replyTo: w.key, text });
@@ -606,7 +607,7 @@ function setup(app) {
     const apex = apexOrderNumber(j.state === 'auto_done' && saved.db === 'live' && (!res.db || res.db === 'live') && !res.preview ? { no: res.orderNo, sn: res.shiftSerial } :
       r.day && (await apexMatch(r.day, await db.prepare('SELECT * FROM site_orders WHERE day = ?').all(r.day))).matches.get(r.id));
     const text = '🌐 الموقع | ❌ ' + (apex ? 'أوردر Apex #' + apex : 'أوردر الموقع #' + num) + ' اتلغى على الموقع' +
-      (r.branch ? '\nالفرع: ' + r.branch : '') + '\nالغوه على Apex وماتطلعوهوش';
+      (r.branch ? '\nالفرع: ' + r.branch : '') + (r.out_at ? '\nالأوردر خرج مع الطيار: كلموا الطيار يرجّعه، والغوه على Apex' : '\nالغوه على Apex وماتطلعوهوش');
     // The same «لاغي» edit as a Talabat cancel when the automatic cancel is on (not once it is with its pilot).
     if (j.state === 'auto_done' || j.state === 'entered') await app.siteCancelNote?.({ orderNo: res.orderNo, ref: r.id, code: num, sn: res.shiftSerial, branch: r.branch, out: !!r.out_at }, now).catch(() => 0);
     for (const [target, branch, suffix] of [...(apex ? [['branches', r.branch || null, '']] : []), ['online', null, ':online']])

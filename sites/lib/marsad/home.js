@@ -3,6 +3,7 @@
 // the manager's Telegram group. The calls come from /api/live, as on the call-center screen.
 import { businessDay, iso, isOperating, cairoParts, addDays } from './time.js';
 import { dailyReport, dailyText, headline, judge } from './daily.js';
+import { TARGETS } from './kpi.js';
 import { parseJson } from './order-match.js';
 
 const minsSince = (t, now) => Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 60000)) : null;
@@ -49,10 +50,10 @@ function setup(app) {
     if (noDay) add('part:apexDay', 'warn', 'يوم Apex لسه ما اتفتحش: ' + noDay + ' أوردر مستنيه — ابدأوا اليوم على Apex بأول أوردر عادي، وماتسجلوش المستنيين بإيد', 'transferLive');
     if (stuck.length) {
       const m = Math.max(...stuck.map(x => minsSince(Date.parse(x.since), now)));
-      add('part:writerStuck', 'bad', 'كاتب Apex مش بيسجل: ' + stuck.length + ' أوردر مستنيه من ' + m + ' دقيقة — غالباً مش قادر يدخل على Apex (اتعمل ريستارت للجهاز؟)، سجّلوهم بإيد', 'transferLive');
+      add('part:writerStuck', 'bad', 'كاتب Apex مش بيسجل: ' + stuck.length + ' أوردر مستنيه من ' + m + ' دقيقة — شوف جهاز الكاشير، وقبل ما تسجلوهم بإيد اتأكدوا إنهم مش على Apex', 'transferLive');
     }
     for (const br of b?.branches || []) if (br.veryLate > 0 || br.late > 0)
-      add('late:' + br.no + ':' + (br.veryLate > 0 ? 'v' : 'l'), br.veryLate > 0 ? 'bad' : 'warn', 'فرع ' + br.name + ': ' + br.late + ' أوردر متأخر' + (br.veryLate ? ' (منهم ' + br.veryLate + ' متأخر جداً)' : ''), 'branchesNow');
+      add('late:' + br.no + ':' + (br.veryLate > 0 ? 'v' : 'l'), br.veryLate > 0 ? 'bad' : 'warn', 'فرع ' + br.name + ': ' + br.late + ' أوردر عدّى 30 د ولسه ماخرجش' + (br.veryLate ? ' (منهم ' + br.veryLate + ' عدّى 45 د)' : ''), 'branchesNow');
     const day = businessDay(now);
     for (const c of await db.prepare("SELECT order_no, sn, branch, state, result FROM apex_cancels WHERE day = ? AND state IN ('manual', 'failed', 'withPilot')").all(day).catch(() => []))
       add('cancel:' + c.order_no + ':' + c.state, 'warn', 'أوردر ' + (c.sn || c.order_no) + (c.branch ? ' — ' + c.branch : '') + ' مكتوب إنه ملغي ' + (c.state === 'withPilot' ? 'وخرج مع الطيار' : c.state === 'failed' ? 'والمرصد ماقدرش يلغيه' + (c.result ? ': ' + c.result : '') : 'ولسه على Apex'), 'auto');
@@ -157,15 +158,15 @@ function setup(app) {
     const rules = parseJson((await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null))?.rules, {}) || {};
     const rep = await dailyReport(app, day, now), c = rep.cur, fmt = v => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 });
     const put = (key, kind, text, target, branch) => db.prepare('INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target, branch) VALUES (?, ?, NULL, ?, ?, NULL, ?, ?)').run(key, kind, text, now, target, branch);
-    const T = { late: 30 };
+    const goal = (k, d) => TARGETS[k]?.min ?? TARGETS[k]?.max ?? d;
     if (rules.morningBranch !== false && c.branches.length) {
       const ranked = [...c.branches].filter(b => b.orders).sort((x, y) => (x.lateRate ?? 99) - (y.lateRate ?? 99) || (x.avgOut ?? 99) - (y.avgOut ?? 99));
       for (const b of ranked) {
         const pb = (rep.prev.branches || []).find(x => x.no === b.no) || {}, rank = ranked.indexOf(b) + 1;
         const text = ['📊 فرع ' + b.name + ' — يوم ' + day, '',
           '• أوردرات: ' + fmt(b.orders) + (pb.orders ? ' (الأسبوع اللي فات ' + fmt(pb.orders) + ')' : ''),
-          '• متوسط وقت الخروج: ' + fmt(b.avgOut) + ' د (الهدف ' + T.late + ' د أو أقل)',
-          '• خرجوا بعد 30 دقيقة: ' + fmt(b.lateRate) + '% (الهدف 10% أو أقل)',
+          '• متوسط وقت الخروج: ' + fmt(b.avgOut) + ' د (الهدف ' + goal('avgOut', 30) + ' د أو أقل)',
+          '• خرجوا بعد 30 دقيقة: ' + fmt(b.lateRate) + '% (الهدف ' + goal('latePct', 10) + '% أو أقل)',
           '• إلغاءات: ' + fmt(b.cancels), '',
           'ترتيبكم بين الفروع في الالتزام بالوقت: ' + rank + ' من ' + ranked.length].join('\n');
         await put('morning:branch:' + day + ':' + b.no, 'morningBranch', text, 'branches', b.name);
@@ -176,16 +177,16 @@ function setup(app) {
       const top = (d?.employees || []).filter(e => (e.answered ?? e.calls) > 0).sort((x, y) => (y.answered ?? y.calls) - (x.answered ?? x.calls)).slice(0, 3);
       const text = ['☎️ الكول سنتر — يوم ' + day, '',
         '• مكالمات: ' + fmt(c.calls.calls) + ' · اترد عليها ' + fmt(c.calls.answered),
-        '• الرد خلال 10 ثواني: ' + fmt(c.calls.sla) + '% (الهدف 90% أو أكتر)',
-        '• الفائتة: ' + fmt(c.calls.abandonmentRate) + '% (الهدف 3% أو أقل)',
+        '• الرد خلال 10 ثواني: ' + fmt(c.calls.sla) + '% (الهدف ' + goal('sla', 90) + '% أو أكتر)',
+        '• الفائتة: ' + fmt(c.calls.abandonmentRate) + '% (الهدف ' + goal('abandon', 3) + '% أو أقل)',
         ...(top.length ? ['', '👏 أكتر مكالمات: ' + top.map(e => e.name + ' (' + (e.answered ?? e.calls) + ')').join('، ')] : [])].join('\n');
       await put('morning:calls:' + day, 'morningCalls', text, null, null);
     }
     if (rules.morningOnline !== false && c.apex?.all) {
       const a = c.apex, r = c.transfers.reasons.slice(0, 4);
       const text = ['🤖 التحويل على Apex — يوم ' + day, '',
-        '• أوردرات طلبات والموقع: ' + a.all + ' · اتسجل آلي ' + a.auto + ' (' + fmt(a.autoPct) + '%، الهدف 80%)',
-        '• الوقت لحد Apex: ' + fmt(a.toApexMin) + ' د (الهدف 3 د) · استنوا 5 دقايق أو أكتر: ' + a.waited5,
+        '• أوردرات طلبات والموقع: ' + a.all + ' · اتسجل آلي ' + a.auto + ' (' + fmt(a.autoPct) + '%، الهدف ' + goal('autoPct', 80) + '%)',
+        '• الوقت لحد Apex: ' + fmt(a.toApexMin) + ' د (الهدف ' + goal('toApexMin', 3) + ' د) · استنوا 5 دقايق أو أكتر: ' + a.waited5,
         ...(a.failed ? ['• ماتسجلوش: ' + a.failed] : []),
         ...(r.length ? ['', 'ليه اتسابوا للموظف:', ...r.map(x => '– ' + x.reason + ': ' + x.orders + (x.details.length ? ' (' + x.details.map(d => d.name).join('، ') + ')' : ''))] : [])].join('\n');
       await put('morning:online:' + day, 'morningOnline', text, 'online', null);

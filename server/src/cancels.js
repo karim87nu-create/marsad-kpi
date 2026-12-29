@@ -10,6 +10,7 @@ import { sameBranch } from './talabat.js';
 import { apexOrderNumber } from './order-identifiers.js';
 
 const OWNERS = { employee: 'الموظف اللي ضربه', branch: 'الفرع', pilot: 'الطيار', customer: 'العميل', platform: 'طلبات / المنصة', other: 'سبب تاني' };
+const MARSAD_USER = /marsad|المرصد/i;
 const LATE_ENTRY_MIN = 10, LATE_OUT_MIN = 45;
 // 11-15: «اتلغى بعد 845 دقيقة مع الطيار» — an order voided on Apex hours after it left (the next morning) is a late
 // bookkeeping cancel, not the pilot's: past 3 hours it is not put on the pilot.
@@ -75,8 +76,10 @@ function setup(app) {
       const a = m.matches.get(o.id), ev = [];
       if (a) usedApex.add(String(a.no));
       const ownerTxt = String(o.cancel_owner || '').replace(/^Owner:\s*/i, '');
-      if (a?.items && !a.items.ok && !a.items.uncertain && !a.items.reviewedOk) ev.push({ owner: 'employee', text: 'الأصناف على Apex مش زي طلبات: ' + [...a.items.missingOnApex, ...a.items.extraOnApex].slice(0, 4).join('، ') });
-      if (a && o.accepted_at && Date.parse(a.at) - o.accepted_at > LATE_ENTRY_MIN * 60000) ev.push({ owner: 'employee', text: 'اتضرب على Apex بعد ' + Math.round((Date.parse(a.at) - o.accepted_at) / 60000) + ' دقيقة من القبول' });
+      // Written on Apex by the Marsad: how and when it was entered is no employee's doing.
+      const byMarsad = MARSAD_USER.test(String(a?.user || ''));
+      if (!byMarsad && a?.items && !a.items.ok && !a.items.uncertain && !a.items.reviewedOk) ev.push({ owner: 'employee', text: 'الأصناف على Apex مش زي طلبات: ' + [...a.items.missingOnApex, ...a.items.extraOnApex].slice(0, 4).join('، ') });
+      if (!byMarsad && a && o.accepted_at && Date.parse(a.at) - o.accepted_at > LATE_ENTRY_MIN * 60000) ev.push({ owner: 'employee', text: 'اتضرب على Apex بعد ' + Math.round((Date.parse(a.at) - o.accepted_at) / 60000) + ' دقيقة من القبول' });
       if (!a && o.accepted_at && o.status === 'CANCELLED') {
         // 12-29 «يعني إيه»: accepted, then cancelled before it was on Apex says nothing about who is behind it; only Talabat's own owner and reason do.
         const m1 = o.cancelled_at ? Math.max(0, Math.round((o.cancelled_at - o.accepted_at) / 60000)) : null;
@@ -193,10 +196,10 @@ function setup(app) {
       }
       if (before.length > 12) center.push('• و' + (before.length - 12) + ' كمان');
     }
-    const out = [...head, ...(mine.length ? mine : ['', '✅ مفيش إلغاءات على الفرع'])];
+    const out = [(head[0] || '').replace(/^📊/, '🖥️ Apex | 📊'), ...head.slice(1), ...(mine.length ? mine : ['', '✅ مفيش إلغاءات على الفرع'])];
     if (tail.length) out.push('', ...tail);
     const branchName = (head[0] || '').replace(/^📊 التقرير الختامي — /, '').trim() || branch || '';
-    return { text: out.join('\n'), center: center.length ? ['📋 إلغاءات تخص الكول سنتر — ' + branchName, ...center].join('\n') : null };
+    return { text: out.join('\n'), center: center.length ? ['🖥️ Apex وطلبات | 📋 إلغاءات تخص الكول سنتر — ' + branchName, ...center].join('\n') : null };
   };
 
   app.route('GET', '/api/cancels/owners', async ctx => {

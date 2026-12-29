@@ -488,6 +488,7 @@ function setup(app) {
     }
     return out;
   }
+  const ownerAr = v => { const t = String(v || '').replace(/^Owner:\s*/i, '').trim(); return /customer|عميل/i.test(t) ? 'العميل' : /rider|transport|طيار/i.test(t) ? 'طيار طلبات' : /vendor|restaurant|مطعم/i.test(t) ? 'المطعم' : /platform|talabat/i.test(t) ? 'طلبات' : t; };
   // ---- alerts: accepted and still not on Apex after 10 minutes (online group); cancelled (branches group) ----
   async function alerts(now) {
     const day = businessDay(now), m = await matchDay(day, { teach: true });
@@ -515,7 +516,7 @@ function setup(app) {
         out.push({ key: 'talabat:notEntered:' + o.id, kind: 'talabatNotEntered', target: 'online', text: '🛵 طلبات | ⚠️ أوردر ' + (o.accepted_at ? 'اتقبل على طلبات' : 'وصل على طلبات من غير تفاصيل') + ' ولسه ماتضربش على Apex\n' + talabatReference(o) + store + '\n' + (o.accepted_at ? 'اتقبل' : 'وصل') + ' الساعة ' + clock(since) + '، وبقاله ' + Math.round((now - since) / 60000) + ' دقيقة' + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') + where(o.id) + (o.accepted_at ? '' : '\nافتحه على طلبات، ودوس «أنا هسجله بإيدي» في صفحة التحويل وسجله، واكتب الهاشتاج جنب الاسم') });
       if (cancelReady(o) && now - o.cancelled_at < 3 * 3600000) {
         const match = m.matches.get(o.id), apex = apexOrderNumber(match);
-        out.push({ key: 'talabat:cancel:' + o.id + (apex ? '' : ':online'), kind: 'talabatCancel', target: apex ? 'branches' : 'online', branch: match?.branch || o.store || null, text: '🛵 طلبات | ❌ أوردر اتلغى على طلبات\n' + (apex ? 'رقم أوردر Apex: #' + apex : talabatReference(o)) + store + '\nاتلغى الساعة ' + clock(o.cancelled_at) + (o.cancel_owner ? '\nالإلغاء على: ' + o.cancel_owner : '') + (o.cancel_reason ? '\nالسبب: ' + o.cancel_reason : '') + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') +
+        out.push({ key: 'talabat:cancel:' + o.id + (apex ? '' : ':online'), kind: 'talabatCancel', target: apex ? 'branches' : 'online', branch: match?.branch || o.store || null, text: '🛵 طلبات | ❌ أوردر اتلغى على طلبات\n' + (apex ? 'رقم أوردر Apex: #' + apex : talabatReference(o)) + store + '\nاتلغى الساعة ' + clock(o.cancelled_at) + (o.cancel_owner ? '\nطلبات كاتبة الإلغاء على: ' + ownerAr(o.cancel_owner) : '') + (o.cancel_reason ? '\nالسبب: ' + o.cancel_reason : '') + (o.subtotal ? '\nقيمة الأوردر: ' + Math.round(o.subtotal) + ' ج' : '') +
           (match ? det.extra(match.no) : '') });
       }
     }
@@ -533,7 +534,7 @@ function setup(app) {
       const key = 'talabat:notEntered:' + o.id; if (!open.has(key)) continue;
       const a = m.matches.get(o.id), ref = o.id;
       let text = null;
-      if (a) text = '🛵 طلبات | ✅ أوردر طلبات ' + ref + ' اتأكدت مطابقته على Apex' + ' · ' + (a.branch || '') + '\nالساعة ' + clock(Date.parse(a.at)) +
+      if (a) text = '🛵 طلبات | ✅ أوردر طلبات ' + ref + ' اتسجل على Apex' + ' · ' + (a.branch || '') + '\nالساعة ' + clock(Date.parse(a.at)) +
         (o.accepted_at ? ' (بعد ' + Math.round((Date.parse(a.at) - o.accepted_at) / 60000) + ' دقيقة من القبول)' : '') + (a.user ? ' · ضربه ' + a.user : '');
       else if (o.status === 'CANCELLED' || o.status === 'REJECTED') text = '🛵 طلبات | 🔄 أوردر طلبات ' + ref + ' اتلغى على طلبات قبل ما يتضرب على Apex' + (o.cancelled_at ? ' — الساعة ' + clock(o.cancelled_at) : '') + (o.cancel_reason ? '\nالسبب: ' + o.cancel_reason : '');
       if (text && !text.includes('هاشتاج طلبات:')) text += '\n' + talabatReference(o);
