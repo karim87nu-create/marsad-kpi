@@ -281,3 +281,44 @@ test('a pickup from the branch, loaded or not, is never a delay (Karim 12-29)', 
     assert.deepEqual([b.outLate, b.delayRateLate, b.delayRateCount, b.late], [1, 1, 9, 1]); assert.deepEqual([d.totals.outLate, d.totals.delayRateCount, d.totals.late], [1, 9, 1]); assert.equal(d.lateOut.length, 2);
   } finally { await t.close(); }
 });
+
+test('a late site order is told to the online group on its own, and answered when it goes out (Karim 12-30)', async () => {
+  const sent = [], http = require('node:http');
+  const tg = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => {
+    const body = JSON.parse(b || '{}'), method = req.url.split('/').pop();
+    if (method === 'sendMessage') sent.push(body);
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ ok: true, result: method === 'getMe' ? { username: 'bot' } : { message_id: sent.length } }));
+  }); });
+  await new Promise(r => tg.listen(0, r));
+  const t = await start({ at: cairoToUtc(2026, 10, 22, 12, 0, 0), config: { telegramApi: 'http://127.0.0.1:' + tg.address().port } });
+  try {
+    const admin = await t.admin();
+    await admin('POST', '/api/telegram', { action: 'token', token: '123456:' + 'a'.repeat(35) });
+    await admin('POST', '/api/telegram', { action: 'chat', chatId: '-100', title: 'Calls' });
+    await admin('POST', '/api/telegram', { action: 'chat', chatId: '-200', title: 'Branches', target: 'branches' });
+    await admin('POST', '/api/telegram', { action: 'chat', chatId: '-250', title: 'فرع التجمع', target: 'branch', branch: 'التجمع' });
+    await admin('POST', '/api/telegram', { action: 'chat', chatId: '-300', title: 'Online', target: 'online' });
+    const { token } = (await admin('POST', '/api/orders/token')).body;
+    const push = body => t.call('POST', '/api/orders/push', { body: payload(body), headers: { 'x-orders-token': token } });
+    await push({});
+    sent.length = 0;
+    // A site order (#9) late out of the branch.
+    await push({ open: [{ no: 9, kind: 'الموقع', branch: 'التجمع', late: true }], alerts: [{ key: 'late:9', kind: 'ordersLate', text: 'late', branch: 'التجمع' }] });
+    await t.app.telegramTick();
+    const toBranch = sent.find(x => x.chat_id === '-250'), toOnline = sent.find(x => x.chat_id === '-300');
+    assert.ok(toBranch, 'branch still gets its late message: ' + JSON.stringify(sent.map(x => [x.text, x.chat_id])));
+    assert.ok(toOnline && /ماخرجش مع الطيار/.test(toOnline.text) && /الموقع/.test(toOnline.text), 'online gets a site-specific loading alert: ' + JSON.stringify(sent.map(x => [x.text, x.chat_id])));
+    // A طلبات order late must NOT make an online site copy.
+    sent.length = 0;
+    await push({ open: [{ no: 9, kind: 'الموقع', branch: 'التجمع', late: true }, { no: 7, kind: 'طلبات', branch: 'التجمع', late: true }], alerts: [{ key: 'late:7', kind: 'ordersLate', text: 'late', branch: 'التجمع' }] });
+    await t.app.telegramTick();
+    assert.ok(!sent.some(x => x.chat_id === '-300'), 'a طلبات late order makes no online site copy: ' + JSON.stringify(sent.map(x => [x.text, x.chat_id])));
+    // #9 goes out -> the online site alert is answered.
+    sent.length = 0;
+    await push({ open: [], lateOut: [{ no: 9, kind: 'الموقع', sn: 500, out: '2026-10-22T10:30:00Z', pilot: 'بلال' }] });
+    await t.app.telegramTick();
+    const done = sent.find(x => x.chat_id === '-300' && /خرج مع الطيار/.test(x.text));
+    assert.ok(done, 'online site alert answered when out: ' + JSON.stringify(sent.map(x => [x.text, x.chat_id])));
+    assert.match(done.text, /🌐 الموقع/);
+  } finally { tg.close(); await t.close(); }
+});

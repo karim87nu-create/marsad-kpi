@@ -260,6 +260,16 @@ function setup(app) {
         }
         alerts.push({ key, kind: a.kind, text, target, branch });
         states[key] = { no, sn: a.sn ?? findNo(no)?.sn ?? null, kind: a.kind, text, status, version, target, branch };
+        // Karim 12-30: a site order late out of the branch is also told to the online group, on its own, separate from طلبات.
+        if (a.kind === 'ordersLate' && findNo(no)?.kind === 'الموقع') {
+          const sk = key + ':siteload';
+          if (!states[sk]) {
+            const sn = a.sn ?? findNo(no)?.sn ?? null;
+            const stext = '🌐 الموقع | 🟠 أوردر موقع عدّى وقت التحميل ولسه ماخرجش مع الطيار' + (branch ? ' — فرع ' + branch : '') + '\nأوردر ' + apexReceipt({ sn }) + (apexDetails ? apexDetails.extra(no) : '');
+            alerts.push({ key: sk, kind: 'siteLoad', text: stext, target: 'online', branch });
+            states[sk] = { no, sn, kind: 'siteLoad', text: stext, status, version: sha256(JSON.stringify(['siteLoad', status, stext])), target: 'online', branch };
+          }
+        }
       } else if (old.version !== version) {
         // Explicit state changes, including corrected entry errors, answer the original alert.
         // A changing duration in text alone is not a new state.
@@ -282,8 +292,8 @@ function setup(app) {
       const shown = apexReceipt({ sn: old.sn });
       const clockOf = v => new Date(v).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
       // Cancelled on Apex: closed without a message (only Talabat cancellations are sent).
-      if (old.kind === 'ordersLate' && cancel && !out) { old.status = 'resolved'; continue; }
-      if (old.kind === 'ordersLate' && out) text = '🖥️ Apex | ✅ أوردر ' + shown + ' خرج مع الطيار' + (out.pilot ? ' (' + out.pilot + ')' : '') + (out.out ? ' الساعة ' + clockOf(out.out) : '') + (out.wait != null ? '\nخرج بعد ' + out.wait + ' دقيقة من وقت الضرب' : '') + (out.sched ? '\nالميعاد المطلوب كان ' + clockOf(out.sched) : '')
+      if ((old.kind === 'ordersLate' || old.kind === 'siteLoad') && cancel && !out) { old.status = 'resolved'; continue; }
+      if ((old.kind === 'ordersLate' || old.kind === 'siteLoad') && out) text = (old.kind === 'siteLoad' ? '🌐 الموقع | ✅ أوردر موقع ' : '🖥️ Apex | ✅ أوردر ') + shown + ' خرج مع الطيار' + (out.pilot ? ' (' + out.pilot + ')' : '') + (out.out ? ' الساعة ' + clockOf(out.out) : '') + (out.wait != null ? '\nخرج بعد ' + out.wait + ' دقيقة من وقت الضرب' : '') + (out.sched ? '\nالميعاد المطلوب كان ' + clockOf(out.sched) : '')
         // Every message carries the same context (Karim 01-11): branch, area, comments, and how the branch stands now.
         + (old.branch ? '\nالفرع: ' + old.branch : '') + (apexDetails ? apexDetails.extra(old.no) + apexDetails.status(old.branch) : '');
       // Only a complete issues snapshot can prove that a recorded entry issue disappeared.
