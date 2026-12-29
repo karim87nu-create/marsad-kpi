@@ -665,6 +665,7 @@ async function collectAgents() {
     await collectorPost({ action: 'agents', date: day, sessions, breaks });
     agentsRetry = false;
     setState({ lastAgents: new Date().toISOString(), agentsError: null });
+    await catchUpAgents(cells).catch(() => {});
     // Karim 12-12 «كل حاجة»: the other Agent Data pages and the outbound / transfer call lists, kept as they are (their own failure never stops the above).
     try {
       const pages = {};
@@ -681,6 +682,26 @@ async function collectAgents() {
     } catch (e) { setState({ pagesError: e.message || String(e) }); }
   } catch (e) { agentsRetry = true; setState({ agentsError: e.message || String(e) }); }
   finally { agentsBusy = false; }
+}
+// Karim 12-29: the supervisor's PC was closed for whole evenings, and a day left half read stayed half read. Each finished business day of the
+// last five is read once more after it ended (one day per round, kept in «pastDone»), so a PC opened late fills what it missed by itself.
+const PAST_DONE = 'pastDone', PAST_DAYS = 5;
+const pastDays = () => { const day = cairoHour() < 9 ? cairoDate(Date.now() - 86400000) : cairoDate(); return Array.from({ length: PAST_DAYS }, (_, i) => new Date(Date.parse(day + 'T12:00:00Z') - (i + 1) * 86400000).toISOString().slice(0, 10)); };
+const pastDone = async () => (await store.get(PAST_DONE, null)) || {};
+async function markPast(kind, day) {
+  const all = await pastDone(), keep = new Set([...pastDays(), cairoDate(), cairoDate(Date.now() - 86400000)]);
+  await store.set(PAST_DONE, { ...Object.fromEntries(Object.entries(all).filter(([k]) => keep.has(k.split('|')[1]))), [kind + '|' + day]: 1 });
+}
+async function catchUpAgents(cells) {
+  const done = await pastDone(), day = pastDays().find(d => !done['agents|' + d]);
+  if (!day) return;
+  const to = nextDate(day), page = async view => (await newGet('agent_data.php?view=' + view + '&from=' + day + '&to=' + to, 60000)).text;
+  // The next calendar date is read only for its hours before 09:00, the end of the same business day.
+  const own = r => r[0] === day || (r[0] === to && (secOfDay(r[r.length - 2]) ?? 86400) < 9 * 3600);
+  const sessions = cells(await page('login'), 5).map(c => [c[0], c[2], c[1], c[3], c[4]]).filter(own);
+  const breaks = cells(await page('breaks'), 6).map(c => [c[0], c[2], c[1], c[3], c[4], c[5]]).filter(own);
+  if (sessions.length) await collectorPost({ action: 'agents', date: day, sessions, breaks });
+  await markPast('agents', day);
 }
 // Arabicss's «Missed Follow-up» list (missed calls, and whether the customer came back): one small JSON of the business day, every 15 minutes
 // in operating hours and hourly at night.
@@ -709,24 +730,33 @@ async function collectTraces() {
   traceBusy = true; lastTraceRun = Date.now();
   try {
     const today = cairoDate(), days = cairoHour() < 9 ? [cairoDate(Date.now() - 86400000)] : [today];
-    if (cairoHour() < 12) days.push(cairoDate(Date.now() - (cairoHour() < 9 ? 2 : 1) * 86400000));   // the end of yesterday's tail still open
+    // Then the days before it, the newest first, until each is complete: a PC that was closed in the evening catches up at any hour (Karim 12-29).
+    const done = await pastDone();
+    days.push(...pastDays().filter(d => !days.includes(d) && !done['traces|' + d]));
     let left = 60, more = false;
     for (const day of days) {
+      const past = day !== days[0];
       const log = scanRows((await newGet('call_history.php?tab=all&from=' + day + '&to=' + day, 90000)).text);
       const ids = log.map(r => r && r.uniqueid).filter(Boolean).reverse();
-      if (!ids.length) continue;
+      if (past) ids.sort((a, b) => parseFloat(b) - parseFloat(a));   // the newest first: the oldest are the ones Arabicss has already dropped
+      if (!ids.length) { if (past) await markPast('traces', day); continue; }
       // The business day starts at 09:00: of this calendar date, the calls before 09:00 belong to the day before (the number is kept in two parts).
       const am = log.filter(r => r && r.uniqueid && secOfDay(r.enterFull || r.startFull) != null && secOfDay(r.enterFull || r.startFull) < 9 * 3600).length;
       const missing = (await collectorPost({ action: 'trace_missing', date: day, ids, am, pm: ids.length - am })).missing || [];
-      const batch = [];
-      for (const id of missing.slice(0, left)) {
+      const batch = [], asked = missing.slice(0, left); let gone = 0, tried = 0;
+      for (const id of asked) {
         const r = await newGet('call_history.php?action=trace&uniqueid=' + encodeURIComponent(id), 20000);
         let j; try { j = JSON.parse(r.text); } catch { throw Error('رد تتبع المكالمة في أرابيكس الجديد مش مقروء'); }
-        if (j && j.ok && j.found && j.call && Array.isArray(j.steps)) batch.push({ ok: true, found: true, call: j.call, steps: j.steps.slice(0, 40), team: (j.team || []).slice(0, 80) });
+        if (j && j.ok && j.found && j.call && Array.isArray(j.steps)) batch.push({ ok: true, found: true, call: j.call, steps: j.steps.slice(0, 40), team: (j.team || []).slice(0, 80) }), gone = 0;
+        else gone++;
+        tried++;
         await new Promise(res => setTimeout(res, 120));
+        if (past && gone >= 25) break;   // 25 in a row with no trace: Arabicss no longer keeps that part of the day
       }
       for (let i = 0; i < batch.length; i += 50) await collectorPost({ action: 'traces', date: day, items: batch.slice(i, i + 50) });
-      left -= batch.length; if (missing.length > batch.length) more = true;
+      left -= past ? tried : batch.length;
+      if (past) { if (gone >= 25 || missing.length <= tried) await markPast('traces', day); else more = true; }
+      else if (missing.length > batch.length) more = true;
       if (left <= 0) break;
     }
     traceRetry = more;   // a backlog is worked off every minute, not every five
