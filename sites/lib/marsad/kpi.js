@@ -173,8 +173,16 @@ function setup(app) {
     for (const day of daysOf(from, to)) for (const [name, spells] of Object.entries(closedSpells(closures, day, now, r => r.branch || r.name || r.outlet))) {
       const n = find(name); if (!n) continue; const o = out.get(n); o.closures += spells.length; o.closedMinutes += spells.reduce((t, [a, b]) => t + b - a, 0) / 60000;
     }
-    for (const r of await safe(db.prepare("SELECT store, UPPER(COALESCE(status,'')) st, COUNT(*) n FROM talabat_orders WHERE day BETWEEN ? AND ? GROUP BY store, st").all(from, to))) {
+    // Karim 12-29: an order cancelled before it was loaded counts in nothing — not among the cancellations nor the orders they are divided by.
+    // Loaded = Talabat's rider picked it up, or it is among the day's Apex cancellations (only loaded ones are there).
+    const talGone = "UPPER(COALESCE(status,'')) IN ('CANCELLED','REJECTED') AND picked_up_at IS NULL AND (accepted_at IS NOT NULL OR UPPER(status) = 'REJECTED')";
+    for (const r of await safe(db.prepare(`SELECT store, UPPER(COALESCE(status,'')) st, COUNT(*) n FROM talabat_orders WHERE day BETWEEN ? AND ? AND NOT (${talGone}) GROUP BY store, st`).all(from, to))) {
       const n = find(r.store); if (!n) continue; const o = out.get(n); o.talabatOrders += r.n; if (/CANCEL|REJECT/.test(r.st)) o.talabatCancels += r.n;
+    }
+    const gone = await safe(db.prepare(`SELECT day, code, store FROM talabat_orders WHERE day BETWEEN ? AND ? AND code IS NOT NULL AND ${talGone}`).all(from, to));
+    if (gone.length) {
+      const onApex = new Set((await safe(db.prepare("SELECT d.day, json_extract(c.value, '$.tag') tag FROM orders_days d, json_each(d.data, '$.cancels') c WHERE d.day BETWEEN ? AND ? AND json_extract(c.value, '$.kind') = 'طلبات'").all(from, to))).filter(x => x.tag != null).map(x => x.day + '|' + x.tag));
+      for (const r of gone) { const n = onApex.has(r.day + '|' + r.code) && find(r.store); if (n) { const o = out.get(n); o.talabatOrders++; o.talabatCancels++; } }
     }
     for (const r of await safe(db.prepare("SELECT branch, transfer_at, out_at, scheduled_at FROM site_orders WHERE day BETWEEN ? AND ? AND transfer_at IS NOT NULL AND out_at IS NOT NULL AND out_at > transfer_at").all(from, to))) {
       const n = find(r.branch); if (!n) continue; const o = out.get(n); o.siteOut += Math.max(0, r.out_at - prepStart(r.transfer_at, r.scheduled_at)) / 60000; o.siteOutN++;

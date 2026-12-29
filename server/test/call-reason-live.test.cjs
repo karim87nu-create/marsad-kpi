@@ -19,7 +19,7 @@ test('call reasons live: pending list, reason events, break gate, corrections, a
     let r = (await dev('GET', '/api/session/call-reasons')).body;
     assert.equal(r.required, true); assert.ok(r.reasons.length >= 10);
     assert.deepEqual(r.pending.map(x => x.callId), ['1001', '1003'], 'a 2-second call needs no reason');
-    assert.equal(r.pending[0].phoneEnd, '5678');
+    assert.equal(r.pending[0].phoneEnd, '01012345678');
     // The break waits.
     let b = await dev('POST', '/api/break-requests', { action: 'regular_start' });
     assert.equal(b.status, 409); assert.equal(b.body.error, 'call_reasons_pending');
@@ -52,7 +52,7 @@ test('call reasons live: pending list, reason events, break gate, corrections, a
   } finally { await t.close?.(); }
 });
 
-test('report includes 0% staff and pages missing call details, without imported rows or phone disclosure', async () => {
+test('report includes 0% staff and pages missing call details, without imported rows, the customer number in full (Karim 12-29)', async () => {
   const { cairoToUtc } = require('../src/time.js');
   const t = await start();
   try {
@@ -83,8 +83,7 @@ test('report includes 0% staff and pages missing call details, without imported 
     assert.equal((await admin('GET', route + '&employee=nope')).status, 400);
     const first = (await admin('GET', route + '&employee=' + b.id)).body;
     assert.equal(first.rows.length, 100);
-    assert.deepEqual(first.rows[0], { employeeId: b.id, name: 'Agent B', day: '2026-10-22', endedAt: at, seconds: 17, extension: '101', phoneEnd: '5678' });
-    assert.ok(!JSON.stringify(first).includes('01012345678'));
+    assert.deepEqual(first.rows[0], { employeeId: b.id, name: 'Agent B', day: '2026-10-22', endedAt: at, seconds: 17, extension: '101', phoneEnd: '01012345678' });
     const second = (await admin('GET', route + '&employee=' + b.id + '&cursor=' + first.nextCursor)).body;
     assert.equal(second.rows.length, 1);
     assert.equal(second.nextCursor, null);

@@ -57,7 +57,11 @@ function setup(app) {
     const learned = app.learn ? await app.learn.pairs('cancel:owner') : new Map();
     const confirmed = new Map((await db.prepare('SELECT * FROM cancel_owners WHERE day = ?').all(day)).map(x => [x.key, x]));
     const lateOut = new Map((d?.lateOut || []).map(x => [String(x.no), x]));
+    const notPickup = o => o && !/^استلام/.test(String(o.pilot || '').trim()) && !/استلام/.test(String(d?.details?.[String(o.no)]?.loc || '')) ? o : null;
     const out = [], usedApex = new Set();
+    // Karim 12-29 «الأوردرات اللي اتلغت قبل ما تتحمّل ماتتحسبش في أي حاجة»: out with a pilot on Apex (its day's cancellations hold only loaded ones),
+    // or picked up by Talabat's rider. A Talabat order whose steps were never read says nothing either way and stays.
+    const loadedNos = new Set([...(d?.cancels || []).map(c => String(c.no)), ...[...(d?.online || []), ...(d?.lateOut || [])].filter(x => x?.out).map(x => String(x.no))]);
     const suggest = (reasonText, ev) => {
       const why = [];
       let owner = null;
@@ -74,18 +78,14 @@ function setup(app) {
     for (const o of m.rows) {
       if (o.status !== 'CANCELLED' && o.status !== 'REJECTED') continue;
       const a = m.matches.get(o.id), ev = [];
+      if (!(a && loadedNos.has(String(a.no))) && !o.picked_up_at && (o.accepted_at || a || o.status === 'REJECTED')) continue;
       if (a) usedApex.add(String(a.no));
       const ownerTxt = String(o.cancel_owner || '').replace(/^Owner:\s*/i, '');
       // Written on Apex by the Marsad: how and when it was entered is no employee's doing.
       const byMarsad = MARSAD_USER.test(String(a?.user || ''));
       if (!byMarsad && a?.items && !a.items.ok && !a.items.uncertain && !a.items.reviewedOk) ev.push({ owner: 'employee', text: 'الأصناف على Apex مش زي طلبات: ' + [...a.items.missingOnApex, ...a.items.extraOnApex].slice(0, 4).join('، ') });
       if (!byMarsad && a && o.accepted_at && Date.parse(a.at) - o.accepted_at > LATE_ENTRY_MIN * 60000) ev.push({ owner: 'employee', text: 'اتضرب على Apex بعد ' + Math.round((Date.parse(a.at) - o.accepted_at) / 60000) + ' دقيقة من القبول' });
-      if (!a && o.accepted_at && o.status === 'CANCELLED') {
-        // 12-29 «يعني إيه»: accepted, then cancelled before it was on Apex says nothing about who is behind it; only Talabat's own owner and reason do.
-        const m1 = o.cancelled_at ? Math.max(0, Math.round((o.cancelled_at - o.accepted_at) / 60000)) : null;
-        ev.push({ text: 'اتلغى ' + (m1 == null ? 'بعد القبول' : m1 < 1 ? 'في نفس دقيقة القبول' : 'بعد القبول بـ ' + m1 + ' دقيقة') + ' ومانزلش على Apex' });
-      }
-      const lo = a && lateOut.get(String(a.no));
+      const lo = a && notPickup(lateOut.get(String(a.no)));
       if (lo) ev.push({ owner: 'branch', text: 'خرج من الفرع بعد ' + lo.wait + ' دقيقة' });
       if (o.picked_up_at && o.cancelled_at && o.cancelled_at - o.picked_up_at > 0) ev.push({ text: 'اتلغى بعد ما الطيار استلم بـ ' + Math.round((o.cancelled_at - o.picked_up_at) / 60000) + ' دقيقة' });
       if (/customer/i.test(ownerTxt)) ev.push({ owner: 'customer', text: 'طلبات حاططه على العميل' });
@@ -99,14 +99,14 @@ function setup(app) {
       out.push({ key: 'talabat:' + o.id, source: 'talabat', ref: o.id, code: o.code, at: iso(o.cancelled_at), store: o.store, branch: a?.branch || null, apexNo: a?.no ?? null, apexSn: a?.sn ?? null, user: a?.user || null,
         pilot: null, amount: o.subtotal ?? o.total ?? null, reason: [ownerTxt, o.cancel_reason].filter(Boolean).join(' — ') || null, reasonKey: reasonKey(o.cancel_reason), ...s });
     }
-    const website = await db.prepare("SELECT s.id, s.branch, s.total, s.gone_at, s.modified_at, n.reason, n.at FROM site_orders s LEFT JOIN site_cancel_notes n ON n.site_id = s.id WHERE s.day = ? AND s.status IN ('cancelled','refunded')").all(day);
+    const website = await db.prepare("SELECT s.id, s.branch, s.total, s.out_at, s.gone_at, s.modified_at, n.reason, n.at FROM site_orders s LEFT JOIN site_cancel_notes n ON n.site_id = s.id WHERE s.day = ? AND s.status IN ('cancelled','refunded')").all(day);
     if (website.length) {
       const rows = await db.prepare('SELECT * FROM site_orders WHERE day = ?').all(day);
       const matches = (await app.site?.apexMatch(day, rows))?.matches;
       for (const o of website) {
         const a = matches?.get(o.id);
         // Karim 12-16: a website order that never reached a branch (not on Apex) is not counted.
-        if (!a) continue;
+        if (!a || !loadedNos.has(String(a.no)) && !o.out_at) continue;
         usedApex.add(String(a.no));
         out.push({ key: 'site:' + o.id, source: 'site', ref: String(o.id), branch: a.branch || o.branch,
           apexNo: a.no ?? null, apexSn: a.sn ?? null, at: iso(o.at || o.gone_at || o.modified_at), amount: o.total,
@@ -117,7 +117,7 @@ function setup(app) {
     for (const c of d?.cancels || []) {
       if (usedApex.has(String(c.no))) continue;
       const reasonText = [c.reasonName, c.reason].filter(Boolean).join(' — '), ev = [];
-      const lo = lateOut.get(String(c.no));
+      const lo = notPickup(lateOut.get(String(c.no)));
       if (lo) ev.push({ owner: 'branch', text: 'خرج من الفرع بعد ' + lo.wait + ' دقيقة' });
       if (c.afterOut != null) ev.push({ text: 'اتلغى بعد خروجه مع الطيار بـ ' + c.afterOut + ' دقيقة' });
       const s = suggest(reasonText, ev);
@@ -152,7 +152,8 @@ function setup(app) {
     const byApex = new Map(known.filter(x => x.apexNo != null).map(x => [String(x.apexNo), x]));
     const confirmed = new Map((await db.prepare('SELECT * FROM cancel_owners WHERE day = ?').all(day)).map(x => [x.key, x]));
     const items = [];
-    for (const c of cancels.slice(0, 300)) {
+    const loaded = cancels.filter(c => c && c.out), dropped = cancels.length - loaded.length;
+    for (const c of loaded.slice(0, 300)) {
       const x = byApex.get(String(c.no)), conf = confirmed.get('apex:' + c.no);
       let owner, why, who = x?.user || null;
       if (x) { owner = x.final; why = x.confirmed ? 'اتأكد من ' + (x.confirmed.by || 'المشرف') : x.source === 'talabat' ? (x.why[0] || x.reason) : (x.why.find(w => !/اتلغى بعد خروجه/.test(w)) || x.reason); }
@@ -165,13 +166,13 @@ function setup(app) {
       }
       items.push({ owner: owner || null, why, who, no: apexOrderNumber(c), amount: Number(c.amount) || 0, kind: c.kind });
     }
-    // Talabat cancellations of this branch that never reached Apex.
-    // They were never cooked nor sent: listed apart with Talabat's own words, not counted on anyone in the percentages.
-    const before = known.filter(x => x.source === 'talabat' && x.apexNo == null && sameBranch(x.branch || x.store, branch));
     const lines = String(text).split('\n');
     const cut = lines.indexOf(''), head = cut < 0 ? lines : lines.slice(0, cut);
-    const tail = lines.filter(l => /^(🔚|🗑️)/.test(l));
-    const all = Number(orders) || items.length;
+    const tail = lines.filter(l => /^🔚/.test(l) || loaded.length && !dropped && /^🗑️/.test(l));
+    const all = Number(orders) ? Math.max(0, Number(orders) - dropped) : items.length;
+    // The first lines come from the cashier PC with every cancellation in them: the ones never loaded are taken out.
+    const count = head.findIndex(l => /^📦 الأوردرات:/.test(l));
+    if (count >= 0 && Number(orders)) head[count] = '📦 الأوردرات: ' + all + (loaded.length ? ' (منها ' + loaded.length + ' ملغي بعد التحميل)' : '');
     const section = (groups, withWho) => {
       const out = [];
       for (const [key, title] of groups) {
@@ -187,19 +188,10 @@ function setup(app) {
       return out;
     };
     const mine = section(BRANCH_GROUPS, false), center = section(CENTER_GROUPS, true);
-    if (before.length) {
-      const amt = before.reduce((n, x) => n + (Number(x.amount) || 0), 0), said = { customer: 'العميل', branch: 'المطعم', pilot: 'طيار طلبات', platform: 'طلبات' };
-      center.push('', '📱 اتلغوا على طلبات قبل ما ينزلوا على Apex: ' + before.length + (amt > 0 ? ' | ' + Math.round(amt) + ' ج' : ''));
-      for (const x of before.slice(0, 12)) {
-        const reason = String(x.reason || '').split(' — ').pop(), on = x.confirmed ? OWNERS[x.confirmed.owner] : said[x.final];
-        center.push('• طلبات ' + (x.code || x.ref) + ' — ' + [reason ? 'السبب: ' + reason : 'طلبات مش كاتبة سبب', on ? 'على ' + on : null, x.why.find(w => /مانزلش على Apex/.test(w))?.replace(' ومانزلش على Apex', '')].filter(Boolean).join('، ') + (x.amount > 0 ? ' | ' + Math.round(x.amount) + ' ج' : ''));
-      }
-      if (before.length > 12) center.push('• و' + (before.length - 12) + ' كمان');
-    }
     const out = [(head[0] || '').replace(/^📊/, '🖥️ Apex | 📊'), ...head.slice(1), ...(mine.length ? mine : ['', '✅ مفيش إلغاءات على الفرع'])];
     if (tail.length) out.push('', ...tail);
     const branchName = (head[0] || '').replace(/^📊 التقرير الختامي — /, '').trim() || branch || '';
-    return { text: out.join('\n'), center: center.length ? ['🖥️ Apex وطلبات | 📋 إلغاءات تخص الكول سنتر — ' + branchName, ...center].join('\n') : null };
+    return { text: out.join('\n'), center: center.length ? ['🖥️ Apex | 📋 إلغاءات تخص الكول سنتر — ' + branchName, ...center].join('\n') : null };
   };
 
   app.route('GET', '/api/cancels/owners', async ctx => {

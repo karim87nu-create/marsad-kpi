@@ -9,7 +9,6 @@ Set-Location $here
 $PollSeconds     = 60
 $LateMinutes     = 30
 $VeryLateMinutes = 45
-$PickupLateMinutes = 90
 $DiscPctPlatform = 35
 $DiscPctHotline  = 20
 $DupWindowMin    = 3
@@ -985,8 +984,8 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     $o | Add-Member -NotePropertyName Disp -NotePropertyValue $(if ($o.Sn -ne $null) { $o.Sn } else { $o.No })
     $o.WaitMin = $(if ($o.Out) { Mins $o.Entry $o.Out } else { Mins $o.Entry $now })
     $o.Open = ($o.Trans -eq 'Delivery' -and -not $o.Out)
-    # Karim 11-11: a branch pickup («استلام فرع ...» area) is late only after an hour and a half, not 30 minutes.
-    $o | Add-Member -NotePropertyName Pickup -NotePropertyValue ([bool]($o.Loc -and $o.Loc -match 'استلام'))
+    # Karim 12-29: a branch pickup («استلام فرع ...» area or pilot), loaded or not, is never late and is in no delay number.
+    $o | Add-Member -NotePropertyName Pickup -NotePropertyValue ([bool](($o.Loc -and $o.Loc -match 'استلام') -or ($o.Waiter -and (UName $o.Waiter) -match '^\s*استلام')))
     # The set time, from the name fields one by one (which field and the matched bit are kept for the check file).
     foreach($f in @(@('o_CustName', $r.NameTxt), @('o_PersonName', $r.NameTxt2), @('PersonName', $r.NameTxt3))){
       $script:SchedHit = ''; $sv = ScheduleOf (S $f[1]) $entry
@@ -994,8 +993,8 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     }
     # Lateness: 30 minutes from entry; an order for a set time is late when it has not left 30 minutes before its time.
     # Over = minutes on that clock (late at 30, very late at 45), so both kinds follow the same limits.
-    if ($o.Entry) {
-      $due = $o.Entry.AddMinutes($(if ($o.Pickup) { $PickupLateMinutes } else { $LateMinutes }))
+    if ($o.Entry -and -not $o.Pickup) {
+      $due = $o.Entry.AddMinutes($LateMinutes)
       if ($o.Sched -and $o.Sched.AddMinutes(-30) -gt $due) { $due = $o.Sched.AddMinutes(-30) }
       $o.Over = Mins ($due.AddMinutes(-$LateMinutes)) $(if ($o.Out) { $o.Out } else { $now })
     }
@@ -1019,7 +1018,8 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     $c | Add-Member -NotePropertyName Disp -NotePropertyValue $(if ($c.Sn -ne $null) { $c.Sn } else { $c.No })
     # Cancellation delay uses the pilot loading/exit timestamp (OrderTime), NEVER DeleteTime.
     # WaiterNo > 0 is required above. Missing/impossible timestamps are excluded from the rate, not guessed.
-    if ($c.Entry -and $c.Out -and $c.Out -ge $c.Entry) {
+    $c | Add-Member -NotePropertyName Pickup -NotePropertyValue ([bool](($c.Loc -and $c.Loc -match 'استلام') -or ((UName $c.Pilot) -match '^\s*استلام')))
+    if (-not $c.Pickup -and $c.Entry -and $c.Out -and $c.Out -ge $c.Entry) {
       foreach($nameField in @((S $r.o_CustName), (S $r.o_PersonName))){
         $scheduled = ScheduleOf $nameField $c.Entry
         if ($scheduled) { $c.Sched = $scheduled; break }
@@ -1088,11 +1088,11 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     $lt = @($op | Where-Object { $_.Over -ge $LateMinutes -and $_.Over -lt $VeryLateMinutes }).Count
     $sc = @($op | Where-Object { $_.Sched -and $_.Over -lt $LateMinutes }).Count
     $ok = @($op | Where-Object { -not $_.Sched -and $_.Over -lt $LateMinutes }).Count
-    $out = @($bo | Where-Object { $_.Out }); $outN = @($out | Where-Object { -not $_.Sched -and $_.WaitMin -ne $null })
+    $out = @($bo | Where-Object { $_.Out }); $outD = @($out | Where-Object { -not $_.Pickup }); $outN = @($outD | Where-Object { -not $_.Sched -and $_.WaitMin -ne $null })
     $outL = @($out | Where-Object { $_.Over -ge $LateMinutes }).Count
     $bcRate = @($cancels | Where-Object { $_.Branch -eq [int]$g.Name -and $_.RateEligible })
     $bcLate = @($bcRate | Where-Object { $_.LateForRate }).Count
-    $rateCount = $out.Count + $bcRate.Count
+    $rateCount = $outD.Count + $bcRate.Count
     $rateLate = $outL + $bcLate
     $avg = $(if ($outN.Count) { [math]::Round((($outN | Measure-Object WaitMin -Average).Average), 0) } else { $null })
     $bstat[[int]$g.Name] = $bline = "`n`n📊 حالة الفرع دلوقتي: $($op.Count) أوردر لسه ماخرجوش" +
@@ -1108,7 +1108,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
       $w = Mins $o.Entry $now; $v = $o.Over
       $sch = ''
       if ($o.Sched) { $left = Mins $now $o.Sched; $sch = "`nالميعاد المطلوب: $((Tm $o.Sched)) — " + $(if ($left -gt 0) { "فاضل $left دقيقة" } else { "الميعاد عدّى بـ $(-$left) دقيقة" }) }
-      $head = $(if ($o.Sched) { 'أوردر بميعاد لسه ماخرجش من الفرع' } elseif ($o.Pickup) { $(if ($v -ge $VeryLateMinutes) { 'أوردر استلام من الفرع عدّى ساعة و45 دقيقة ولسه ماتسلمش' } else { 'أوردر استلام من الفرع عدّى ساعة ونص ولسه ماتسلمش' }) } elseif ($v -ge $VeryLateMinutes) { 'أوردر عدّى 45 دقيقة ولسه ماخرجش من الفرع' } else { 'أوردر عدّى 30 دقيقة ولسه ماخرجش من الفرع' })
+      $head = $(if ($o.Sched) { 'أوردر بميعاد لسه ماخرجش من الفرع' } elseif ($v -ge $VeryLateMinutes) { 'أوردر عدّى 45 دقيقة ولسه ماخرجش من الفرع' } else { 'أوردر عدّى 30 دقيقة ولسه ماخرجش من الفرع' })
       $body = "`nالفرع: $b`nرقم الأوردر: $($o.Disp) ($(KindAr $o.Kind))`nاتضرب الساعة $((Tm $o.Entry))، وبقاله $w دقيقة$sch`nقيمة الأوردر: $([math]::Round($o.Amt,0)) ج$(Extra $o)$($bstat[$o.Branch])"
       if ($v -ge $VeryLateMinutes) { Raise "vlate:$($o.No)" 'ordersLate' ("🖥️ Apex | 🔴 $head$body") $false $b $o.Sn }
       elseif ($v -ge $LateMinutes) { Raise "late:$($o.No)" 'ordersLate' ("🖥️ Apex | 🟠 $head$body") $false $b $o.Sn }
@@ -1201,7 +1201,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
 
   # ---- summary ----
   $openAll = @($list | Where-Object { $_.Open })
-  $outd = @($list | Where-Object { $_.Out -and $_.WaitMin -ne $null })
+  $outd = @($list | Where-Object { $_.Out -and $_.WaitMin -ne $null -and -not $_.Pickup })
   $outN = @($outd | Where-Object { -not $_.Sched })   # averages: set-time orders would only inflate them
   $cancelRate = @($cancels | Where-Object { $_.RateEligible })
   $cancelLate = @($cancelRate | Where-Object { $_.LateForRate }).Count
@@ -1215,7 +1215,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
   foreach($bn in @($branchIds | Sort-Object)){
     $bo = @($list | Where-Object { $_.Branch -eq $bn })
     $open = @($bo | Where-Object { $_.Open })
-    $bout = @($bo | Where-Object { $_.Out -and $_.WaitMin -ne $null })
+    $bout = @($bo | Where-Object { $_.Out -and $_.WaitMin -ne $null -and -not $_.Pickup })
     $boutN = @($bout | Where-Object { -not $_.Sched })
     $bk = NewCounts; foreach($o in $bo){ Bump $bk $o.Kind }
     # Karim 11-16: a Hotline order taken on WhatsApp / the Facebook page has «واتساب» / «بيدج» written next to the customer's name.
@@ -1247,7 +1247,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
   $hours = @()
   foreach($hgrp in ($list | Where-Object { $_.Entry } | Group-Object { $_.Entry.Hour })){
     $ho = @($hgrp.Group); $hk = NewCounts; foreach($o in $ho){ Bump $hk $o.Kind }
-    $hours += [ordered]@{ h = [int]$hgrp.Name; orders = $ho.Count; kinds = $hk; avgOut = AvgOf @($ho | Where-Object { $_.Out -and $_.WaitMin -ne $null -and -not $_.Sched }) 'WaitMin' }
+    $hours += [ordered]@{ h = [int]$hgrp.Name; orders = $ho.Count; kinds = $hk; avgOut = AvgOf @($ho | Where-Object { $_.Out -and $_.WaitMin -ne $null -and -not $_.Sched -and -not $_.Pickup }) 'WaitMin' }
   }
   $hours = @($hours | Sort-Object { ($_.h - $DayStartHour + 24) % 24 })
   # Orders that left with the pilot after the late limit (the branch report lists them).
@@ -1313,15 +1313,14 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
       }
       if ($o.Out -and ($null -eq $lastOut -or $o.Out -gt $lastOut.Out)) { $lastOut = $o }
     }
-    # ALL cancelled rows (including those cancelled before assigning a pilot) are used
-    # for the closing check and cancellation totals. Only rider-loaded cancellations
-    # with valid exit timestamps contribute to the delay rate computed above.
     $allCancelled = 0; $lastCancelledAt = $null; $lastCancelledNo = $null
     $cancelByReason = @{}
     $totalCancelledAmount = 0.0
     $branchCancels = New-Object System.Collections.ArrayList
     foreach($del in $dels.Rows){
       if ([int](N $del.BranchNo) -ne $bn) { continue }
+      # Karim 12-29: cancelled before a pilot took it counts nowhere; its time still tells whether the branch has finished.
+      if ([int](N $del.WaiterNo) -le 0) { $dt0 = ParseT $del.DeleteTime $day; if ($dt0 -and ($null -eq $lastAction -or $dt0 -gt $lastAction)) { $lastAction = $dt0 }; continue }
       $allCancelled++
       # Each cancellation goes to the server too: there Talabat's own owner and reason, the time it waited in the
       # branch and the supervisors' answers decide whom it is on (Apex's reason is nearly always «بناء على طلب العميل»).
@@ -1371,7 +1370,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     }
     $restaurantCount = $sum.restaurant[0]; $externalCount = $sum.external[0]; $reviewCount = $sum.review[0]
     $lines = @("📊 التقرير الختامي — $($summary.name) | $dayKey")
-    $lines += "📦 الأوردرات: $allOrders" + $(if ($allCancelled) { " (منها $allCancelled ملغي)" } else { '' })
+    $lines += "📦 الأوردرات: $allOrders" + $(if ($allCancelled) { " (منها $allCancelled ملغي بعد التحميل)" } else { '' })
     if ([int]$summary.outCount) { $lines += "🛵 خرج مع الطيار: $($summary.outCount)" }
     if ($count -gt 0) { $lines += "📉 التأخير: $pct% ($late من $count)" }
     $part = { param($icon, $title, $key)

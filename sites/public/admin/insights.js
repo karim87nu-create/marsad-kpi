@@ -174,7 +174,7 @@ window.MarsadInsights = function MarsadInsights(ctx) {
         kpi('تجهيز أو توصيل أكتر من 30 د', lateS.length, lateS.length ? 'bad' : 'good'), kpi('اتحوّلت للفرع بعد 5 د', trLate.length, trLate.length ? 'warn' : 'good'), kpi('اتحوّلت بين فروع', tr.filter(x => x.transfers > 1).length)));
     }
     if (tal?.linked) {
-      const o = tal.orders.filter(x => canon(x.store, apexNames, 'branch:talabat') === b), acc = o.filter(x => x.acceptSeconds != null), cc = o.filter(x => x.status === 'CANCELLED');
+      const o = tal.orders.filter(x => !x.notLoaded && canon(x.store, apexNames, 'branch:talabat') === b), acc = o.filter(x => x.acceptSeconds != null), cc = o.filter(x => x.status === 'CANCELLED');
       const ne = tal.apexLinked ? o.filter(x => !x.apex && x.acceptedAt && x.status !== 'CANCELLED' && counts(items.talabatNE(x, tal.day))) : [];
       parts.push(h('h3', { textContent: 'طلبات' }), h('div', { className: 'cards' }, kpi('أوردرات', o.length, 'info'), kpi('متوسط القبول', acc.length ? secs(acc.reduce((a, c) => a + c.acceptSeconds, 0) / acc.length) : '—'),
         kpi('اتلغت', cc.length, cc.length ? 'bad' : 'good', cc.filter(x => x.cancelOwner === 'Vendor').length + ' بسبب المطعم'), kpi('مش لاقيينها على Apex', ne.length, ne.length ? 'bad' : 'good')));

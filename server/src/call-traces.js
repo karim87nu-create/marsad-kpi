@@ -13,7 +13,9 @@ const ENDED = new Set(['agent', 'caller', 'abandoned']);
 
 // Marsad does not keep customers' phone numbers (the 10-28 clean-up): the caller is kept only as a one-way hash, enough to link the same
 // customer's calls, orders and complaints without the number itself.
-export const phoneHash = v => { const p = deliveryPhone(v); return p ? sha256(p) : ''; };
+// A mobile may come without its first zero (the call history gives «1114494440»): the same number, written and matched one way.
+export const fullPhone = v => { const p = String(deliveryPhone(v) || '').replace(/^(?=1[0125]\d{8}$)/, '0'); return p; };
+export const phoneHash = v => { const p = fullPhone(v); return p ? sha256(p) : ''; };
 // The call's steps in the order Arabicss gave them (Karim 12-12: «عايز اعرف مسار المكالمة»): each step keeps its simple fields only.
 const PATH_KEYS = ['t', 'kind', 'ext', 'ringMs', 'who', 'action', 'cutoff', 'title', 'detail', 'dur', 'durKind', 'enterLabel'];
 export function cleanPath(steps) {
@@ -92,7 +94,7 @@ export function cleanTrace(raw) {
   }
   const path = cleanPath(steps);
   return {
-    u: text(c.uniqueid, 40), who: phoneHash(c.caller), ph: deliveryPhone(c.caller) || '',   // Karim 12-12: the number is shown again on the customers screen (he chose it over the hash alone)
+    u: text(c.uniqueid, 40), who: phoneHash(c.caller), ph: fullPhone(c.caller),   // Karim 12-12: the number is shown again on the customers screen (he chose it over the hash alone)
     q: queue ? queue[0] : '', at: wall(c.enteredAt),
     by: ENDED.has(by) ? by : (by ? 'other' : ''), ext: (/\((\d+)\)\s*$/.exec(text(c.answeredBy, 80)) || [])[1] || '',
     wait: num(c.waitSec), gave: quit ? (secOf(quit.dur) ?? num(c.waitTotal)) : null, talk: num(c.talkSec), rings: num(c.ringCount) ?? 0, refused: num(c.refusedCount) ?? 0, declined: num(c.declinedCount) ?? 0,

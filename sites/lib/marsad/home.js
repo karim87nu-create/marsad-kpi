@@ -175,10 +175,13 @@ function setup(app) {
     if (rules.morningCalls !== false && c.calls) {
       const d = await app.heavy('day', day, now).catch(() => null);
       const top = (d?.employees || []).filter(e => (e.answered ?? e.calls) > 0).sort((x, y) => (y.answered ?? y.calls) - (x.answered ?? x.calls)).slice(0, 3);
+      const more = await app.callsDayNotes?.(day, now).catch(() => null), list = l => l.slice(0, 4).map(x => x.name + ' (' + x.n + ')').join('، ') + (l.length > 4 ? ' و' + (l.length - 4) + ' كمان' : '');
       const text = ['☎️ الكول سنتر — يوم ' + day, '',
         '• مكالمات: ' + fmt(c.calls.calls) + ' · اترد عليها ' + fmt(c.calls.answered),
         '• الرد خلال 10 ثواني: ' + fmt(c.calls.sla) + '% (الهدف ' + goal('sla', 90) + '% أو أكتر)',
         '• الفائتة: ' + fmt(c.calls.abandonmentRate) + '% (الهدف ' + goal('abandon', 3) + '% أو أقل)',
+        ...(more ? ['• عملاء محدش رد عليهم لآخر اليوم: ' + more.lost,
+          ...(more.rang.length ? ['', '🔔 رنّت عليهم وهم فاضيين ومردّوش: ' + list(more.rang)] : []), ...(more.hung.length ? ['⚠️ ردّوا وقفلوا على طول: ' + list(more.hung)] : [])] : []),
         ...(top.length ? ['', '👏 أكتر مكالمات: ' + top.map(e => e.name + ' (' + (e.answered ?? e.calls) + ')').join('، ')] : [])].join('\n');
       await put('morning:calls:' + day, 'morningCalls', text, null, null);
     }

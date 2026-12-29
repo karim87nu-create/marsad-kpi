@@ -71,9 +71,9 @@ window.MarsadQa = function MarsadQa(ctx) {
       if (!byEmp.size) box.append(h('p', { className: 'muted', textContent: 'مفيش مكالمات متسجلة للأسبوع ده لسه.' }));
       for (const [name, calls] of byEmp) {
         box.append(h('h3', { textContent: name + ' — ' + calls.filter(c => c.evaluated).length + ' من ' + calls.length + ' اتقيّمت', style: 'margin:12px 0 4px' }), (p => h('p', { className: 'muted', style: 'margin:0 0 4px', textContent: p ? 'متوسطه في الفترة ' + pct(p.pct) + ' من ' + p.n + ' تقييم' + (p.lost ? ' · بيخسر في: ' + p.lost : '') : 'مفيش تقييمات ليه في الفترة المختارة' }))(people.find(x => x.name === name)));
-        for (const c of calls) box.append(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: t12(c.at) }), h('span', { className: 'muted', textContent: '…' + (c.phoneEnd || '') + ' · ' + Math.round(c.durationSeconds / 60) + ' د' }),
+        for (const c of calls) box.append(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: t12(c.at) }), window.MarsadPhone && c.phoneEnd ? window.MarsadPhone(c.phoneEnd) : h('span', { textContent: c.phoneEnd || '' }), h('span', { className: 'muted', textContent: Math.round(c.durationSeconds / 60) + ' د' }),
           ...c.flagLabels.map(f => pill(f, 'warn')), c.evaluated ? pill('اتقيّمت', 'ok') : null,
-          canWrite() && !c.evaluated ? h('button', { type: 'button', className: 'ghost small', textContent: 'قيّم', onclick: () => { editing = null; prefill = { day: c.key.slice(0, 10), employeeId: c.employeeId, employee: name, time: hm(c.at), phone: c.phoneEnd ? '…' + c.phoneEnd : '', callKey: c.key }; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }) : null));
+          canWrite() && !c.evaluated ? h('button', { type: 'button', className: 'ghost small', textContent: 'قيّم', onclick: () => { editing = null; prefill = { day: c.key.slice(0, 10), employeeId: c.employeeId, employee: name, time: hm(c.at), phone: c.phoneEnd || '', callKey: c.key }; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }) : null));
       }
       $('qaImportPanel').hidden = !isAdmin();
     } catch (x) { showError(x); }

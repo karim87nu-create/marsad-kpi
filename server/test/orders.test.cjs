@@ -50,7 +50,7 @@ test('orders: monitor key, push, live view and alerts into the Telegram log', as
   } finally { await t.close(); }
 });
 
-test('orders: a switched-off kind is logged but not sent; the monitor stopping is written in the Marsad only, not on Telegram', async () => {
+test('orders: a switched-off kind is logged but not sent; the monitor stopping is reported once and its return answered', async () => {
   const t = await start();
   try {
     const admin = await t.admin();
@@ -73,10 +73,12 @@ test('orders: a switched-off kind is logged but not sent; the monitor stopping i
     await admin('GET', '/api/orders/token');
     t.advance(61000);
     await admin('GET', '/api/orders/token');
-    // Karim: system errors are not sent on Telegram; it is written inside the Marsad (system_log), once, and so is its return.
-    assert.equal(await stops(), 0);
-    const log = () => JSON.parse(t.app.db.raw.prepare("SELECT value FROM settings WHERE key = 'system_log'").get()?.value || '[]').filter(x => /system:monitor:/.test(x.key));
-    assert.equal(log().length, 1); assert.match(log()[0].text, /مرصد Apex/);
+    const stale = await t.app.db.prepare("SELECT key FROM telegram_log WHERE key LIKE 'orders:stale:%'").all();
+    assert.equal(stale.length, 1);
+    await push(payload());
+    const back = await t.app.db.prepare("SELECT text, reply_to FROM telegram_log WHERE key = ?").get('resolved:' + stale[0].key);
+    assert.match(back.text, /رجع يقرا/);
+    assert.equal(back.reply_to, stale[0].key);
   } finally { await t.close(); }
 });
 
@@ -261,5 +263,21 @@ test('telegram texts (29-12 review): no branch status or wrong blame in entry me
     const got = Object.fromEntries(t.app.db.raw.prepare("SELECT key, text FROM telegram_log WHERE key LIKE 'orders:%'").all().map(x => [x.key.split(':').slice(2).join(':'), x.text]));
     assert.deepEqual(Object.keys(got).sort(), ['disc:2', 'dup:4', 'late:5']);
     assert.doesNotMatch(got['disc:2'] + got['dup:4'], /حالة الفرع|45 د/); assert.match(got['late:5'], /حالة الفرع دلوقتي/);
+  } finally { await t.close(); }
+});
+
+test('a pickup from the branch, loaded or not, is never a delay (Karim 12-29)', async () => {
+  const t = await start({ at: cairoToUtc(2026, 10, 22, 13, 0, 0) });
+  try {
+    const admin = await t.admin(), { token } = (await admin('POST', '/api/orders/token')).body, day = '2026-10-22', late = (key, text) => ({ key, kind: 'ordersLate', branch: 'التجمع', text });
+    const r = await t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': token }, body: { v: 1, day,
+      branches: [{ no: 1, name: 'التجمع', outLate: 2, outCount: 10, delayRateLate: 2, delayRateCount: 10, late: 2, veryLate: 1 }], totals: { outLate: 2, delayRateLate: 2, delayRateCount: 10, late: 2 },
+      lateOut: [{ no: 1, branch: 'التجمع', pilot: 'استلام فرع التجمع', out: '2026-10-22T10:00:00Z', at: '2026-10-22T08:00:00Z' }, { no: 2, branch: 'التجمع', pilot: 'أحمد', out: '2026-10-22T10:00:00Z', at: '2026-10-22T08:00:00Z' }],
+      open: [{ no: 3, branch: 'التجمع', late: true }, { no: 4, branch: 'التجمع', late: true }], details: { 3: { loc: 'استلام فرع التجمع' } },
+      alerts: [late('late:3', '🖥️ Apex | 🟠 أوردر عدّى 30 دقيقة'), late('late:5', '🖥️ Apex | 🟠 أوردر استلام من الفرع عدّى ساعة ونص ولسه ماتسلمش'), late('late:4', '🖥️ Apex | 🟠 أوردر عدّى 30 دقيقة')] } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(t.app.db.raw.prepare("SELECT key FROM telegram_log WHERE key LIKE 'orders:%'").all().map(x => x.key), ['orders:2026-10-22:late:4']);
+    const d = JSON.parse(t.app.db.raw.prepare('SELECT data FROM orders_days').get().data), b = d.branches[0];
+    assert.deepEqual([b.outLate, b.delayRateLate, b.delayRateCount, b.late], [1, 1, 9, 1]); assert.deepEqual([d.totals.outLate, d.totals.delayRateCount, d.totals.late], [1, 9, 1]); assert.equal(d.lateOut.length, 2);
   } finally { await t.close(); }
 });

@@ -26,7 +26,7 @@ test('items: Talabat dishes compared with Apex lines; wrong dish alerted; unknow
     const tal = [[{ qty: 1, name: 'Stuffed Pigeon with Rice - Piece', price: 242 }, { qty: 1, name: 'Tahini salad', price: 39 }], [{ qty: 1, name: 'Kofta', price: 423 }],
       [{ qty: 1, name: 'Roqaq with Meat', price: 339 }], [{ qty: 1, name: 'Roqaq with Meat', price: 339 }]];
     await push({ orders: tal.map((items, i) => ({ id: '397710000' + (i + 1), store, status: i === 1 ? 'CANCELLED' : 'ACCEPTED', placedAt: at(i * 10), detail: { receivedAt: at(i * 10), acceptedAt: at(i * 10 + 0.5), items, subtotal: 100,
-      ...(i === 1 ? { cancelledAt: at(30), cancelOwner: 'Owner: Vendor', cancelReason: 'Wrong order' } : {}) } })) });
+      ...(i === 1 ? { pickedUpAt: at(20), cancelledAt: at(30), cancelOwner: 'Owner: Vendor', cancelReason: 'Wrong order' } : {}) } })) });
     // A supervisor explicitly links these orders to audit wrong/unknown dishes; hashtags do not establish identity.
     for (let i=1;i<=4;i++) assert.equal((await admin('POST','/api/talabat/link',{talabatId:'397710000'+i,apexNo:9000+i})).status,200);
     t.advance(31000); await push({orders:[]});

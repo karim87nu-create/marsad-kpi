@@ -48,7 +48,7 @@ window.MarsadReasons = function MarsadReasons(ctx) {
           { title: 'وقت انتهاء المكالمة (القاهرة)', get: x => x.endedAt, show: x => cairo.format(x.endedAt), type: 'datetime' },
           { title: 'المدة (ثانية)', get: x => x.seconds, type: 'number' },
           { title: 'التحويلة', get: x => x.extension },
-          { title: 'آخر أرقام التليفون', get: x => x.phoneEnd ? '•• ' + x.phoneEnd : null },
+          { title: 'رقم العميل', get: x => x.phoneEnd || null, show: x => window.MarsadPhone && x.phoneEnd ? window.MarsadPhone(x.phoneEnd) : x.phoneEnd || '—' },
         ], data.rows, { empty: 'مفيش مكالمات من غير سبب في الاختيار ده' });
         $('reasonsMissingPage').textContent = 'صفحة ' + number.format(page + 1);
         pages.hidden = page === 0 && data.nextCursor == null;

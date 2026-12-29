@@ -2,6 +2,7 @@
 // a branch, a wrong number, an area we do not deliver to, a price question, …), whether it succeeded, and a short detail (for
 // «اوت زون» the area). It is imported once (the file is read in the admin page, sent in parts) and shown next to the calls, so the
 // reasons behind the calls that never became orders can be seen. Phone numbers are not kept.
+import { fullPhone } from './call-traces.js';
 import { businessDay, validDate, dayWindow, addDays } from './time.js';
 
 const norm = v => String(v ?? '').normalize('NFKC').replace(/[\p{M}ـ\\]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
@@ -60,7 +61,7 @@ function setup(app) {
   async function pending(employeeId, now, limit = 30) {
     const rows = await db.prepare('SELECT call_id, phone, ended_at, seconds FROM call_reason_pending WHERE employee_id = ? AND ended_at >= ? ORDER BY ended_at LIMIT ?')
       .all(employeeId, now - PENDING_WINDOW, limit);
-    return rows.map(r => ({ callId: r.call_id, phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4), endedAt: r.ended_at, seconds: r.seconds || 0 }));
+    return rows.map(r => ({ callId: r.call_id, phoneEnd: fullPhone(r.phone), endedAt: r.ended_at, seconds: r.seconds || 0 }));
   }
   // The statements sessions.js adds beside an event: a finished call waits for its reason; a reason clears it.
   app.callReasonPendingWrites = (employee, type, ev, occurred) => {
@@ -147,7 +148,7 @@ function setup(app) {
       rows: rows.slice(0, pageSize).map(r => ({ employeeId: r.employee_id,
         name: r.name || 'موظف #' + r.employee_id, day: businessDay(r.occurred_at), endedAt: r.occurred_at,
         seconds: r.duration_seconds, extension: r.extension || null,
-        phoneEnd: String(r.phone || '').replace(/\D/g, '').slice(-4) || null })) };
+        phoneEnd: fullPhone(r.phone) || null })) };
   });
 
   app.route('GET', '/api/call-reasons', async ctx => {

@@ -115,7 +115,7 @@ test('telegram: waiting customers, missed calls with who was available, and how 
     t.app.latestLive = async () => ({ observed_at: t.clock.now, rows: JSON.stringify([row(8)]) });
     await t.app.telegramTick();
     assert.match(sent.at(-1), /عدّى 7 ثواني انتظار/);
-    assert.match(sent.at(-1), /••••4567/);
+    assert.match(sent.at(-1), /01001234567/);
     assert.match(sent.at(-1), /⏳ منتظرين: 1/);
     assert.match(sent.at(-1), /المتاحين: Ahmed/);
     const n = sent.length; t.advance(6000); await t.app.telegramTick(); assert.equal(sent.length, n, 'one alert per caller');
@@ -135,12 +135,12 @@ test('telegram: waiting customers, missed calls with who was available, and how 
     t.advance(60000);
     t.app.latestLive = async () => ({ observed_at: t.clock.now, rows: JSON.stringify([row2(9)]) });
     await t.app.telegramTick();
-    assert.match(sent.at(-1), /••••8887/);
+    assert.match(sent.at(-1), /01009998887/);
     t.advance(6000);
     await t.event(s.token, 'agentlinked', { callId: '901', phone: '01009998887', queue: '7671', callType: 'incoming', state: 'on_call' });
     t.app.latestLive = async () => ({ observed_at: t.clock.now, rows: '[]' });
     await t.app.telegramTick();
-    assert.match(sent.at(-1), /••••8887 اترد عليه بعد 0 د 15 ث انتظار — رد عليه Ahmed \(تحويلة 101\)/);
+    assert.match(sent.at(-1), /01009998887 اترد عليه بعد 0 د 15 ث انتظار — رد عليه Ahmed \(تحويلة 101\)/);
     assert.match(sent.at(-1), /📊 حالة التشغيل وقت انتظاره/, 'answered after more than 10 s: the team while they waited');
     await t.event(s.token, 'agentunlinked', { callId: '901', state: 'ready', durationSeconds: 30 });
     // A third caller is answered in Arabicss by an extension nobody signed in on: the live report shows the call.
@@ -151,7 +151,7 @@ test('telegram: waiting customers, missed calls with who was available, and how 
     t.advance(4000);
     t.app.latestLive = async () => ({ observed_at: t.clock.now, rows: JSON.stringify([row3(3, 'Live Call', 'SIP/109')]) });
     await t.app.telegramTick();
-    assert.match(sent.at(-1), /••••6665 اترد عليه بعد حوالي .* رد عليه تحويلة 109 \(مش مسجلة في المرصد وقتها\)/);
+    assert.match(sent.at(-1), /01007776665 اترد عليه بعد حوالي .* رد عليه تحويلة 109 \(مش مسجلة في المرصد وقتها\)/);
     t.app.latestLive = real;
     // A missed call in the Arabicss log: who was available while the customer waited.
     const tok = (await admin('POST', '/api/history', { action: 'token' })).body;

@@ -45,6 +45,16 @@ export const passedOn = t => {
 };
 // Rang someone whose phone was, at that moment, ringing with another customer he answered: shown so it can be understood, never counted against him.
 export const twoAtOnce = t => !!(t && t.ext && !passedOn(t) && (t.path || []).some(x => x && x.kind === 'ring' && x.other && !x.other.talking && !/^oncall/.test(x.st || '')));
+// Who a lost call rang at and what happened at each, in Arabicss's own facts (for the Telegram message).
+export function ringText(t, nameOf = e => e) {
+  const by = new Map();
+  for (const x of (t && t.path) || []) if (x && x.kind === 'ring' && x.ext != null) {
+    const busy = x.other || /^oncall/.test(x.st || ''), a = String(x.action || '').toLowerCase(), s = /^\d+(?:\.\d+)?s$/.test(String(x.dur || '')) ? Math.round(parseFloat(x.dur)) : 0;
+    const what = x.other && !x.other.talking ? 'كان بيرد على عميل تاني في نفس اللحظة' : busy ? 'كان في مكالمة' : /reject/.test(a) ? 'التليفون رفضها في لحظتها' : a === 'cutoff' ? 'العميل قفل وهي بترنّ عنده' : 'مردّش';
+    const k = x.ext + '|' + what, o = by.get(k) || by.set(k, { n: nameOf(String(x.ext)) || x.ext, what, s: 0 }).get(k); o.s += s;
+  }
+  return by.size ? '📞 رنّت على: ' + [...by.values()].map(o => o.n + ' (' + (o.s ? o.s + ' ث، ' : '') + o.what + ')').join('، ') : '📞 ماترنّتش على حد';
+}
 export function lostCalls(traces, names = {}, opts = {}) {
   const byWho = new Map(); for (const t of traces) if (t && t.who && t.at) (byWho.get(t.who) || byWho.set(t.who, []).get(t.who)).push(t);
   // What became of the customer after the call was lost: his next answered call, and how often he tried before it.

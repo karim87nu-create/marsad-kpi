@@ -117,7 +117,7 @@
   function endCall() {
     if (!call) return;
     const c = call; call = null;
-    if (c.startedAt && (now() - c.startedAt) / 1000 >= 3) addPending({ callId: c.callId, phoneEnd: String(c.phone || '').replace(/\D/g, '').slice(-4), endedAt: now(), seconds: Math.round((now() - c.startedAt) / 1000) });
+    if (c.startedAt && (now() - c.startedAt) / 1000 >= 3) addPending({ callId: c.callId, phoneEnd: String(c.phone || '').replace(/\D/g, ''), endedAt: now(), seconds: Math.round((now() - c.startedAt) / 1000) });
     if (c.startedAt) send('agentunlinked', { callId: c.callId, phone: c.phone, queue: c.queue, callType: c.callType, state: 'ready', durationSeconds: Math.round((now() - c.startedAt) / 1000), payload: { durationKnown: true } });
     else send('call_observed_end', { state: 'ready', payload: { callId: c.callId, durationKnown: false } });
   }
@@ -291,7 +291,7 @@
       const c = list[0], late = now() - c.endedAt > 10 * 60000;
       sec.className = reasonCfg.required ? (late ? 'urgent late' : 'urgent') : '';
       kids.push(el('strong', { textContent: (reasonEditing ? 'غيّر سبب المكالمة' : 'سجّل سبب المكالمة') + (list.length > 1 ? ' (' + list.length + ' متبقية)' : '') }),
-        el('p', { textContent: 'مكالمة ' + clock(c.endedAt) + (c.phoneEnd ? ' · …' + c.phoneEnd : '') + (c.seconds ? ' · ' + fmt(c.seconds) : '') }));
+        el('p', { textContent: 'مكالمة ' + clock(c.endedAt) + (c.phoneEnd ? ' · ' + c.phoneEnd : '') + (c.seconds ? ' · ' + fmt(c.seconds) : '') }));
       if (reasonPick) {
         const input = el('input', { type: 'text', maxLength: 80, placeholder: reasonPick.detail === 'area' ? 'اكتب المنطقة' : 'اكتب السبب بكلمتين' });
         const save = el('button', { type: 'button', textContent: 'حفظ' }), back = el('button', { type: 'button', textContent: 'رجوع', className: 'secondary' });

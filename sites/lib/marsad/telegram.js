@@ -8,6 +8,8 @@ import * as A from './arabicss.js';
 import { sha256Bytes, randomBytes, b64, fromB64 } from './security.js';
 import { factsText } from './break-facts.js';
 import { WHY_AR } from './gap-reason.js';
+import { phoneHash, fullPhone } from './call-traces.js';
+import { ringText } from './call-insights.js';
 // The facts kept with a break request when it was made (nothing is worked out again here).
 const breakLines = r => { try { const t = factsText(JSON.parse(r.facts || '{}').request); return t ? '\n' + t : ''; } catch { return ''; } };
 
@@ -27,12 +29,15 @@ const RULE_LIST = {
   notBound: 'سجّل الباسورد ومدخلش التحويلة من دقيقتين',
   logout: 'خروج موظف: من التحويلة / من أرابيكس / قفل المتصفح (مع ملخص يومه)',
   gap: 'موظف مش متصل أكتر من 3 دقايق أثناء الشيفت (بالسبب)',
+  source: 'وقف أو رجوع قراءة الانتظار المباشر',
   ordersLate: 'الأوردرات: أوردر ماخرجش من الفرع بعد 30 / 45 دقيقة',
   ordersCancel: 'الأوردرات: إلغاء أوردر',
   ordersDiscount: 'الأوردرات: خصم كبير على أوردر',
   ordersEntry: 'الأوردرات: خطأ إدخال محتمل أو أوردر متكرر',
   ordersEntryLate: 'الأوردرات: تأخير ضرب الأوردر',
-  system: 'موظف فاتح الشيفت أكتر من 12 ساعة (أعطال السيستم بتتسجل جوه المرصد بس)',
+  ordersStale: 'الأوردرات: مرصد الأوردرات واقف أو رجع',
+  system: 'السيستم: جزء من المرصد وقف أو رجع (أرابيكس، شاشات طلبات، كاتب Apex، الموقع)',
+  agentHung: 'موظف رد على العميل وقفل على طول (المدة من إعدادات التشغيل)، والعميل رجع ولا لأ',
   siteTransfer: 'الأوردرات: أوردر موقع ماتحوّلش للفرع بعد 5 دقايق',
   sitePrep: 'الأوردرات: أوردر موقع عدّى 30 دقيقة من التحويل ولسه مش ظاهر على Apex (اللي على Apex بيتبعت مرة واحدة من Apex)',
   talabatNotEntered: 'الأوردرات: أوردر طلبات اتقبل وماتضربش على Apex بعد 10 دقايق',
@@ -55,10 +60,11 @@ const RULE_LIST = {
   transferFailed: 'التحويل الآلي: أوردر ماتسجلش على Apex أو مستني (سجّله بإيدك)',
   autoWaiting: 'التحويل الآلي: أوردر المرصد ماحوّلوش لوحده ومستني موظف بعد دقيقتين (والسبب)',
 };
-const RECOVERY_LABELS = { managerAttention: 'اتحلت', breakStart: 'رجع من البريك', breakOver: 'رجع من البريك', longCall: 'خلّص المكالمة الطويلة', gap: 'رجع الرصد', breakRequest: 'الرد على طلب البريك', queueNobody: 'انتهى الانتظار', logout: 'رجع للشغل',
+const RECOVERY_LABELS = { missed: 'العميل رجع واترد عليه', agentHung: 'العميل رجع واترد عليه', managerAttention: 'اتحلت', breakStart: 'رجع من البريك', breakOver: 'رجع من البريك', longCall: 'خلّص المكالمة الطويلة', gap: 'رجع الرصد', breakRequest: 'الرد على طلب البريك', queueNobody: 'انتهى الانتظار', logout: 'رجع للشغل',
   waitSla: 'العميل خرج من الانتظار: اترد عليه أو لا', waitConfirm: 'تأكيد سجل أرابيكس', source: 'رجعت قراءة الانتظار', notBound: 'دخل التحويلة' };
 const OUT_TEXT = { arabicss: 'خرج من أرابيكس', extension: 'سجّل خروج من التحويلة', browser: 'قفل المتصفح أو صفحة أرابيكس' };
-const mask = phone => { const d = String(phone || '').replace(/\D/g, ''); return d.length > 4 ? '••••' + d.slice(-4) : d || 'رقم غير ظاهر'; };
+// Karim 12-29: the customer's number is written in full, in the Marsad and in its messages.
+const mask = phone => fullPhone(phone) || 'رقم غير ظاهر';
 const DEFAULT_RULES = Object.fromEntries(Object.keys(RULE_LIST).map(k => [k, true]));
 const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ' د' + (s % 60 ? ' ' + (s % 60) + ' ث' : ''); };
 const clock = ms => new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
@@ -435,6 +441,13 @@ function setup(app) {
         if (m.classification !== 'counted' || !rec?.startMs || now - rec.startMs > 3 * 3600000) continue;
         const key = 'missed:' + today + ':' + m.start + ':' + String(m.phone || '').replace(/\D/g, '');
         if (await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get(key)) continue;
+        // The call's own path from Arabicss (who it rang at). It comes a little after the log: waited for 3 minutes at most, and only while paths are arriving.
+        const traceRow = () => db.prepare('SELECT data FROM call_traces WHERE phone = ? AND day = ?').all(phoneHash(m.phone), today).catch(() => []);
+        const near = l => l.map(x => typeof x.data === 'string' ? JSON.parse(x.data) : x).filter(t => t.at && Math.abs(t.at - rec.startMs) < 120000 && !t.ext).sort((a, b) => Math.abs(a.at - rec.startMs) - Math.abs(b.at - rec.startMs))[0];
+        let trace = near(await traceRow());
+        if (!trace && now - rec.startMs < 3 * 60000 + (rec.waitSeconds || 0) * 1000 && now - (Number((await db.prepare("SELECT value FROM settings WHERE key = 'call_traces_at'").get())?.value) || 0) < 10 * 60000) continue;
+        if (trace && app.dayTraces) trace = (await app.dayTraces(today, now).catch(() => [])).find(t => t && t.u === trace.u) || trace;
+        const held = trace && app.heldNames ? await app.heldNames(rec.startMs - 3600000, rec.startMs + 3600000).catch(() => null) : null;
         const ctx = await app.missedContext(today, m.index, now).catch(() => null);
         const readyDuring = ctx ? ctx.employees.filter(e => e.readyDuringWait) : [];
         const label = { ready: 'متاح', on_call: 'في مكالمة', break: 'بريك', unknown: 'مش متصل', disconnected: 'انقطع', out_extension: 'برّه التحويلة', out_arabicss: 'برّه أرابيكس', out_browser: 'قافل المتصفح', logged_in: 'لسه مدخلش التحويلة' };
@@ -442,8 +455,16 @@ function setup(app) {
         const waitAlert = await db.prepare("SELECT key FROM telegram_log WHERE kind = 'waitSla' AND created_at >= ? AND created_at <= ? ORDER BY id DESC").all(rec.startMs - 120000, rec.startMs + 900000)
           .then(list => list.find(x => samePhone(x.key.split(':')[1], m.phone)));
         addNew(key, 'missed', null, '🔴 مكالمة فائتة — ' + clock(rec.startMs) + '\n' + m.queueLabel + ' · ' + mask(m.phone) + ' · انتظر ' + (m.waitSeconds ?? '؟') + ' ث'
+          + (trace ? '\n' + ringText(trace, e => held?.(e, rec.startMs) || 'تحويلة ' + e) : '')
           + '\n' + (readyDuring.length ? '🟢 كانوا متاحين أثناء انتظاره: ' + readyDuring.map(e => e.name).join('، ') : '⚪ مكانش فيه حد متاح أثناء انتظاره حسب الرصد')
           + (atEntry.length ? '\n👥 وقت دخوله الطابور: ' + atEntry.slice(0, 8).join('، ') + (atEntry.length > 8 ? ' +' + (atEntry.length - 8) : '') : ''), { replyTo: waitAlert?.key || null });
+      }
+      // The customer of a missed call called again and was answered: the reply under it says who and after how long.
+      for (const o of await db.prepare("SELECT l.key FROM telegram_log l WHERE l.kind = 'missed' AND l.created_at > ? AND NOT EXISTS (SELECT 1 FROM telegram_log x WHERE x.key = 'resolved:' || l.key)").all(now - 3 * 3600000)) {
+        const phone = o.key.split(':').pop(), miss = h.missed.find(x => o.key === 'missed:' + today + ':' + x.start + ':' + String(x.phone || '').replace(/\D/g, '')), from = miss && h.records[miss.index]?.startMs; if (!from) continue;
+        const back = h.records.filter(r => r.startMs > from && samePhone(r.phone, phone) && /^(success|answered|completed)$/i.test(String(r.status).trim())).sort((a, b) => a.startMs - b.startMs)[0]; if (!back) continue;
+        const emp = await onExtension(back.extension, back.startMs);
+        add('resolved:' + o.key, 'missed:resolved', emp?.employee_id ?? null, '✅ العميل ' + mask(phone) + ' رجع اتصل واترد عليه بعد ' + Math.max(1, Math.round((back.startMs - from) / 60000)) + ' دقيقة' + (emp ? ' — رد عليه ' + name(emp.employee_id) : back.extension ? ' — تحويلة ' + back.extension : ''), { replyTo: o.key });
       }
       // A waiting caller we said left unanswered, but the Arabicss log shows was answered: say so under the same thread.
       for (const u of await db.prepare("SELECT l.key AS waitKey, r.text AS outcome FROM telegram_log l JOIN telegram_log r ON r.key = 'resolved:' || l.key WHERE l.kind = 'waitSla' AND l.created_at > ? AND r.text LIKE '🔴%'").all(now - 3 * 3600000)) {
@@ -455,7 +476,9 @@ function setup(app) {
         add('confirm:' + u.waitKey, 'waitConfirm', emp?.employee_id ?? null, '↩️ تصحيح من سجل أرابيكس: العميل ' + mask(phone) + ' اترد عليه' + (rec.extension ? ' من تحويلة ' + rec.extension + (emp ? ' (' + name(emp.employee_id) + ')' : '') : '') + (rec.waitSeconds != null ? ' بعد ' + fmt(rec.waitSeconds) + ' انتظار' : ''), { replyTo: u.waitKey });
       }
     }
-    // The live queue reader stopped: a system matter, written inside the Marsad only (system-watch.js «liveWait»).
+    // ---- the live queue reader stopped (during operating hours) ----
+    if (on('source') && operatingNow && snap && now - snap.observed_at > 90000)
+      addNew('source:' + snap.observed_at, 'source', null, '⚠️ قراءة الانتظار المباشر واقفة من ' + clock(snap.observed_at) + ' (' + fmt((now - snap.observed_at) / 1000) + ')\nافتح تقرير الانتظار في أرابيكس على جهاز المشرف، أو راجع صفحة «حالة النظام»');
     // 12-03 (Karim): a management user is not followed on break, break overrun, exit or lost-signal alerts.
     const mgr = new Set(await Promise.resolve(app.managerIds ? app.managerIds() : []).catch(() => []));
     const PERSONAL = new Set(['breakStart', 'breakOver', 'breakRequest', 'gap', 'logout']);

@@ -31,8 +31,6 @@ function setup(app) {
     return [
       { id: 'arabicss', name: 'سحب سجل مكالمات أرابيكس', last: history, after: 20, target: null,
         fix: 'افتح تقارير أرابيكس على جهاز المشرف وسجّل دخول، وراجع «حالة النظام»' },
-      { id: 'liveWait', name: 'قراءة الانتظار المباشر من أرابيكس', last: (await app.latestLive?.().catch(() => null))?.observed_at || null, after: 5, target: null,
-        fix: 'افتح تقرير الانتظار في أرابيكس على جهاز المشرف' },
       { id: 'talabat', name: 'شاشة طلبات الأساسية (سجل الأوردرات)', last: await num('talabat_last_push'), after: 10, target: 'online',
         fix: 'اتأكد إن جهاز شاشة طلبات شغال وفايرفوكس مفتوح على طلبات' },
       { id: 'talabatLive', name: 'شاشات لايف طلبات', last: liveScreen, after: 10, target: 'online',

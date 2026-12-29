@@ -8,10 +8,10 @@ import { cleanIvrRows, buildIvrDay, digits, IVR_KINDS } from './ivr-drops.js';
 import { cleanAgentRows, buildAgentDay, ownerFinder } from './agent-days.js';
 import { cleanFollowItems, buildFollowDay } from './follow-days.js';
 import { memo } from './memo.js';
-import { rawTrace, cleanTrace, summarizeTraces, linkRings, callPaths } from './call-traces.js';
+import { rawTrace, cleanTrace, summarizeTraces, linkRings, callPaths, hungAfter, busyOf, fullPhone } from './call-traces.js';
 import { linkDay } from './link.js';
 import { buildUnanswered } from './unanswered.js';
-import { summarizeMisses, lostCalls, callCauses, corroborate } from './call-insights.js';
+import { summarizeMisses, missCause, lostCalls, callCauses, corroborate } from './call-insights.js';
 import { phoneHash } from './call-traces.js';
 
 const TOKEN_MS = 24 * 3600000, REFRESH_MS = 30 * 24 * 3600000;
@@ -210,14 +210,16 @@ function setup(app) {
     }
     if (b.action === 'traces') {
       if (!validDate(b.date) || !Array.isArray(b.items)) fail(400, 'invalid_trace');
-      let n = 0;
+      let n = 0; const got = [];
       for (const raw of b.items.slice(0, 100)) {
-        const t = cleanTrace(raw); if (!t) continue;
+        const t = cleanTrace(raw); if (!t) continue; got.push(t);
         // The business day of the call itself (a call at 01:00 belongs to the day before), not the calendar date it was read under.
         await db.prepare('INSERT INTO call_traces (uniqueid, day, phone, data, at) VALUES (?,?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, t.who, JSON.stringify(t), ctx.now); n++; traceVer++;
         const full = rawTrace(raw);
         if (full) await db.prepare('INSERT INTO call_trace_raw (uniqueid, day, data, at) VALUES (?,?,?,?) ON CONFLICT(uniqueid) DO UPDATE SET data = excluded.data, at = excluded.at').run(t.u, t.at ? businessDay(t.at) : b.date, full, ctx.now);
       }
+      if (n) await db.prepare("INSERT INTO settings (key, value) VALUES ('call_traces_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(ctx.now)).catch(() => {});
+      await hungNews(got, ctx.now).catch(() => {});
       // Old full traces go by themselves (the days to keep are in the operating settings).
       if (n) await db.prepare('DELETE FROM call_trace_raw WHERE day < ?').run(addDays(businessDay(ctx.now), -TUNE.traceRawKeepDays)).catch(() => {});
       return { ok: true, stored: n };
@@ -279,7 +281,47 @@ function setup(app) {
   // set against the other calls of the same phone. What is returned is shared: never changed by its readers.
   const traceMemo = memo(null, 4); let traceVer = 0;
   const dayTraces = (day, now) => traceMemo(day + '|' + traceVer, day >= businessDay(now) ? 20000 : 180000, now, async () => linkRings((await db.prepare('SELECT data FROM call_traces WHERE day = ?').all(day)).map(r => JSON.parse(r.data))));
+  app.dayTraces = dayTraces;
   const heldNames = async (from, to) => { const own = (await db.prepare("SELECT s.extension AS ext, s.employee_id AS eid, e.name AS name, s.work_started_at AS f, COALESCE(s.revoked_at, s.last_seen) AS t FROM employee_sessions s JOIN employees e ON e.id = s.employee_id WHERE s.extension != '' AND s.work_started_at IS NOT NULL AND s.work_started_at < ? AND COALESCE(s.revoked_at, s.last_seen) > ?").all(to, from).catch(() => [])).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t })), at = ownerFinder(own), nm = new Map(own.map(r => [r.eid, r.name])); return (ext, ms) => nm.get(at(ext, ms)) || ''; };
+  app.heldNames = heldNames;
+  // Yesterday's calls in the new terms, for the morning message: who answered and hung up at once, who let it ring, the customers nobody answered after all.
+  app.callsDayNotes = async (day, now) => {
+    const traces = await dayTraces(day, now); if (!traces.length) return null;
+    const w = dayWindow(day), names = await marsadNames(now), held = await heldNames(w.start, w.end), nameAt = (e, at) => held(e, at) || names[e] || e;
+    const hung = new Map(), rang = new Map(), open = new Set(), add = (m, n) => m.set(n, (m.get(n) || 0) + 1);
+    for (const c of lostCalls(traces, names, { quickSec: TUNE.missQuickSec, hangSec: TUNE.hangSec, nameAt })) {
+      if (c.hung) add(hung, c.answeredBy.name || c.answeredBy.ext);
+      if (!c.answeredBy && c.cause !== 'afterHours' && c.ph && c.after && !c.after.answeredAt) open.add(c.ph.replace(/\D/g, '').slice(-10));
+    }
+    for (const t of traces) { const busy = new Set(busyOf(t).map(String)); if (missCause(t, {}) !== 'afterHours') for (const e of new Set((t.path || []).filter(x => x && x.kind === 'ring' && x.action !== 'cutoff' && String(x.ext) !== String(t.ext) && !busy.has(String(x.ext))).map(x => String(x.ext)))) add(rang, nameAt(e, t.at)); }
+    const top = m => [...m].sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n }));
+    return { hung: top(hung), rang: top(rang), lost: open.size };
+  };
+  // A trace just arrived: the employee answered and hung up at once → told with who and after how long; when that customer is answered by
+  // someone later, the reply says so. Only calls of the last 20 minutes (an old day read again says nothing).
+  const last10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+  async function hungNews(list, now) {
+    const recent = list.filter(t => t.at && t.ext && now - t.at < 20 * 60000); if (!recent.length || !(TUNE.hangSec > 0)) return;
+    const c = await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null);
+    let r = {}; try { r = JSON.parse(c?.rules || '{}'); } catch {}
+    if (r.agentHung === false) return;
+    const open = (await db.prepare("SELECT l.key, l.created_at FROM telegram_log l WHERE l.kind = 'agentHung' AND l.created_at > ? AND l.reply_to IS NULL AND NOT EXISTS (SELECT 1 FROM telegram_log x WHERE x.key = 'resolved:' || l.key)").all(now - 3 * 3600000)).map(x => ({ key: x.key, p: x.key.split(':')[1], at: Number(x.key.split(':')[2]) }));
+    if (!open.length && !recent.some(t => hungAfter(t, TUNE.hangSec))) return;
+    const at0 = recent.map(t => t.at), held = await heldNames(Math.min(...at0) - 3600000, Math.max(...at0) + 3600000), names = await marsadNames(now), nm = t => held(String(t.ext), t.at) || names[t.ext] || 'تحويلة ' + t.ext;
+    const clock = ms => new Date(ms).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const put = (key, text, replyTo) => db.prepare("INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, reply_to) VALUES (?, 'agentHung', NULL, ?, ?, ?)").run(key, text, now, replyTo || null);
+    for (const t of recent.sort((a, b) => a.at - b.at)) {
+      const p = last10(t.ph);
+      if (hungAfter(t, TUNE.hangSec)) {
+        const key = 'hung:' + p + ':' + t.at;
+        await put(key, '📞 أرابيكس | ⚠️ ' + nm(t) + ' رد على العميل ' + fullPhone(p) + ' وقفل المكالمة بعد ' + t.talk + ' ث\nالساعة ' + clock(t.at) + (t.wait != null ? ' · العميل كان مستني ' + t.wait + ' ث' : '') + '\nاسمعوا التسجيل قبل أي قرار');
+        if (p.length >= 8) open.push({ key, p, at: t.at });
+      } else if (p.length >= 8) for (const o of open.filter(o => o.p === p && t.at > o.at && !o.done)) {
+        o.done = true;
+        await put('resolved:' + o.key, '📞 أرابيكس | ✅ العميل ' + fullPhone(p) + ' رجع اتصل ورد عليه ' + nm(t) + ' بعد ' + Math.max(1, Math.round((t.at - o.at) / 60000)) + ' دقيقة', o.key);
+      }
+    }
+  }
   // How each answered call of the day reached the employee: how long it rang, who it rang before him, who hung up.
   app.route('GET', '/api/call-paths', async ctx => {
     await app.requireAdmin(ctx);

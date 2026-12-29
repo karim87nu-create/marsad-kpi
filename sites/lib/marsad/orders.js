@@ -2,7 +2,7 @@ import { apexAlertText, apexReceipt } from './order-identifiers.js';
 // مرصد الأوردرات: the monitor on the restaurant PC reads Apex (read-only) and pushes a summary of the
 // operating day here every few seconds. The admin page shows it; its alerts go out through the appropriate
 // department group, including replies when an alert changes state (each kind can be switched off from the Telegram settings).
-import { addDays, businessDay, dayWindow, iso, validDate } from './time.js';
+import { addDays, businessDay, dayWindow, isOperating, iso, validDate } from './time.js';
 import { sha256, randomToken } from './security.js';
 import { parseJson } from './order-match.js';
 import { entrySignature } from './reviews.js';
@@ -10,8 +10,18 @@ import { entrySignature } from './reviews.js';
 const KINDS = ['ordersLate', 'ordersCancel', 'ordersComment', 'ordersDiscount', 'ordersEntry', 'ordersEntryLate', 'ordersStale'];
 // Karim 12-26: a reading comes every ~2 minutes at the rush, so one lost reading passed 3 minutes and was announced as a stop.
 // Which group: delays leaving the branch and all cancellations go to the branch managers.
+const STALE_MS = 10 * 60000, CHECK_MS = 60000;
 const BRANCH_KINDS = new Set(['ordersLate', 'ordersCancel']);
 const DELAY_KINDS = new Set(['ordersLate', 'ordersEntryLate']);
+
+// An order collected from the branch: its Apex area (or the pilot it was loaded under) is «استلام فرع…».
+const pickupRow = (o, details) => !!o && (/^استلام/.test(String(o.pilot || '').trim()) || /استلام/.test(String(details?.[String(o.no)]?.loc || '')));
+// The late counts of a cashier PC that still counts pickups (from 12-29 it does not send them as late): taken out of the branch's and the day's numbers.
+function withoutPickups(b) {
+  const of = name => (b.branches || []).find(x => x.name === name), less = (x, k) => { if (x && Number(x[k]) > 0) x[k]--; };
+  for (const o of b.lateOut || []) if (pickupRow(o, b.details)) for (const x of [of(o.branch), b.totals]) { less(x, 'outLate'); less(x, 'delayRateLate'); less(x, 'delayRateCount'); }
+  for (const o of b.open || []) if (o.late && pickupRow(o, b.details)) for (const x of [of(o.branch), b.totals]) { less(x, 'late'); if (x !== b.totals && Number(x?.veryLate) > Number(x?.late)) x.veryLate = x.late; }
+}
 
 function setup(app) {
   const { db, fail } = app;
@@ -151,6 +161,7 @@ function setup(app) {
         return { ...c, ...(area ? { area } : {}), ...(customer ? { customer } : {}), ...(items ? { items } : {}) };
       });
     }
+    if (!replay) withoutPickups(b);
     const data = JSON.stringify({ ...b, alerts: undefined });
     if (data.length > 900000) fail(413, 'payload_too_large');
     const previous = Number(await setting('orders_last_push')) || null;
@@ -178,7 +189,7 @@ function setup(app) {
       }
     }
     app.talabat?.invalidate?.(b.day);
-    const alerts = [];
+    const alerts = [], pickup = a => /أوردر استلام من الفرع/.test(String(a.text));
     // Persist each alert's last state per Apex day. A retry must not create a second reply.
     const stateKey = 'orders_alert_states:' + b.day;
     let states = {}; try { states = JSON.parse(await setting(stateKey) || '{}'); } catch {}
@@ -208,6 +219,8 @@ function setup(app) {
     for (const a of (Array.isArray(b.alerts) ? b.alerts : []).slice(0, 400).sort((x, y) => !!x?.follow - !!y?.follow)) {
       if (!a || !KINDS.includes(a.kind) || ['ordersStale', 'ordersComment'].includes(a.kind) || !a.key || !a.text) continue;
       if (a.follow && String(a.status || 'active') === 'active') continue;
+      // Karim 12-29: a pickup from the branch, loaded or not, is never a delay.
+      if (a.kind === 'ordersLate' && /^v?late:/.test(String(a.key)) && (pickup(a) || pickupRow(findNo(orderNo(a)), b.details))) continue;
       // The branch's closing report: its cancellations are rebuilt from what the server knows about each one.
       // A closing report is sent once; the monitor repeating it until acknowledged changes nothing.
       if (/^dayend\d*:/.test(String(a.key)) && states['orders:' + b.day + ':' + String(a.key).slice(0, 80)]) continue;
@@ -376,7 +389,17 @@ function setup(app) {
       linked: !!await setting('orders_token_hash'), alerts, apexNames: app.apexNameMap ? await app.apexNameMap() : {}, serverNow: iso(ctx.now) };
   });
 
-  // The monitor stopped: a system matter, written inside the Marsad only (system-watch.js «monitor»), not on Telegram.
+  // ---- the monitor stopped (someone closed it, the PC is off, the network is down) ----
+  let lastCheck = 0;
+  app.afterRequest(async now => {
+    if (now - lastCheck < CHECK_MS) return;
+    lastCheck = now;
+    const last = await app.ordersSeen();
+    if (!last || now - last < STALE_MS || !isOperating(now)) return;
+    if (await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get('orders:stale:' + last)) return;
+    const at = new Date(last).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+    await queue([{ key: 'orders:stale:' + last, kind: 'ordersStale', text: '🖥️ Apex | ⚠️ مرصد الأوردرات مش بيقرا من Apex من ' + at + ' (' + Math.round((now - last) / 60000) + ' دقيقة)\nاتأكد إن جهاز الكاشير شغال ومتوصل بالنت' }], now);
+  });
 }
 
 export { setup, KINDS };

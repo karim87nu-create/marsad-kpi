@@ -184,7 +184,7 @@ window.MarsadSite = function MarsadSite(ctx) {
     if (requestedDay !== state.day) return;
     tal = d; const now = serverNow();
     $('talNote').textContent = !d.linked ? 'شاشة مراقبة طلبات مش متربطة لسه: من «الإدارة» ← «شاشة مراقبة طلبات».' : (d.stale ? 'شاشة المراقبة مش بتبعت من ' + (d.lastPush ? t12(d.lastPush) : '—') + ' — اتأكد إن الجهاز وفايرفوكس شغالين' : 'لايف من شاشة المراقبة · آخر قراءة ' + t12(d.lastPush)) + (d.apexLinked ? '' : ' · الربط مع Apex بيبدأ مع نسخة سكريبت الكاشير الجديدة') + (state.day !== state.to ? ' · ليوم واحد: أول يوم في الفترة' : '');
-    const pick = $('talPick').value, o = d.orders.filter(x => !pick || x.store === pick);
+    const pick = $('talPick').value, all = d.orders.filter(x => !pick || x.store === pick), o = all.filter(x => !x.notLoaded);   // Karim 12-29: cancelled before loading counts in nothing; it stays in the list of orders
     const names = [...new Set(d.orders.map(x => x.store).filter(Boolean))].sort(); const v = $('talPick').value;
     $('talPick').replaceChildren(h('option', { value: '', textContent: 'كل الفروع' }), ...names.map(n => h('option', { value: n, textContent: n }))); $('talPick').value = names.includes(v) ? v : '';
     const acc = o.filter(x => x.acceptSeconds != null), canc = o.filter(x => x.status === 'CANCELLED'), live = o.filter(x => !x.final && x.status !== 'PICKED UP');
@@ -223,7 +223,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       { title: 'خرج', get: x => x.pickedUpAt, show: x => t12(x.pickedUpAt), type: 'datetime' }, { title: 'الحالة', get: x => x.status, show: x => pill(STATUS[x.status] || x.status || '—', x.status === 'CANCELLED' ? 'bad' : x.final ? 'ok' : 'warn') },
       { title: 'الأصناف', get: x => x.items.reduce((n, i) => n + i.qty, 0), show: x => itemsText(x) || '—', cls: () => 'wrap' },
       { title: 'مطابقة الأصناف مع Apex', get: x => x.apex?.items ? (x.apex.items.ok ? 'مطابقة' : 'مختلفة') : '', show: itemsCell }, { title: 'الإجمالي', get: x => x.subtotal ?? x.total, type: 'number' }],
-      [...o].reverse(), { pageSize: 50, empty: d.linked ? 'مفيش أوردرات طلبات لليوم ده' : 'شاشة مراقبة طلبات مش متربطة لسه' });
+      [...all].reverse(), { pageSize: 50, empty: d.linked ? 'مفيش أوردرات طلبات لليوم ده' : 'شاشة مراقبة طلبات مش متربطة لسه' });
   }
   // The dishes in English with what they are on Apex in Arabic (from the comparison), and whether Apex matches.
   function itemsText(x) {
@@ -249,7 +249,7 @@ window.MarsadSite = function MarsadSite(ctx) {
       { title: 'اكتمال التفاصيل', get: x => x.cancellationReadiness === 'FAILED' ? 'تعذّر استكمال التفاصيل — راجع المصدر' : x.cancellationReadiness === 'PENDING' ? 'مستني تفاصيل الإلغاء' : 'مكتملة' },
       { title: 'السبب', get: x => x.cancelReason || '—', cls: () => 'wrap' }, { title: 'كان خرج', get: x => x.pickedUpAt ? 'أيوه' : 'لأ' }, { title: 'على Apex', get: x => x.apex ? '#' + (x.apex.sn ?? 'إيصال غير متاح') + ' · ' + (x.apex.user || '') : '—' },
       { title: 'الأصناف', get: x => itemsText(x) || '—', cls: () => 'wrap' }, { title: 'مطابقة الأصناف', get: x => x.apex?.items ? (x.apex.items.ok ? 'مطابقة' : 'مختلفة') : '', show: itemsCell }, { title: 'المبلغ', get: x => x.subtotal ?? x.total, type: 'number' }],
-      d.orders.filter(x => x.status === 'CANCELLED' && (!pick || x.store === pick)).reverse(), { pageSize: 50, empty: 'مفيش إلغاءات على طلبات' });
+      d.orders.filter(x => x.status === 'CANCELLED' && !x.notLoaded && (!pick || x.store === pick)).reverse(), { pageSize: 50, empty: 'مفيش إلغاءات بعد التحميل على طلبات' });
   }
   async function renderBranchTalabatCancels() {
     $('cancelTalabatPanel').hidden = false;

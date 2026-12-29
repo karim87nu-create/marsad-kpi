@@ -165,10 +165,10 @@ function setup(app) {
     const siteApp = new Map(), siteWeb = new Map();   // day|branch → how many of the site's orders surely came from the app / from the web
     for (const r of siteRows) { const v = viaOf.get(numberOf(r)), k = r.day + '|' + r.branch; if (!v) continue; const m = /rest-api|app/i.test(v) ? siteApp : siteWeb; m.set(k, (m.get(k) || 0) + 1); }
     const [talabatCancels, siteCancels, ratingSnapshots, apexDays, apexReviews] = await Promise.all([
-      db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
+      db.prepare(`SELECT t.day, t.id, t.code, t.vendor_id, t.store, t.status, t.cancelled_at, t.accepted_at, t.picked_up_at, t.cancel_owner, t.cancel_reason, t.total, t.subtotal, o.owner AS reviewed_owner
         FROM talabat_orders t LEFT JOIN cancel_owners o ON o.key = 'talabat:' || t.id
         WHERE t.day BETWEEN ? AND ? AND (t.status IN ('CANCELLED','REJECTED','طلب مرفوض','الطلب مرفوض') OR (t.cancelled_at IS NOT NULL AND t.cancel_reason LIKE '%طلب مرفوض%'))`).all(from, to),
-      db.prepare(`SELECT s.day, s.id, s.branch, s.gone_at, s.modified_at, s.status, s.total, c.via, n.reason, n.at AS cancel_at, o.owner AS reviewed_owner
+      db.prepare(`SELECT s.day, s.id, s.branch, s.gone_at, s.modified_at, s.out_at, s.status, s.total, c.via, n.reason, n.at AS cancel_at, o.owner AS reviewed_owner
         FROM site_orders s LEFT JOIN site_channels c USING (id) LEFT JOIN cancel_owners o ON o.key = 'site:' || s.id
         LEFT JOIN site_cancel_notes n ON n.site_id = s.id
         WHERE s.day BETWEEN ? AND ? AND s.status IN ('cancelled','refunded') AND s.branch IS NOT NULL`).all(from, to),
@@ -184,10 +184,17 @@ function setup(app) {
     const sitePlatform = x => /rest-api|app/i.test(x.via || '') ? 'APP' : 'WEB';
     const platformTotals = [
     ];
+    // Karim 12-29: cancelled before it was loaded counts nowhere. Loaded = Talabat's rider picked it up, or it is among Apex's cancellations (only
+    // loaded ones are there). «طلب مرفوض» is the restaurant refusing the order: it has its own line in his report and stays.
+    const refused = x => x.status !== 'CANCELLED' || /مرفوض/.test(String(x.cancel_reason || ''));
+    const loadedRefs = new Set(), loadedCodes = new Set();
+    for (const { day, cancels } of apexDays) for (const c of parseJson(cancels, []) || []) { const j = jobs.get(String(c.no)); if (j) loadedRefs.add(j.source + ':' + j.ref); else if (c.kind === 'طلبات') { const code = String(c.tag || String(c.customer?.name || '').match(/#(\d{2,6})/)?.[1] || ''); if (code) loadedCodes.add(day + '|' + code); } else if (c.kind === 'الموقع') { const n = apexSiteNo(c); if (n) loadedRefs.add('site:' + n); } }
+    const talabatCounted = talabatCancels.filter(x => refused(x) || x.picked_up_at || !x.accepted_at || loadedRefs.has('talabat:' + x.id) || (x.code && loadedCodes.has(x.day + '|' + x.code)));
+    const siteCounted = siteCancels.filter(x => x.out_at || loadedRefs.has('site:' + x.id));
     const list = [
-      ...talabatCancels.map(x => ({ day: x.day, orderNo: x.id, code: x.code, branch: talBranch(x), platform: 'Talabat', status: x.status, at: iso(x.cancelled_at),
+      ...talabatCounted.map(x => ({ day: x.day, orderNo: x.id, code: x.code, branch: talBranch(x), platform: 'Talabat', status: x.status, at: iso(x.cancelled_at),
         amount: x.total ?? x.subtotal, reason: talabatReason(x.cancel_reason), ...cancellationOwner(x.cancel_owner, x.cancel_reason, x.reviewed_owner, x.status) })),
-      ...siteCancels.map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: sitePlatform(x), ...(x.via ? {} : { platformUnknown: true }), status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
+      ...siteCounted.map(x => ({ day: x.day, orderNo: String(x.id), branch: branchName(x.branch), platform: sitePlatform(x), ...(x.via ? {} : { platformUnknown: true }), status: x.status, at: iso(x.cancel_at || x.gone_at || x.modified_at), amount: x.total, reason: x.reason,
         ...(x.reviewed_owner ? { owner: ['branch', 'employee'].includes(x.reviewed_owner) ? 'Vendor' : x.reviewed_owner } : cancellationOwner(null, x.reason)) })),
     ];
     const reviewed = new Map(apexReviews.map(x => [x.day + '|' + x.ref, x.owner]));
