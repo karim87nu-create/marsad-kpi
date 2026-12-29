@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { start } = require('./helpers.cjs');
 const { cairoToUtc } = require('../src/time.js');
-const { decide } = require('../src/autotransfer.js');
+const { decide, lostOut } = require('../src/autotransfer.js');
 const { APEX_PRICES } = require('../src/menu-seed.js');
 const { normArabic } = require('../src/apex-customer-notes.js');
 const { panelArea } = require('../src/site.js');
@@ -17,6 +17,21 @@ const base = (over = {}) => ({ source: 'talabat', ref: '1', code: '11', at: new 
 const X = { now: NOW, locations: [{ no: 218, name: 'التجمع الخامس', branch: 1, service: 20 }, { no: 300, name: 'مدينة نصر', branch: 2, service: 20 }] };
 
 // Karim 11-11 «عايز اعمل تحويل طلبات تلقائي» — only an order where everything is certain goes by itself.
+test('catch-net: an order that went out with no Apex write and no job is a silent loss (Karim 12-29)', () => {
+  const now = NOW, L = (over = {}, job, at = now - 10 * 60000) => lostOut({ source: 'talabat', ref: '9', code: '94', out: true, status: 'DELIVERED', at: new Date(at).toISOString(), ...over }, job, now);
+  assert.equal(L(), true, 'out + no apex + no job = lost');
+  assert.equal(L({ out: false }), false, 'still in the branch is not lost yet');
+  assert.equal(L({ apex: { no: 5 } }), false, 'registered on Apex');
+  assert.equal(L({ done: true }), false, 'a closed order');
+  assert.equal(L({ status: 'CANCELLED' }), false, 'a cancellation is not a lost sale');
+  assert.equal(L({ status: 'REJECTED' }), false);
+  for (const st of ['auto_pending', 'auto_sending', 'auto_retry_pending', 'auto_done', 'entered', 'claimed', 'auto_failed'])
+    assert.equal(L({}, { state: st }), false, 'has a job: ' + st);
+  assert.equal(L({}, { state: 'auto_cancelled' }), true, 'a cancelled job is not a live write');
+  assert.equal(L({}, undefined, now - 2 * 60000), false, 'inside the grace window, give the matcher time');
+  assert.equal(L({ source: 'site', code: null, ref: '35496' }), true, 'website orders too');
+});
+
 test('auto transfer: decides only on certain orders and says why not', () => {
   const ok = decide(base(), X);
   assert.equal(ok.ok, true, ok.why.join());
@@ -169,7 +184,7 @@ test('auto transfer: trial only records, on sends as «المرصد آلي», a 
     q = (await as('GET', '/api/transfer/queue?day=2026-10-22')).body;
     assert.equal(q.orders.find(x => x.ref === ids[0]).auto.decision, 'would');
     const a = (await admin('GET', '/api/auto-transfer?day=2026-10-22')).body;
-    assert.deepEqual(a.totals, { sent: 0, would: 2, wait: 2 });
+    assert.deepEqual(a.totals, { sent: 0, would: 2, wait: 2, lost: 0 });
 
     // A claimed (by an employee) order is never taken.
     assert.equal((await as('POST', '/api/transfer/job', { source: 'talabat', ref: ids[2], action: 'claim' })).status, 200);

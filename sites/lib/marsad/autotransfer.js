@@ -37,6 +37,17 @@ const SYSTEM_WAIT = new Set([CARD_WAIT, DETAILS_WAIT, 'هاشتاج طلبات �
 const LEGACY_LANGUAGE_HOLD = 'فيه كلمات إنجليزي في العنوان — راجع التعريب قبل التسجيل';
 const POSSIBLE_APEX_MATCH = new Set(['tentative', 'ambiguous']);
 const CARD_QUIET_MS = 10 * 60000;
+// Karim 12-29: an order that went out on طلبات without ever being written to Apex, and with no job at all, used to pass silently
+// (decide() returns null for an out order, and the 10-minute «not entered» alert did not catch it). The catch-net below flags it.
+const HANDLED_JOB = new Set(['auto_pending', 'auto_sending', 'auto_retry_pending', 'auto_done', 'entered', 'claimed', 'auto_failed']);
+const LOST_GRACE_MS = 5 * 60000;   // give the matcher/hand entry time first, so a just-entered order is not flagged
+// An order that left the branch but is on Apex nowhere and has no job: a sale written nowhere. `job` is its transfer_jobs row or undefined.
+export function lostOut(o, job, now) {
+  return !!(o && o.out && !o.apex && !o.done
+    && !/cancel|reject|refund/i.test(String(o.status || ''))
+    && !(job && HANDLED_JOB.has(job.state))
+    && now - Date.parse(o.at || now) > LOST_GRACE_MS);
+}
 const r2 = v => Math.round(v * 100) / 100, T = v => r2(v * 1.14);
 const TALABAT_FEE_NO = '0114006', BRANCH_NAME = { 1: 'التجمع', 2: 'مدينة نصر', 3: 'مدينتي' };
 const amountIn = t => { const m = String(t || '').split(' | ').slice(1).join(' ').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; };
@@ -103,12 +114,12 @@ export function transferReportOutcomes(rows, apexRows) {
   });
 }
 export function autoReport(rows) {
-  const zero = () => ({ all: 0, auto: 0, would: 0, staff: 0, recovered: 0, registered: 0, pending: 0, failed: 0, closed: 0, unconfirmed: 0, legacy: 0 });
+  const zero = () => ({ all: 0, auto: 0, would: 0, staff: 0, recovered: 0, registered: 0, pending: 0, failed: 0, closed: 0, unconfirmed: 0, legacy: 0, lost: 0 });
   const by = { talabat: zero(), site: zero() }, reasons = new Map();
   for (const r of rows) {
     const t = by[r.source] || (by[r.source] = zero());
     t.all++;
-    const status = r.outcome || (r.decision === 'sent' ? 'auto' : r.decision === 'would' ? 'trial' : 'staff');
+    const status = r.outcome || (r.decision === 'sent' ? 'auto' : r.decision === 'would' ? 'trial' : r.decision === 'lost' ? 'lost' : 'staff');
     const key = status === 'trial' ? 'would' : status;
     if (status !== 'staff' && status !== 'recovered') { t[key]++; continue; }
     const all = activeReasons(r.reasons);
@@ -372,6 +383,7 @@ function setup(app) {
       // writer wait too long, keep accepting jobs so the cashier can finish them when it reconnects.
       const writerStuck = jobRows.some(j => ['auto_pending', 'auto_sending'].includes(j.state) && now - j.at >= TUNE.writerStuckMin * 60000);
       const out = [];
+      let lostRules;
       for (const o of q.orders || []) {
         const k = o.source + ':' + o.ref, prev = seen.get(k);
         if (cardsReady && !cardsReady.has(k)) continue;
@@ -387,7 +399,29 @@ function setup(app) {
           out.push({ key: k, decision, reasons });
           continue;
         }
-        const d = decide(o, x); if (!d) continue;
+        const d = decide(o, x);
+        if (!d) {
+          // Catch-net: the order left the branch (خرج) but was never written to Apex and has no job — a silent loss. Flag it once.
+          if (m === 'on' && lostOut(o, currentJob, now)) {
+            if (!prev || prev.decision !== 'lost')
+              await db.prepare(`INSERT INTO auto_transfer_log (source, ref, day, code, decision, reasons, at, first_at, alerted) VALUES (?,?,?,?,'lost','',?,?,0)
+                ON CONFLICT(source, ref) DO UPDATE SET decision = 'lost', at = excluded.at, code = excluded.code`)
+                .run(o.source, String(o.ref), day, o.code || null, now, prev?.first_at || now);
+            if (!prev?.alerted) {
+              if (lostRules === undefined) lostRules = parseJson((await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null))?.rules, {});
+              if (lostRules.autoLost !== false) {
+                const order = (o.source === 'talabat' ? 'طلبات' : 'الموقع') + ' #' + (o.code || o.ref) + (BRANCH_NAME[o.apexBranch] ? ' — فرع ' + BRANCH_NAME[o.apexBranch] : '');
+                const total = o.total ?? o.target;
+                const items = (o.items || []).map(i => (i.qty || 1) + '× ' + (i.name || '')).filter(Boolean).slice(0, 6).join('، ');
+                const text = '🔴 التحويل الآلي | أوردر خرج ومااتسجلش على Apex — سجّله بإيد فورًا\n' + order
+                  + (total != null ? '\n' + total + ' ج' : '') + (items ? '\n' + items : '');
+                await db.prepare("INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES (?, 'autoLost', NULL, ?, ?, NULL, 'online')").run('lost:' + k, text, now);
+              }
+              await db.prepare('UPDATE auto_transfer_log SET alerted = 1 WHERE source = ? AND ref = ?').run(o.source, String(o.ref));
+            }
+          }
+          continue;
+        }
         let decision = d.ok ? (m === 'on' ? 'sent' : 'would') : 'wait', reasons = (d.ok ? d.warnings : d.why).join(' · ');
         if (d.ok && m === 'on') {
           if (writerStuck) reasons = [...d.warnings, 'الأوردر في طابور جهاز الكاشير'].join(' · ');
@@ -445,7 +479,7 @@ function setup(app) {
     const list = rows.map(r => { const j = jobs.get(r.source + ':' + r.ref), res = parseJson(j?.result, null);
       return { source: r.source, ref: r.ref, code: r.code, decision: r.decision, reasons: activeReasons(r.reasons).join(' · '), at: iso(r.at), firstAt: iso(r.first_at), job: j ? { state: j.state, orderNo: res?.orderNo || null, error: res?.error || null } : null }; });
     const n = k => list.filter(r => r.decision === k).length;
-    return { mode: await mode(), day, totals: { sent: n('sent'), would: n('would'), wait: n('wait') }, list };
+    return { mode: await mode(), day, totals: { sent: n('sent'), would: n('would'), wait: n('wait'), lost: n('lost') }, list };
   });
   // Karim 11-14 «اعمل التقرير اليومي»: why orders were left to staff, per reason, for a day or a period — the list of what
   // still stops the automatic transfer (unknown items and areas named, so each can be taught once).

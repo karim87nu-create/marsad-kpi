@@ -135,7 +135,7 @@ test('admin report reconciles stops with real Apex evidence without rewriting th
     const r = await admin('GET','/api/auto-transfer/report?from='+day+'&to='+day);
     assert.equal(r.status,200,JSON.stringify(r.body));
     const k=r.body.totals.site;
-    assert.deepEqual(k,{all:10,auto:1,would:1,staff:2,recovered:2,registered:1,pending:1,failed:1,closed:0,unconfirmed:1,legacy:0});
+    assert.deepEqual(k,{all:10,auto:1,would:1,staff:2,recovered:2,registered:1,pending:1,failed:1,closed:0,unconfirmed:1,legacy:0,lost:0});
     const reason=r.body.reasons.find(x=>x.reason===hold);
     assert.equal(reason.orders,2); assert.equal(reason.recovered,2);
     assert.ok(reason.recoveredCodes.includes('الموقع #88901')); assert.ok(reason.codes.includes('الموقع #88902'));
