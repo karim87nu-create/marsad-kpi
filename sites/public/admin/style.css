@@ -560,3 +560,6 @@ a.arc-cap{text-decoration:none;color:inherit}
 @media(max-width:600px){.order-line li{grid-template-columns:1fr;gap:2px}}
 
 .phone-link{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* The figures of the period before, while the chosen one loads. */
+.view.stale { opacity: .35; pointer-events: none; }

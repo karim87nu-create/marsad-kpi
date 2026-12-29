@@ -63,3 +63,11 @@ test('12-12: the collector sends the two pages, the admin reads the day back, th
     assert.equal(empty.status, 200); assert.equal(empty.body.receivedAt, null);
   } finally { await t.close(); }
 });
+
+test('Karim 12-29: a login still open in the last reading counts until that reading, not until the end of the day', () => {
+  const { buildAgentDay } = require('../src/agent-days.js'), { dayWindow } = require('../src/time.js');
+  const w = dayWindow('2026-12-28'), h = 3600000, data = { sessions: [{ ext: '4340', name: 'x', from: w.start + 2 * h, to: null }], breaks: [{ ext: '4340', name: 'x', type: 'Break', from: w.start + 8 * h, to: null }] };
+  const run = readAt => buildAgentDay('2026-12-28', data, {}, { now: w.end + h, readAt }).agents[0];
+  const a = run(w.start + 9 * h); assert.deepEqual([a.workSec, a.breakSec, a.flags.includes('openBreak'), a.stillIn], [7 * 3600, 3600, false, true]);
+  assert.equal(run(null).workSec, 22 * 3600);
+});

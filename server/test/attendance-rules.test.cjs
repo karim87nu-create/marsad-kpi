@@ -70,3 +70,13 @@ test('a session that ended the night before is not out-time of today (Karim 12-1
   const r = attendance([a, b], [span('2', 'ready', at(16), at(17))], opts);
   assert.equal(r.states.filter(s => s.state === 'offline').length, 0);
 });
+
+test('Karim 12-29: a login at 08:58 the next morning is the next day: no hours out of the extension, and the last logout stays his own', () => {
+  const { nextDayLogin } = require('../src/attendance-rules.js');
+  const a = session('1', at(11), { lastSeen: at(18, 50), revokedAt: at(18, 50), reason: 'arabicss_login_page' });
+  const morning = session('2', at(8, 58), { lastSeen: at(8, 59) });
+  assert.equal(sum(attendance([a, morning], [span('1', 'ready', at(11), at(18, 50)), span('2', 'ready', at(8, 58), at(8, 59))], opts).states, 'offline'), 0);
+  const back = session('2', at(19, 10), { lastSeen: at(20) });
+  assert.equal(sum(attendance([a, back], [span('1', 'ready', at(11), at(18, 50)), span('2', 'ready', at(19, 10), at(20))], opts).states, 'offline'), 20 * 60, 'a real return is still counted');
+  assert.deepEqual([at(8, 53), at(2, 5), at(1, 0), at(10)].map(x => nextDayLogin(x, w)), [true, false, false, false]);
+});

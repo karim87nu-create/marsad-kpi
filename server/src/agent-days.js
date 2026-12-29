@@ -78,18 +78,20 @@ function ownerFinder(own = []) {
     return list.map(r => ({ r, d: ms < r.from ? r.from - ms : ms - (r.to ?? r.from) })).sort((a, b) => a.d - b.d)[0].r.eid;
   };
 }
-function buildAgentDay(day, data, { talk = {}, calls = {}, marsad = [] } = {}, { now = Date.now(), breakFlagMin = 90, openBreakMin = 180, ownerAt = () => null } = {}) {
+function buildAgentDay(day, data, { talk = {}, calls = {}, marsad = [] } = {}, { now = Date.now(), breakFlagMin = 90, openBreakMin = 180, ownerAt = () => null, readAt = null } = {}) {
+  // A login or break still open in the last reading is known open until that reading, not until now (Karim 12-29: «لسه داخل 21 ساعة»).
+  const seen = Math.min(now, readAt ?? now);
   const w = dayWindow(day), by = new Map();
   const row = (ext, eid) => { const key = ext + '#' + (eid ?? ''); if (!by.has(key)) by.set(key, { key, ext, eid: eid ?? null, name: '', workSec: 0, breakSec: 0, longestBreakSec: 0, breaks: 0, openBreak: false, logins: 0, stillIn: false, marsadSec: 0, first: null, last: null }); return by.get(key); };
   for (const s of data.sessions) {
-    const sec = clip(s.from, s.to, w, now); if (!sec) continue;
+    const sec = clip(s.from, s.to, w, seen); if (!sec) continue;
     const r = row(s.ext, ownerAt(s.ext, s.from)); r.name = r.name || s.name; r.workSec += sec; r.logins++;
     r.first = r.first == null ? Math.max(s.from, w.start) : Math.min(r.first, Math.max(s.from, w.start));
-    const end = Math.min(s.to == null ? now : s.to, w.end, now); r.last = r.last == null ? end : Math.max(r.last, end);
+    const end = Math.min(s.to == null ? seen : s.to, w.end, seen); r.last = r.last == null ? end : Math.max(r.last, end);
     if (s.to == null) r.stillIn = true;
   }
   for (const b of data.breaks) {
-    const sec = clip(b.from, b.to, w, now); if (!sec) continue;
+    const sec = clip(b.from, b.to, w, seen); if (!sec) continue;
     const r = row(b.ext, ownerAt(b.ext, b.from)); r.name = r.name || b.name; r.breakSec += sec; r.breaks++; r.longestBreakSec = Math.max(r.longestBreakSec, sec);
     if (b.to == null && sec >= openBreakMin * 60) r.openBreak = true;
   }

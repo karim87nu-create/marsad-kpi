@@ -538,7 +538,7 @@ function setup(app) {
       .filter(r => r.ext).map(r => ({ ext: r.ext, eid: r.eid, name: r.name, from: r.f, to: r.t }));
     const ownerAt = ownerFinder(own), empName = new Map(own.map(r => [r.eid, r.name]));
     for (const r of h.records) if (A.classify(r).answered && r.extension) { const k = r.extension + '#' + (ownerAt(r.extension, r.startMs) ?? ''); talk[k] = (talk[k] || 0) + (r.durationSeconds || 0); calls[k] = (calls[k] || 0) + 1; }
-    const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin, ownerAt });
+    const out = buildAgentDay(day, data, { talk, calls, marsad: own }, { now: ctx.now, breakFlagMin: TUNE.agentBreakFlagMin, openBreakMin: TUNE.agentOpenBreakMin, ownerAt, readAt: got ? got.at : null });
     // Why the numbers may be empty: the collector's own last error for this page's source (Karim 12-12: a silent screen of zeros hid it).
     let sourceError = null;
     if (!got || !out.agents.length) { const cs = await db.prepare("SELECT value FROM settings WHERE key = 'collector_status'").get().catch(() => null); try { sourceError = (cs && JSON.parse(cs.value).agentsError) || null; } catch { sourceError = null; } }

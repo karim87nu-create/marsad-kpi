@@ -14,7 +14,7 @@
 //   the queue and the moment they hung up.
 // • Totals use operating hours (09:00 → 03:00); the data day runs 09:00 → 09:00.
 import { RULES, dayWindow, businessDay, iso, addDays } from './time.js';
-import { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, outKind } from './attendance-rules.js';
+import { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, nextDayLogin, outKind } from './attendance-rules.js';
 import * as A from './arabicss.js';
 import { shiftWindow } from './perf.js';
 import { TUNE } from './tune.js';
@@ -218,7 +218,7 @@ function setup(app) {
     const employees = [...ids].map(id => {
       const mine = allCalls.filter(c => c.employeeId === id && !c.outsideHours), done = mine.filter(c => c.complete);
       const st = states.filter(s => s.employeeId === id && !s.outsideHours), sum = k => st.filter(s => s.state === k).reduce((n, s) => n + s.durationSeconds, 0);
-      const ses = daySessions.filter(s => s.employeeId === id && s.workStartedAt != null);
+      const ses = daySessions.filter(s => s.employeeId === id && s.workStartedAt != null && !nextDayLogin(s.workStartedAt, w));
       const t = totals.find(x => x.employeeId === id) || {};
       const logouts = ses.filter(s => s.revokedAt != null && KNOWN_CLOSE.has(s.reason || '')).map(s => s.revokedAt);
       // Outside the extension: shown for explanation, never part of work time or any other total.

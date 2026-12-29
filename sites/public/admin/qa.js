@@ -40,9 +40,30 @@ window.MarsadQa = function MarsadQa(ctx) {
     $('qaFormPanel').hidden = !canWrite();
   }
 
+  const callsBox = () => $('qaCalls').closest('details');
+  let drawCalls = null, callsFor = '';
+  callsBox().addEventListener('toggle', () => { if (callsBox().open) drawCalls?.(); });
+  function suggest(list, people) {
+    // Suggested calls of the week: «قيّم» fills the form.
+    const box = $('qaCalls'); box.replaceChildren();
+    const byEmp = new Map(); for (const c of list) (byEmp.get(c.employee) || byEmp.set(c.employee, []).get(c.employee)).push(c);
+    if (!byEmp.size) box.append(h('p', { className: 'muted', textContent: 'مفيش مكالمات متسجلة للأسبوع ده لسه.' }));
+    for (const [name, calls] of byEmp) {
+      box.append(h('h3', { textContent: name + ' — ' + calls.filter(c => c.evaluated).length + ' من ' + calls.length + ' اتقيّمت', style: 'margin:12px 0 4px' }), (p => h('p', { className: 'muted', style: 'margin:0 0 4px', textContent: p ? 'متوسطه في الفترة ' + pct(p.pct) + ' من ' + p.n + ' تقييم' + (p.lost ? ' · بيخسر في: ' + p.lost : '') : 'مفيش تقييمات ليه في الفترة المختارة' }))(people.find(x => x.name === name)));
+      for (const c of calls) box.append(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: t12(c.at) }), window.MarsadPhone && c.phoneEnd ? window.MarsadPhone(c.phoneEnd) : h('span', { textContent: c.phoneEnd || '' }), h('span', { className: 'muted', textContent: Math.round(c.durationSeconds / 60) + ' د' }),
+        ...c.flagLabels.map(f => pill(f, 'warn')), c.evaluated ? pill('اتقيّمت', 'ok') : null,
+        canWrite() && !c.evaluated ? h('button', { type: 'button', className: 'ghost small', textContent: 'قيّم', onclick: () => { editing = null; prefill = { day: c.key.slice(0, 10), employeeId: c.employeeId, employee: name, time: hm(c.at), phone: c.phoneEnd || '', callKey: c.key }; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }) : null));
+    }
+  }
+
+  // The evaluations first (a light read); the week's suggested calls (seven days of calls) only when their part is open (Karim 12-29).
+  let turn = 0;
   async function render() {
+    const mine = ++turn;
     try {
-      data = await api('/api/qa?from=' + state.day + '&to=' + state.to);
+      const got = await api('/api/qa?calls=0&from=' + state.day + '&to=' + state.to);
+      if (mine !== turn) return;   // another period was chosen meanwhile
+      data = got;
       const list = data.entries, avg = l => l.length ? l.reduce((n, e) => n + e.pct, 0) / l.length : null;
       // The items each evaluation lost marks on, the heaviest first (share of the item's own marks).
       const lost = l => data.form.map((it, i) => ({ label: it.label, share: l.reduce((n, e) => n + (e.scores?.[i] == null ? 0 : it.max - e.scores[i]), 0) / (it.max * Math.max(1, l.length)) * 100 })).filter(x => x.share >= 1).sort((a, b) => b.share - a.share);
@@ -64,17 +85,13 @@ window.MarsadQa = function MarsadQa(ctx) {
           h('button', { type: 'button', className: 'ghost small', textContent: 'تعديل', onclick: () => { editing = e; prefill = null; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }),
           h('button', { type: 'button', className: 'ghost small', textContent: 'مسح', onclick: async () => { if (!confirm('مسح تقييم ' + e.employee + ' (' + e.day + ')؟')) return; try { await api('/api/qa', { method: 'DELETE', body: { id: e.id } }); await render(); } catch (x) { showError(x); } } })) }],
       list, { pageSize: 50, empty: 'مفيش تقييمات في الفترة دي' });
-      // Suggested calls of the week: «قيّم» fills the form.
       $('qaWeek').textContent = '(أسبوع ' + data.week + ')';
-      const box = $('qaCalls'); box.replaceChildren();
-      const byEmp = new Map(); for (const c of data.calls) (byEmp.get(c.employee) || byEmp.set(c.employee, []).get(c.employee)).push(c);
-      if (!byEmp.size) box.append(h('p', { className: 'muted', textContent: 'مفيش مكالمات متسجلة للأسبوع ده لسه.' }));
-      for (const [name, calls] of byEmp) {
-        box.append(h('h3', { textContent: name + ' — ' + calls.filter(c => c.evaluated).length + ' من ' + calls.length + ' اتقيّمت', style: 'margin:12px 0 4px' }), (p => h('p', { className: 'muted', style: 'margin:0 0 4px', textContent: p ? 'متوسطه في الفترة ' + pct(p.pct) + ' من ' + p.n + ' تقييم' + (p.lost ? ' · بيخسر في: ' + p.lost : '') : 'مفيش تقييمات ليه في الفترة المختارة' }))(people.find(x => x.name === name)));
-        for (const c of calls) box.append(h('div', { className: 'inline', style: 'gap:8px;padding:4px 0' }, h('span', { textContent: t12(c.at) }), window.MarsadPhone && c.phoneEnd ? window.MarsadPhone(c.phoneEnd) : h('span', { textContent: c.phoneEnd || '' }), h('span', { className: 'muted', textContent: Math.round(c.durationSeconds / 60) + ' د' }),
-          ...c.flagLabels.map(f => pill(f, 'warn')), c.evaluated ? pill('اتقيّمت', 'ok') : null,
-          canWrite() && !c.evaluated ? h('button', { type: 'button', className: 'ghost small', textContent: 'قيّم', onclick: () => { editing = null; prefill = { day: c.key.slice(0, 10), employeeId: c.employeeId, employee: name, time: hm(c.at), phone: c.phoneEnd || '', callKey: c.key }; form(); $('qaFormPanel').scrollIntoView({ behavior: 'smooth' }); } }) : null));
-      }
+      drawCalls = async () => {
+        const shown = data.week + '|' + state.to; if (callsFor === shown) return; callsFor = shown;
+        $('qaCalls').replaceChildren(h('p', { className: 'muted', textContent: 'بيحمّل…' }));
+        try { const w = await api('/api/qa?from=' + state.to + '&to=' + state.to, { timeout: 60000 }); if (mine !== turn) return; suggest(w.calls, people); } catch (x) { callsFor = ''; $('qaCalls').replaceChildren(); showError(x); }
+      };
+      callsFor = ''; $('qaCalls').replaceChildren(); if (callsBox().open) drawCalls();
       $('qaImportPanel').hidden = !isAdmin();
     } catch (x) { showError(x); }
   }

@@ -1332,6 +1332,7 @@
       if (ok.length && !canView(lastIn[sec])) lastIn[sec] = ok[0];
     }
   }
+  let showTurn = null;
   async function show(view, force = false) {
     view = ALIAS[view] || view;
     if (!VIEWS[view]) view = 'home';
@@ -1354,7 +1355,10 @@
     if (view === 'home') { AGENTS.renderQueues(); tick(); OR.drawBoard(); OR.refreshBoard().catch(() => {}); TL.refresh().catch(() => {}); }
     if (view === 'home') return HOME.refresh().then(() => syncStatus(true)).catch(e => { syncStatus(false); showError(e); });
     if (view === 'branchesNow') { OR.drawBoard(); return OR.refreshBoard().then(() => syncStatus(true)).catch(e => { syncStatus(false); showError(e); }); }
-    try { syncStatus(true, 'جارٍ التحميل…'); if (force) cache.delete(rangeKey()); await VIEWS[view][1](); syncStatus(true); } catch (e) { syncStatus(false); showError(e); }
+    // Karim 12-29: while another period loads, the figures still on the page belong to the one before: they are dimmed until the new ones are in.
+    const page = $('view-' + view), period = state.day + '|' + state.to, turn = showTurn = {};
+    if (page && dated) page.classList.toggle('stale', !!page.dataset.period && page.dataset.period !== period);
+    try { syncStatus(true, 'جارٍ التحميل…'); if (force) cache.delete(rangeKey()); await VIEWS[view][1](); if (turn === showTurn && page && dated) { page.dataset.period = period; page.classList.remove('stale'); } syncStatus(true); } catch (e) { syncStatus(false); showError(e); }
   }
   $('nav').onclick = e => { const v = e.target.closest('[data-view]')?.dataset.view; if (v) show(v); };
   $('reqBell').onclick = () => show('breaks');

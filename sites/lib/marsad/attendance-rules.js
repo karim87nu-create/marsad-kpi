@@ -22,6 +22,10 @@ const OUT_KINDS = {
 // Why a session ended, as one of: arabicss | extension | browser | gap (no recorded reason: connection lost, PC off…).
 const outKind = reason => Object.keys(OUT_KINDS).find(k => OUT_KINDS[k].includes(reason || '')) || 'gap';
 
+// Karim 12-29: who opens his PC a little before 09:00 (08:58) has begun the new working day, not come back to the one before: that login neither
+// makes the evening after his shift «out of the extension» nor moves his last logout. A login soon after the 02:00 close is still last night's.
+const nextDayLogin = (workStart, { operatingEnd, end }) => workStart != null && workStart >= operatingEnd + (end - operatingEnd) / 2;
+
 function attendance(sessions, spans, { start, operatingEnd, end, now }) {
   const bySession = new Map();
   for (const p of spans) { if (!bySession.has(p.sessionId)) bySession.set(p.sessionId, []); bySession.get(p.sessionId).push(p); }
@@ -76,7 +80,7 @@ function attendance(sessions, spans, { start, operatingEnd, end, now }) {
     if (e.workStart === null || s.revokedAt === null && e.close === now) continue;
     if (e.close < start) continue;   // Karim 12-15: that session ended before this working day began: the night in between is not out-time of today
     const next = ordered.slice(i + 1).find(x => x.employeeId === s.employeeId && effective.get(x.id).workStart !== null);
-    const nextStart = next ? effective.get(next.id).workStart : null;
+    const nextStart = next && !nextDayLogin(effective.get(next.id).workStart, { operatingEnd, end }) ? effective.get(next.id).workStart : null;
     // Only the time until the employee came back: after the last session of the day the shift is simply over.
     if (nextStart === null) continue;
     const kind = outKind(s.reason);
@@ -130,4 +134,4 @@ function breakTotals(states) {
   return [...by.values()];
 }
 
-export { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, outKind };
+export { attendance, mergeBreaks, breakTotals, KNOWN_CLOSE, outKind, nextDayLogin };
