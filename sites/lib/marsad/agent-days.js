@@ -97,16 +97,18 @@ function buildAgentDay(day, data, { talk = {}, calls = {}, marsad = [] } = {}, {
   }
   for (const s of marsad) {
     const sec = clip(s.from, s.to, w, now); if (!sec) continue;
-    const r = row(String(s.ext), s.eid ?? null); r.name = r.name || s.name; r.marsadSec += sec; r.marsadSeen = true;
+    const r = row(String(s.ext), s.eid ?? null); r.name = r.name || s.name; r.marsadSec += sec;
+    // Set against Arabicss only up to its last reading: what Marsad saw after it is not a difference between them.
+    const same = clip(s.from, s.to, w, seen); r.marsadSame = (r.marsadSame || 0) + same; if (same) r.marsadSeen = true;
   }
   const agents = [...by.values()].map(r => {
     const net = Math.max(0, r.workSec - r.breakSec), talkSec = talk[r.key] ?? talk[r.ext] ?? 0;
     const flags = [];
     if (r.openBreak) flags.push('openBreak');
     else if (r.longestBreakSec >= breakFlagMin * 60) flags.push('longBreak');
-    if (r.workSec && !r.marsadSeen) flags.push('arabicssOnly');
+    if (r.workSec && !r.marsadSec) flags.push('arabicssOnly');
     if (!r.workSec && r.marsadSeen) flags.push('marsadOnly');
-    if (r.workSec && r.marsadSeen && Math.abs(r.workSec - r.marsadSec) > 30 * 60) flags.push('hoursDiffer');
+    if (r.workSec && r.marsadSeen && Math.abs(r.workSec - r.marsadSame) > 30 * 60) flags.push('hoursDiffer');
     return { key: r.key, ext: r.ext, employeeId: r.eid, name: r.name, logins: r.logins, stillIn: r.stillIn, workSec: r.workSec, breakSec: r.breakSec, breaks: r.breaks, longestBreakSec: r.longestBreakSec,
       netSec: net, talkSec, calls: calls[r.key] ?? calls[r.ext] ?? 0, occupancy: net ? Math.min(1, talkSec / net) : null, marsadSec: r.marsadSec, first: r.first, last: r.last, flags };
   }).sort((a, b) => a.ext.localeCompare(b.ext) || (a.first ?? 0) - (b.first ?? 0));

@@ -71,3 +71,13 @@ test('Karim 12-29: a login still open in the last reading counts until that read
   const a = run(w.start + 9 * h); assert.deepEqual([a.workSec, a.breakSec, a.flags.includes('openBreak'), a.stillIn], [7 * 3600, 3600, false, true]);
   assert.equal(run(null).workSec, 22 * 3600);
 });
+
+test('Karim 12-29: hours are set against Marsad only up to the last Arabicss reading', () => {
+  const { buildAgentDay } = require('../src/agent-days.js'), { dayWindow } = require('../src/time.js');
+  const w = dayWindow('2026-12-28'), h = 3600000, data = { sessions: [{ ext: '1', name: 'x', from: w.start + 2 * h, to: null }], breaks: [] };
+  const marsad = [{ ext: '1', name: 'x', from: w.start + 2 * h, to: w.start + 12 * h }, { ext: '2', name: 'y', from: w.start + 10 * h, to: w.start + 14 * h }];
+  const day = readAt => buildAgentDay('2026-12-28', data, { marsad }, { now: w.end + h, readAt }).agents;
+  const [x, y] = day(w.start + 9 * h);
+  assert.deepEqual([x.flags, x.marsadSec, y.flags, y.marsadSec], [[], 10 * 3600, [], 4 * 3600]);
+  assert.deepEqual(day(null).map(a => a.flags), [['hoursDiffer'], ['marsadOnly']]);
+});

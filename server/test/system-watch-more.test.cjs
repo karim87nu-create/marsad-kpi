@@ -87,3 +87,14 @@ test('watch: an order the Marsad put on Apex and someone changed by hand is writ
     assert.equal(log.length, 2, 'a new change on the same order is written again');
   } finally { await t.close(); }
 });
+
+test('Karim 12-29: the morning report says the night\'s server errors from the kept log, also after the server restarted', async () => {
+  const t = await start({ at: cairoToUtc(2026, 11, 2, 9, 57, 0), config: { systemMorning: true } });
+  try {
+    const admin = await t.admin(), at = cairoToUtc(2026, 11, 1, 23, 12, 0);
+    t.app.db.raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('system_log', ?)").run(JSON.stringify([{ key: 'resolved:system:errors:1', at: at + 1, text: 'x' }, { key: 'system:errors:1', at, text: 'x' }, { key: 'system:errors:0', at: at - 48 * 3600000, text: 'x' }]));
+    t.advance(6 * 60000); await admin('GET', '/api/system/watch'); t.advance(3 * 60000); await admin('GET', '/api/system/watch');
+    const l = morning(t); assert.equal(l.length, 1);
+    assert.match(l[0].text, /أخطاء آخر 24 ساعة 1 مرة: الساعة 11:12/); assert.doesNotMatch(l[0].text, /مفيش أخطاء سيرفر/);
+  } finally { await t.close(); }
+});

@@ -89,8 +89,10 @@ function setup(app) {
     const t = await db.prepare("SELECT state, COUNT(*) n FROM transfer_jobs WHERE day = ? GROUP BY state").all(y);
     const c = Object.fromEntries((t?.results || t || []).map(r => [r.state, r.n]));
     if ((c.auto_done || 0) + (c.auto_failed || 0) + (c.entered || 0)) lines.push('📦 تحويلات امبارح: ' + (c.auto_done || 0) + ' تلقائي، ' + (c.entered || 0) + ' يدوي' + (c.auto_failed ? '، ' + c.auto_failed + ' فشلوا' : ''));
+    // The night's errors are in the kept log; this copy's own memory is empty after a restart (12-26 and 12-27 said «none» after a bad evening).
     const errs = (app.recentErrors || []).filter(e => now - Date.parse(e.at) < 24 * 3600000).length;
-    lines.push(errs ? '⚠️ أخطاء السيرفر آخر 24 ساعة: ' + errs : '✅ مفيش أخطاء سيرفر متسجلة');
+    const spells = parseJson(await setting('system_log'), []).filter(x => /^system:errors:/.test(x.key) && now - x.at < 24 * 3600000).map(x => clock(x.at)).reverse();
+    lines.push(spells.length ? '⚠️ السيرفر رجّع أخطاء آخر 24 ساعة ' + spells.length + ' مرة: الساعة ' + spells.join('، ') : errs ? '⚠️ أخطاء السيرفر آخر 24 ساعة: ' + errs : '✅ مفيش أخطاء سيرفر متسجلة');
     const a = parseJson(await setting('archive_status'), null), b = parseJson(await setting('backup_status'), null);
     if (b?.freeGb != null) lines.push('💾 المساحة الفاضية على جهاز الكاشير: ' + b.freeGb + ' جيجا' + (b.freeGb < 5 ? ' — قليلة' : ''));
     if (a) lines.push(a.error ? '⚠️ الأرشيف: ' + a.error : a.upToDate ? '✅ الأرشيف متحدث' : '⏳ الأرشيف لسه بيكمل (' + a.pages + ' صفحة امبارح)');

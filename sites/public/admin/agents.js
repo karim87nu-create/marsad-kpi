@@ -55,7 +55,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
 
   const staffRows = (d, tr, lk) => {
     const T = new Map(((tr && tr.agents) || []).map(a => [a.key || a.ext, a])), L = new Map(((lk && lk.agents) || []).map(a => [a.key || a.ext, a]));
-    return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.key || a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.key || a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.key || a.ext)?.endedByAgent ?? 0,
+    return d.agents.map(a => ({ ...a, avgRingMs: T.get(a.key || a.ext)?.avgRingMs ?? null, agentEndPct: T.get(a.key || a.ext)?.agentEndPct ?? null, endedByAgent: T.get(a.key || a.ext)?.endedByAgent ?? 0, answered: T.get(a.key || a.ext)?.answered ?? 0,
       rangNotAnswered: T.get(a.key || a.ext)?.rangNotAnswered ?? 0, rangBusy: T.get(a.key || a.ext)?.rangBusy ?? 0, hung: T.get(a.key || a.ext)?.hung ?? 0, qaPct: L.get(a.key || a.ext)?.qaPct ?? null, evaluated: L.get(a.key || a.ext)?.evaluated ?? 0, withOrder: L.get(a.key || a.ext)?.withOrder ?? 0, withComplaint: L.get(a.key || a.ext)?.withComplaint ?? 0, repeatCalls: L.get(a.key || a.ext)?.repeatCalls ?? 0 }));
   };
   // Karim 12-15: تفاصيل المكالمات اللي رنّت على الموظف وهو فاضي ومردّش (من تتبع أرابيكس نفسه)
@@ -111,6 +111,14 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     });
     return box;
   }
+  // One employee who worked the day on more than one extension: his extensions as one line (sums; averages weighted by their calls).
+  const oneOf = l => {
+    if (l.length < 2) return l[0];
+    const sum = f => l.reduce((n, a) => n + (a[f] || 0), 0), part = (f, by) => { const k = l.filter(a => a[f] != null && a[by]), n = k.reduce((s, a) => s + a[by], 0); return n ? Math.round(k.reduce((s, a) => s + a[f] * a[by], 0) / n) : null; };
+    const o = { ...l[0], ext: l.map(a => a.ext).join('، '), stillIn: l.some(a => a.stillIn), longestBreakSec: Math.max(...l.map(a => a.longestBreakSec)), flags: [...new Set(l.flatMap(a => a.flags))] };
+    for (const f of ['workSec', 'breakSec', 'breaks', 'netSec', 'talkSec', 'calls', 'marsadSec', 'endedByAgent', 'rangNotAnswered', 'rangBusy', 'hung', 'evaluated', 'withOrder', 'withComplaint', 'repeatCalls']) o[f] = sum(f);
+    return { ...o, occupancy: o.netSec ? Math.min(1, o.talkSec / o.netSec) : null, avgRingMs: part('avgRingMs', 'answered'), agentEndPct: part('agentEndPct', 'answered'), qaPct: part('qaPct', 'evaluated') };
+  };
   // ملف الموظف: نفس كارت الموظف من أرابيكس، للموظف المختار بس
   async function renderProfileCard(employeeId) {
     const my = bump('renderProfileCard'), day = state.to, box = $('profileArabicss');
@@ -119,7 +127,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
     try { [d, tr, lk] = await Promise.all([api('/api/agent-day?day=' + day), api('/api/trace-day?day=' + day).catch(() => null), api('/api/link-day?day=' + day).catch(() => null)]); }
     catch (e) { box.textContent = 'تعذر قراءة بيانات أرابيكس: ' + (e.message || e); return; }
     if (my !== tk.renderProfileCard) return;
-    const a = staffRows(d, tr, lk).find(x => x.employeeId === employeeId);
+    const mine = staffRows(d, tr, lk).filter(x => x.employeeId === employeeId), a = oneOf(mine);
     if (!a) { box.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'مفيش بيانات من أرابيكس للموظف ده في اليوم ده.' })); return; }
     const fl = a.flags.map(k => FLAGS[k]).filter(Boolean);
     const cards = document.createElement('div'); cards.className = 'cards';
@@ -128,8 +136,7 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       kpi('هو اللي قفل', a.agentEndPct == null ? '—' : a.agentEndPct + '٪', '', number.format(a.endedByAgent) + ' مكالمة'), kpi('رنّ عليه ومردّش', number.format(a.rangNotAnswered), a.rangNotAnswered ? 'warn' : 'good'), ...(tr?.hangSec ? [kpi('رد وقفل على طول', number.format(a.hung), a.hung ? 'bad' : 'good', 'هو اللي قفل خلال ' + number.format(tr.hangSec) + ' ث من الرد')] : []),
       kpi('جودة مكالماته', a.qaPct == null ? '—' : a.qaPct + '٪', '', number.format(a.evaluated) + ' مقيَّمة'), kpi('عملاء عندهم أوردر / شكوى', number.format(a.withOrder) + ' / ' + number.format(a.withComplaint), '', number.format(a.repeatCalls) + ' مكالمة لعملاء كرّروا الاتصال'));
     const kids = [cards];
-    if (a.rangNotAnswered || a.rangBusy) kids.push(rangDetails(a.ext, day, a.first, a.last));
-    if (a.hung) kids.push(hungDetails(a.ext, day, a.first, a.last));
+    for (const x of mine) { if (x.rangNotAnswered || x.rangBusy) kids.push(rangDetails(x.ext, day, x.first, x.last)); if (x.hung) kids.push(hungDetails(x.ext, day, x.first, x.last)); }
     if (fl.length) { const p = document.createElement('p'); fl.forEach(([t, c]) => p.append(pill(t, c), ' ')); kids.push(p); }
     box.replaceChildren(...kids);
   }
@@ -148,11 +155,11 @@ window.MarsadAgents = function MarsadAgents(ctx) {
       + ' نسبة الاشتغال = وقت الكلام ÷ (ساعات الدخول − البريك). سرعة الرد والقفل ورفض الرد من تتبع المكالمات' + (tr && tr.traced ? ' (' + number.format(tr.traced) + ' مكالمة)' : ' (لسه مفيش تتبع متسحوب)')
       + '. التنبيه على البريك الطويل بعد ' + number.format(d.breakFlagMin) + ' دقيقة (من إعدادات التشغيل).';
     const rows = staffRows(d, tr, lk);
-    const t = d.totals, refused = tr ? tr.refused + tr.declined : 0;
+    const t = d.totals, unanswered = rows.reduce((n, a) => n + a.rangNotAnswered, 0);
     $('agentsCards').replaceChildren(kpi('ساعات الدخول', hm(t.workSec), 'info'), kpi('البريك', hm(t.breakSec), 'break'),
       kpi('نسبة الاشتغال', t.occupancy == null ? '—' : Math.round(t.occupancy * 100) + '٪', '', 'وقت الكلام ÷ صافي المتاح'),
       kpi('متوسط الرنين قبل الرد', tr ? sec(tr.avgRingMs) : '—', '', 'من أول رنة لحد الرد'),
-      kpi('رفض أو ماردّش', number.format(refused), refused ? 'warn' : 'good', 'مرات اتعرضت فيها مكالمة على موظف ومارداش'),
+      kpi('رنّ على موظف فاضي ومردّش', tr ? number.format(unanswered) : '—', unanswered ? 'warn' : 'good', 'مجموع العمود اللي في الجدول؛ اللي كان مشغول مش محسوب'),
       kpi('موظفين عليهم ملاحظة', number.format(t.flagged), t.flagged ? 'warn' : 'good'));
     table($('agentsTable'), columns, rows, { empty: when ? 'مفيش دخول مسجّل لليوم ده' : 'مفيش بيانات لليوم ده', onRow: openProfile ? a => { if (a.employeeId != null) openProfile(a.employeeId); } : undefined });
   }
