@@ -59,8 +59,8 @@ test('order file shows the discount and card story (Karim 12-29)', async () => {
   const day = '2026-12-23', at = cairoToUtc(2026, 12, 23, 21, 35, 0), t = await start({ at: at + 3600000 });
   try {
     const admin = await t.admin(), db = t.app.db.raw;
-    const payload = JSON.stringify({ platformDiscount: 100, restaurantDiscount: 20, sign: 'خصم طلبات 100.00/شقة 3', targetTotal: 268 });
-    const result = JSON.stringify({ orderNo: 7029245, shiftSerial: 826, gap: 12.5, before: 280.5, target: 268, cardDiscount: 100, cardNoteCleared: true });
+    const payload = JSON.stringify({ platformDiscount: 100, restaurantDiscount: 20, sign: 'خصم طلبات 100.00/شقة 3', targetTotal: 268, apexCustomerBenefit: { original: 'العميل ليه خصم 50', worth: 50, oneTime: true, next: 'فاضله 25 للأوردر الجاي', items: [] } });
+    const result = JSON.stringify({ orderNo: 7029245, shiftSerial: 826, gap: 12.5, before: 280.5, target: 268, total: 268, cardDiscount: 100, cardNoteCleared: true });
     db.prepare("INSERT INTO talabat_orders (id, day, code, store, status, placed_at, received_at, first_seen, updated_at, total) VALUES ('777',?,'99','الدهان، التجمع الخامس','DELIVERED',?,?,?,?,268)").run(day, at, at, at, at);
     db.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, payload, result) VALUES ('talabat','777',?,'auto_done','المرصد آلي',?,?,?)").run(day, at, payload, result);
     db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ online: [{ no: 7029245, sn: 826, branch: 'التجمع', kind: 'طلبات', at: new Date(at).toISOString(), user: 'MARSAD', amount: 268 }] }), at);
@@ -74,6 +74,10 @@ test('order file shows the discount and card story (Karim 12-29)', async () => {
     assert.equal(f.discount.cardDiscount, 100);
     assert.equal(f.discount.cardNoteCleared, true);
     assert.equal(f.discount.target, 268);
+    assert.equal(f.discount.apexTotal, 268);
+    assert.equal(f.discount.card.worth, 50);
+    assert.equal(f.discount.card.oneTime, true);
+    assert.equal(f.discount.card.next, 'فاضله 25 للأوردر الجاي');
     assert.ok(f.events.some(e => /فتح بطاقة العميل/.test(e.text) && e.tone === 'warn'), 'card change in the timeline');
   } finally { await t.close(); }
 });

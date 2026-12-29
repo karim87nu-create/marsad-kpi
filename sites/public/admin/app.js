@@ -361,10 +361,14 @@
       dc.cardDiscount ? fact('خصم على كارت العميل', money(dc.cardDiscount)) : null,
       dc.gap ? fact('فرق السعر مع Apex', (dc.gap > 0 ? 'Apex أزيد بـ ' : 'Apex أقل بـ ') + money(Math.abs(dc.gap)), dc.gap > 0 ? 'اتخصم الفرق' : 'محتاج مراجعة السعر', dc.gap > 0 ? '' : 'warn') : null,
       dc.target != null ? fact('المستهدف على Apex', money(dc.target), dc.before != null ? 'قبل التعديل ' + money(dc.before) : '') : null,
+      dc.apexTotal != null ? fact('اتكتب فعلًا على Apex', money(dc.apexTotal)) : null,
+      dc.card && dc.card.worth != null ? fact('خصم على كارت العميل', money(dc.card.worth), (dc.card.oneTime ? 'مرة واحدة' : '') + (dc.card.percent ? (dc.card.oneTime ? ' · ' : '') + dc.card.percent + '%' : '') + (dc.card.freeItems ? ' · ' + dc.card.freeItems + ' صنف مجاني' : '')) : null,
       dc.cardNoteCleared ? fact('العلامة المميزة', 'اتمسحت واتكتبت تاني') : null,
     ) : '';
     $('contextTable').replaceChildren(h('div', { className: 'facts' }, ...facts), dcBlock,
       dc?.sign ? h('p', { className: 'fact-list' }, h('b', { textContent: 'العلامة المميزة اللي اتكتبت: ' }), dc.sign) : '',
+      dc?.card?.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'كان مكتوب على كارت العميل: ' }), dc.card.note) : '',
+      dc?.card?.next ? h('p', { className: 'fact-list' }, h('b', { textContent: 'الكارت بقى يقول للأوردر الجاي: ' }), dc.card.next) : '',
       d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.asked?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي العميل طلبه على طلبات: ' }), d.asked.map(i => (i.qty || 1) + '× ' + i.name + (i.missing ? ' ⚠️ مش على Apex' : '')).join('، ')) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: d.asked?.length ? 'اللي اتسجل على Apex: ' : 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
       h('ol', { className: 'order-line' }, ...d.events.map(e => h('li', { className: e.tone || '' }, h('time', { textContent: (e.at.slice(0, 10) === d.events[0].at.slice(0, 10) ? '' : new Date(e.at).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric' }) + ' ') + hms(e.at) }), h('span', { textContent: e.text }), e.by ? h('small', { textContent: e.by }) : null))));
   }

@@ -112,6 +112,16 @@ function setup(app) {
       before: jr.before ?? null,                                                // إجمالي Apex قبل التعديل
       cardDiscount: Math.round((Number(jr.cardDiscount) || 0) * 100) / 100,     // الخصم اللي اتحط فعلًا على كارت العميل على Apex
       cardNoteCleared: jr.cardNoteCleared === true,                             // العلامة المميزة اتمسحت واتكتبت تاني
+      apexTotal: jr.total ?? null,                                              // الإجمالي اللي اتكتب فعلًا على Apex
+      // خصم كان على كارت العميل نفسه (تعويض/ولاء) — المرصد قراه وطبّقه وأعاد كتابة الكارت باللي فاضل للأوردر الجاي.
+      card: jp.apexCustomerBenefit ? {
+        note: jp.apexCustomerBenefit.original || null,
+        worth: jp.apexCustomerBenefit.worth ?? jp.apexCustomerBenefit.amount ?? null,
+        oneTime: !!jp.apexCustomerBenefit.oneTime,
+        percent: jp.apexCustomerBenefit.percent ?? null,
+        next: jp.apexCustomerBenefit.next || null,
+        freeItems: Array.isArray(jp.apexCustomerBenefit.items) ? jp.apexCustomerBenefit.items.length : 0,
+      } : null,
       auto: job.employee_name === 'المرصد آلي',
     } : null;
     return {
