@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS employee_sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_employee ON employee_sessions(employee_id, issued_at);
 CREATE INDEX IF NOT EXISTS sessions_time ON employee_sessions(issued_at);
+-- 12-29: logout detection reads «sessions revoked after T that started work»; without this it scanned the whole growing table every telegram tick.
+CREATE INDEX IF NOT EXISTS employee_sessions_revoked ON employee_sessions(revoked_at) WHERE work_started_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,6 +138,8 @@ CREATE TABLE IF NOT EXISTS shift_decisions (
   decided_at INTEGER NOT NULL,
   decided_by TEXT
 );
+-- 12-29: day-sums joins shift decisions to their session by issued_at; without this the join scanned all shift_decisions.
+CREATE INDEX IF NOT EXISTS shift_decisions_session ON shift_decisions(session_id);
 
 CREATE TABLE IF NOT EXISTS history_reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
