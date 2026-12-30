@@ -175,7 +175,7 @@ function decideCore(o, x, fixBranch) {
   // branch can still need Apex; do not write when reconciliation finds a possible existing order.
   if (age > TUNE.autoMaxAgeMin * 60000 && !(age <= LATE_MAX_MS && x.waitedOnSystem?.(o))) why.push('أوردر قديم — غالباً اتسجل بإيد');
   // Without its dishes and phone an order looks like any other of that hour: the match is judged once the details come (12-24, #4129).
-  if ((o.items?.length || o.detailRead) && (o.sentToBranch || !Number.isFinite(age) || age > TUNE.autoMaxAgeMin * 60000) && POSSIBLE_APEX_MATCH.has(o.matching?.state))
+  if ((o.items?.length || o.detailRead) && (o.sentToBranch || o.leftEarly || !Number.isFinite(age) || age > TUNE.autoMaxAgeMin * 60000) && POSSIBLE_APEX_MATCH.has(o.matching?.state))
     why.push('فيه أوردر محتمل يكون هو على Apex — راجع الربط');
   // Karim 11-19 «ميبقاش محتاج تحويل من الموظف غير العميل الي ليه ملاحظه»: a booked order goes by itself an hour before
   // its time (the booking time is written next to the name, as staff do); one with no time stays with staff.

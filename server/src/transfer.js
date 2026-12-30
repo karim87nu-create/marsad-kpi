@@ -138,6 +138,10 @@ const TALABAT_DONE = new Set(['CANCELLED', 'REJECTED']);
 const SITE_DONE = new Set(['cancelled', 'failed', 'wallet-failed', 'refunded']);
 // Already left the branch: it was entered on Apex long ago (by hand or otherwise), so it is not waiting for transfer.
 const TALABAT_OUT = new Set(['PICKED_UP', 'PICKED UP', 'IN_DELIVERY', 'IN DELIVERY', 'DELIVERED', 'COMPLETED']);
+// Karim 12-31 «دول ليه سقطوا؟ لازم التحويل يكون ماشي تلقائي»: a branch marks an order «خرج» on Talabat's own device within a minute of accepting
+// about one order in ten. One marked before the Marsad had written it (#5194, #5197, #5475) was taken as finished: never sent to Apex and not
+// shown to staff. Talabat's «خرج» is not proof of Apex: such an order is still to be written while it is new (the automatic transfer's own age).
+const leftBeforeApex = (o, apex, at, now) => !apex && Number.isFinite(at) && now - at >= -5 * 60000 && now - at <= TUNE.autoMaxAgeMin * 60000;
 
 // Payment, from the source's own words only.
 // Talabat shows «Payment method | Online» (or Cash) once its billing data is ready; the live card may show a
@@ -893,7 +897,9 @@ function setup(app) {
         const dishDiscounts = items.flatMap(i => i.itemDiscounts || []), dishTotal = dishDiscounts.reduce((a, d) => a + (Number(d.amount) || 0), 0);
         const billDiscounts = talabatDiscounts(bill).filter(d => !(dishTotal > 0 && d.amount != null && Math.abs(d.amount - dishTotal) < 0.05 && !/(talabat|طلبات)/i.test(d.text)));
         const discounts = [...dishDiscounts, ...billDiscounts];
-        list.push({ source: 'talabat', ref: o.id, code: o.code || null, at: iso(o.accepted_at || o.received_at || o.placed_at), status: o.status, out: TALABAT_OUT.has(String(o.status || '').toUpperCase()) || !!o.picked_up_at || !!o.delivered_at, branch: o.store, apexBranch: apexBranchOf(o.store), deliveryType: o.delivery_type || null,
+        const talabatOut = TALABAT_OUT.has(String(o.status || '').toUpperCase()) || !!o.picked_up_at || !!o.delivered_at;
+        const leftEarly = talabatOut && leftBeforeApex(o, a, Number(o.accepted_at || o.received_at || o.placed_at), now);
+        list.push({ source: 'talabat', ref: o.id, code: o.code || null, at: iso(o.accepted_at || o.received_at || o.placed_at), status: o.status, out: talabatOut && !leftEarly, ...(leftEarly ? { leftEarly: true } : {}), branch: o.store, apexBranch: apexBranchOf(o.store), deliveryType: o.delivery_type || null,
           // Karim 11-15 «ما هو الاوردر استلام فعلا»: a Talabat pickup goes to the branch's «استلام» area like a website one.
           ...(TALABAT_PICKUP.test(o.delivery_type || '') ? { fulfillment: 'pickup', ...(PICKUP_AREAS[apexBranchOf(o.store)] ? { areaGuess: { ...PICKUP_AREAS[apexBranchOf(o.store)], how: 'pickup' } } : {}) } : {}),
           customer: { name: deliveryCustomerName(p.name) || null, ...(p.nameEn ? { nameEn: p.nameEn } : {}), phone: phoneOut(p.phoneDisplay || p.phone || p.mobileDisplay || p.mobile), address: p.address || null, ...(p.area ? { talabatArea: p.area } : {}) },
@@ -1454,7 +1460,7 @@ function setup(app) {
       const orderTable = source === 'talabat' ? 'talabat_orders' : 'site_orders';
       const join = source === 'talabat' ? 'o.id = p.ref' : 'CAST(o.id AS TEXT) = p.ref';
       const terminal = source === 'talabat'
-        ? "AND UPPER(COALESCE(o.status,'')) NOT IN ('CANCELLED','REJECTED','DELIVERED','COMPLETED','PICKED_UP','IN_DELIVERY')"
+        ? "AND UPPER(COALESCE(o.status,'')) NOT IN ('CANCELLED','REJECTED') AND (UPPER(COALESCE(o.status,'')) NOT IN ('DELIVERED','COMPLETED','PICKED_UP','IN_DELIVERY') OR COALESCE(o.accepted_at, o.received_at, o.placed_at) >= ?)"
         : "AND LOWER(COALESCE(o.status,'')) NOT IN ('cancelled','failed','wallet-failed','refunded','completed')";
       const dayFilter = source === 'site'
         ? "((o.scheduled_at IS NULL AND o.day = ?) OR (o.scheduled_at >= ? AND o.scheduled_at < ?))"
@@ -1466,7 +1472,7 @@ function setup(app) {
         WHERE ${dayFilter} ${terminal} AND NOT EXISTS (SELECT 1 FROM transfer_jobs j WHERE j.source = p.source AND j.ref = p.ref
           AND j.state IN ('auto_pending','auto_sending','auto_retry_pending','auto_done','entered'))
         ORDER BY COALESCE(n.checked_at, 0), o.id ASC LIMIT ? OFFSET ?`);
-      const args = source === 'site' ? [source, day, start, end] : [source, day];
+      const args = source === 'site' ? [source, day, start, end] : [source, day, ctx.now - TUNE.autoMaxAgeMin * 60000];   // one the branch marked out early still needs its card (12-31)
       // Remove already-queued jobs before paging. Pass over fresh notes and invalid numbers
       // without letting them consume the first page. Bounded pages keep the writer poll cheap.
       let found = 0;

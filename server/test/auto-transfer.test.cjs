@@ -169,6 +169,56 @@ test('catch-net through the real queue: told once, also after a waiting alert, n
   } finally { await t.close(); }
 });
 
+test('an order the branch marked «خرج» on Talabat before the Marsad wrote it still goes to Apex by itself (Karim 12-31, #5194 #5475)', async () => {
+  const t0 = cairoToUtc(2026, 10, 22, 20, 0, 0);
+  const t = await start({ at: t0 });
+  try {
+    const admin = await t.admin();
+    await t.employee(admin, { name: 'سارة', code: 'E1', pin: '1111' });
+    const sara = (await t.call('POST', '/api/transfer/login', { body: { pin: '1111' } })).body.token;
+    const as = (m, p, body) => t.call(m, p, { body, headers: { 'x-transfer-session': sara } });
+    const { token } = (await admin('POST', '/api/talabat/token')).body, store = 'الدهان، التجمع الخامس - البنفسج', now = () => t.app.now();
+    const push = (id, code, status, at) => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { codes: [{ id, code, store }], orders: [{ id, code, store, status, placedAt: new Date(at).toISOString(), total: P,
+      detail: { subtotal: P, acceptedAt: new Date(at).toISOString(), customer: { name: 'عميل', phone: '010000000' + code, area: 'البنفسج 5', address: 'شارع 90 عمارة 5' },
+        items: [{ qty: 1, name: 'Kofta', productId: '1001', price: P, modifierRead: true, modifierComplete: true, options: [] }], bill: [{ k: 'مجموع', text: 'مجموع | ' + P }, { k: 'payment', text: 'Cash' }] } }] } });
+    const okey = (await admin('POST', '/api/orders/token')).body.token;
+    const apex = () => t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': okey }, body: { v: 1, day: '2026-10-22', online: [], locations: [{ no: 218, name: 'التجمع الخامس', branch: 1, service: 20 }] } });
+    await apex();
+    await admin('POST', '/api/apex-writer', { action: 'mode', mode: 'test' });
+    for (const r of ['old1', 'old2']) t.app.db.raw.prepare("INSERT INTO learned (kind, a, b, ref, value, at) VALUES ('transfer:area', ?, '218', ?, NULL, ?)").run(normArabic('البنفسج 5').slice(0, 120), r, t0);
+    await admin('POST', '/api/auto-transfer', { mode: 'on', confirm: 'ON' });
+    // Every «out» word Talabat uses, already out when the Marsad first reads it; 85 is an old one; 86 was cancelled.
+    const out = { 3977900081: 'PICKED UP', 3977900082: 'PICKED_UP', 3977900083: 'IN_DELIVERY', 3977900084: 'COMPLETED' };
+    for (const [id, st] of Object.entries(out)) await push(id, id.slice(-2), st, now() - 40000);
+    await push('3977900085', '85', 'COMPLETED', now() - 30 * 60000);
+    await push('3977900086', '86', 'CANCELLED', now() - 40000);
+    t.advance(9000);
+    const q = (await as('GET', '/api/transfer/queue?day=2026-10-22')).body, o = id => q.orders.find(x => x.ref === String(id));
+    for (const id of Object.keys(out)) {
+      assert.equal(o(id).out, false, 'shown to staff as still to be written: ' + id); assert.ok(o(id).items.length);
+      await as('POST', '/api/transfer/selection', { source: 'talabat', ref: id, line: 0, choiceKey: o(id).items[0].choiceKey, itemNo: KOFTA });
+    }
+    assert.equal(o('3977900085').out, true, 'an old one is not written by itself');
+    const wt = (await admin('POST', '/api/apex-writer', { action: 'token' })).body.token, w = (p, body) => t.call('POST', p, { body: body || {}, headers: { 'x-apex-writer': wt } });
+    const pend = (await w('/api/apex-writer/customer-notes/pending')).body.pending;
+    assert.deepEqual(pend.map(x => x.ref).sort(), Object.keys(out), 'their cards are read, the old and the cancelled are not');
+    await w('/api/apex-writer/customer-notes/result', { results: pend.map(x => ({ ...x, status: 'none' })) });
+    t.advance(61000); await apex(); await as('GET', '/api/transfer/queue?day=2026-10-22');
+    await t.app.autoTransfer.tick(now(), { force: true });
+    const jobs = t.app.db.raw.prepare('SELECT ref, state, employee_name FROM transfer_jobs ORDER BY ref').all();
+    assert.deepEqual(jobs.map(j => [j.ref, j.state, j.employee_name]), Object.keys(out).map(id => [id, 'auto_pending', 'المرصد آلي']));
+    // Run again: never a second job.
+    await t.app.autoTransfer.tick(now(), { force: true });
+    assert.equal(t.app.db.raw.prepare('SELECT COUNT(*) n FROM transfer_jobs').get().n, 4);
+  } finally { await t.close(); }
+});
+
+test('one marked «خرج» early that may already be on Apex by hand waits for a person, never written twice', () => {
+  const d = decide(base({ leftEarly: true, matching: { state: 'tentative' } }), X);
+  assert.equal(d.ok, false); assert.match(d.why.join(), /محتمل/);
+  assert.equal(decide(base({ leftEarly: true }), X).ok, true);
+});
+
 test('auto transfer: trial only records, on sends as «المرصد آلي», a waiting order is told to the call center once', async () => {
   const t0 = cairoToUtc(2026, 10, 22, 20, 0, 0), at = m => new Date(t0 + m * 60000).toISOString();
   const t = await start({ at: t0 + 10 * 60000 });
