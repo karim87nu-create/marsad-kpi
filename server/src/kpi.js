@@ -281,7 +281,7 @@ function setup(app) {
     const apart = list => ({ staff: perHour(list.filter(e => !mids.has(e.id))), managers: perHour(list.filter(e => mids.has(e.id))) });
     const cur = apart(withQa(merge(cc.employees, pf), qa)), prior = pcc ? apart(withQa(merge(pcc.employees || [], ppf), pqa)) : { staff: [], managers: [] };
     const config = await leaders(), accounts = (await db.prepare('SELECT name FROM admin_accounts').all().catch(() => [])).map(a => a.name);
-    return { from, to, prev: { from: pFrom, to: pTo }, targets: targetsWith(config), leaders: leaderRows(config, cur.staff, sup, n), leaderConfig: config,
+    return { from, to, prev: { from: pFrom, to: pTo }, dailyConversion: pf?.daily || [], targets: targetsWith(config), leaders: leaderRows(config, cur.staff, sup, n), leaderConfig: config,
       leaderChoices: { accounts: [...new Set([...accounts, ...sup.map(s => s.name)])], employees: [...names].map(([id, name]) => ({ id, name })) }, team: { ...cc.team, ...(pf?.team || {}), answered: cc.team.answered ?? pf?.team?.answered ?? null }, employees: cur.staff, managers: cur.managers, branches: withBx(br, bx), supervisors: sup,
       before: { team: pcc?.team ? { ...pcc.team, ...(ppf?.team || {}), answered: pcc.team.answered ?? ppf?.team?.answered ?? null } : null, employees: prior.staff, managers: prior.managers, branches: withBx(pbr, pbx), supervisors: psup, leaders: pcc ? leaderRows(config, prior.staff, psup, n) : [] }, serverNow: iso(ctx.now) };
   }

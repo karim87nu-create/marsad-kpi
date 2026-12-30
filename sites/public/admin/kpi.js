@@ -117,6 +117,21 @@ window.MarsadKpi = function MarsadKpi(ctx) {
           line('العميل طلب من الأبلكيشن', wentApp, 'طلبات/الموقع — مش خسارة، بس مش بتتحسب تحويل تليفوني'),
           line('أوردر هوت لاين من غير مكالمة مربوطة', hotNoCall, 'مطابقة ضايعة: وقفة قارئ، تسجيل متأخر، أو رقم مختلف — من عندنا'),
           line('مكالمة خلصت من غير أوردر', noOrder, 'استفسار/شكوى/متابعة أو العميل ماطلبش')));
+      // Day by day (Karim 12-30): the conversion of each day on its own.
+      const dd = (data.dailyConversion || []).filter(d => d.answered);
+      if (dd.length > 1) {
+        const tgt = (data.targets?.conversionPct?.min) || 40;
+        const head = h('tr', {}, ...['اليوم', 'مكالمات', 'بقت أوردر', '%', 'راح على الأبلكيشن'].map(x => h('th', { textContent: x })));
+        const rows = dd.map(d => h('tr', {},
+          h('td', { textContent: d.day }),
+          h('td', { textContent: num(d.answered) }),
+          h('td', { textContent: num(d.converted) }),
+          h('td', {}, pill(num(d.conversionPct, '%'), d.conversionPct >= tgt ? 'ok' : d.conversionPct >= tgt * 0.8 ? 'warn' : 'bad')),
+          h('td', { textContent: num(d.wentPlatform || 0) })));
+        box.append(h('details', { className: 'conv-daily' },
+          h('summary', { textContent: 'التحويل يوم بيوم (' + dd.length + ' يوم)' }),
+          h('table', { className: 'grid' }, h('thead', {}, head), h('tbody', {}, ...rows))));
+      }
     })();
 
     empCols = [

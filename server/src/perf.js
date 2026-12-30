@@ -240,7 +240,8 @@ function setup(app) {
   app.perfDay = (day, now, fresh = false) => fresh ? freshPerf(day, now) : perfOfDay(day, now);   // fresh: what will be kept is never made from a remembered answer
   app.perfRange = async (from, to, now) => {
     // 12-29: finished days come from their kept totals (day-sums.js). The orders each one entered are linked by today's names, so a new link needs no rebuild.
-    const parts = (await app.daySums(from, to, now)).map(d => d.core.perf);
+    const sums = await app.daySums(from, to, now);
+    const parts = sums.map(d => d.core.perf);
     const names = new Map((await db.prepare('SELECT apex_name, employee_id FROM apex_names').all()).map(r => [r.apex_name, r.employee_id]));
     const by = new Map(), team = { answered: 0, orderCalls: 0, converted: 0, revenue: 0, repeat: 0, missedCounted: 0, missedOwned: 0, lost: 0, lostValue: 0, wentPlatform: 0, hotlineOrders: 0, linkedDays: 0 };
     const of = id => by.get(id) || by.set(id, { ...zero(id) }).get(id);
@@ -257,7 +258,9 @@ function setup(app) {
       missedAvailable: e.missedAvailable, missedOverBreak: e.missedOverBreak, missedAway: e.missedAway, missedMine: e.missedAvailable + e.missedOverBreak + e.missedAway,
       rosterDays: e.rosterDays, absentDays: e.absentDays, punchDays: e.punchDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
       adherencePct: e.shiftSeconds ? r1(Math.min(100, e.workedInShift / e.shiftSeconds * 100)) : null }));
-    return { days: parts.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
+    const daily = sums.map(d => { const tt = d.core.perf.team || {}, a = tt.answered || 0, c = tt.converted || 0;
+      return { day: d.core.date, answered: a, converted: c, conversionPct: pct(c, TUNE.conversionAllCalls ? a : (tt.orderCalls || 0)), wentPlatform: tt.wentPlatform || 0, hotlineOrders: tt.hotlineOrders || 0 }; });
+    return { days: parts.length, daily, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
       missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), wentPlatform: team.wentPlatform, hotlineOrders: team.hotlineOrders, linkedDays: team.linkedDays }, employees };
   };
 }

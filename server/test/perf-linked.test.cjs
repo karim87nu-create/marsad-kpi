@@ -57,6 +57,8 @@ test('linked KPIs: conversion, FCR, answer wait, missed calls one could have tak
     assert.equal(p.team.hotlineOrders, 1, 'one hotline order in the book this period (Karim 12-30)');
     assert.equal(p.team.converted, 1, 'one call turned into a hotline order');
     assert.equal(p.team.wentPlatform, 0, 'nobody went to the app instead this time');
+    assert.equal(p.daily.length, 1, 'a per-day conversion series (Karim 12-30)');
+    assert.equal(p.daily[0].day, day); assert.equal(p.daily[0].answered, 2); assert.equal(p.daily[0].converted, 1); assert.equal(p.daily[0].conversionPct, 50);
     // In the KPI page.
     const k = (await admin('GET', '/api/kpi?from=' + day + '&to=' + day)).body;
     assert.equal(k.targets.conversionPct.min, 40);
