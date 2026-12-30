@@ -7,7 +7,7 @@ import { RULES, addDays, dayWindow, businessDay, cairoParts, iso } from './time.
 import { TUNE } from './tune.js';
 import { memo } from './memo.js';
 
-const V = 'v1', BUDGET_MS = 12000, WARM_DAYS = 93, MAX_DAYS = 93;
+const V = 'v2', BUDGET_MS = 12000, WARM_DAYS = 93, MAX_DAYS = 93;
 // The next day's calls decide «called again within 24 hours», and its log is still being read until it is over.
 const SETTLE_MS = 27 * 3600000;
 const daysOf = (from, to) => { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; };

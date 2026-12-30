@@ -103,6 +103,21 @@ window.MarsadKpi = function MarsadKpi(ctx) {
       kpi('مبيعات ضايعة (فائتة وماطلبش)', T.lost != null ? num(T.lost) + ' عميل' : '—', T.lost ? 'bad' : 'info', T.lostValue ? 'حوالي ' + money(T.lostValue) : ''));
     if (T.linkedDays === 0) $('kpiTeamCards').append(h('p', { className: 'muted', textContent: 'ربط المكالمات بالأوردرات بيبدأ من أول يوم يبعت فيه جهاز الكاشير أرقام الأوردرات (بعد تحديث المرصد).' }));
     $('kpiTeamNote').textContent = T.complete === false ? 'سجل أرابيكس للفترة دي مش كامل، أرقام الكول سنتر ممكن تتغير.' : '';
+    // Karim 12-30: the conversion story — how many answered calls turned into a hotline order, and where the rest went.
+    (() => {
+      const box = $('kpiConvBreak'); if (!box) return;
+      if (T.answered == null || T.converted == null) { box.replaceChildren(); return; }
+      const wentApp = T.wentPlatform || 0, hotNoCall = Math.max(0, (T.hotlineOrders || 0) - T.converted);
+      const noOrder = Math.max(0, T.answered - T.converted - wentApp);
+      const line = (label, n, note, cls) => h('li', { className: cls || '' }, h('b', {}, num(n)), ' ' + label, note ? h('small', { className: 'muted', textContent: ' — ' + note }) : '');
+      box.replaceChildren(
+        h('p', { className: 'note' }, 'التحويل في الفترة: ', h('b', {}, num(T.converted)), ' أوردر هوت لاين من ', h('b', {}, num(T.answered)), ' مكالمة اترد عليها = ', h('b', {}, num(T.conversionPct, '%'))),
+        h('ul', { className: 'plain' },
+          line('بقت أوردر هوت لاين', T.converted, 'المكالمة ولّعت أوردر تليفوني خلال 30 دقيقة'),
+          line('العميل طلب من الأبلكيشن', wentApp, 'طلبات/الموقع — مش خسارة، بس مش بتتحسب تحويل تليفوني'),
+          line('أوردر هوت لاين من غير مكالمة مربوطة', hotNoCall, 'مطابقة ضايعة: وقفة قارئ، تسجيل متأخر، أو رقم مختلف — من عندنا'),
+          line('مكالمة خلصت من غير أوردر', noOrder, 'استفسار/شكوى/متابعة أو العميل ماطلبش')));
+    })();
 
     empCols = [
       { title: 'الموظف', get: e => e.name },

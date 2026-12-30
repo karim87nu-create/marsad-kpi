@@ -139,7 +139,7 @@ function setup(app) {
     const usedOrders = new Set();
     // The call center's own orders: hotline delivery (pickup by phone is «Delivery» on Apex too), not the branches' counter.
     const hotline = book.filter(o => o.ph);
-    let teamConverted = 0, teamRevenue = 0, teamRepeat = 0, teamAnswered = 0, teamOrderCalls = 0;
+    let teamConverted = 0, teamRevenue = 0, teamRepeat = 0, teamAnswered = 0, teamOrderCalls = 0, teamWentPlatform = 0;
     const callList = [];
     for (const c of answered) {
       const e = E(c.employeeId); e.answered++; teamAnswered++;
@@ -155,7 +155,7 @@ function setup(app) {
       if (k) {
         const o = forOrder && hotline.find(o => !usedOrders.has(o.no) && o.ph === k && o.at >= start - 2 * 60000 && o.at <= end + CONVERT_MS);
         if (o) { usedOrders.add(o.no); e.converted++; e.revenue += o.amount; teamConverted++; teamRevenue += o.amount; if (o.fixed) flags.push('fixed'); }
-        else if (forOrder && (plat.get(k) || []).some(t => t >= start && t <= end + 2 * 3600000)) flags.push('wentToPlatform');
+        else if (forOrder && (plat.get(k) || []).some(t => t >= start && t <= end + 2 * 3600000)) { flags.push('wentToPlatform'); teamWentPlatform++; }
         const again = allRecords.some(r => r.startMs != null && r.startMs > end + 60000 && r.startMs <= end + REPEAT_MS && phKey(r.phone) === k);
         if (again) { e.repeat++; teamRepeat++; flags.push('repeat'); }
         const rec = (recKey.get(k) || []).find(r => r.startMs != null && Math.abs(r.startMs + (r.waitSeconds || 0) * 1000 - start) <= 120000);
@@ -225,6 +225,7 @@ function setup(app) {
     }
     // A shift still running counts only up to now.
     return { day, employees: per, staff: book.staff || [], calls: callList, team: { answered: teamAnswered, orderCalls: teamOrderCalls, converted: teamConverted, revenue: teamRevenue, repeat: teamRepeat, missedCounted, missedOwned, lost,
+      wentPlatform: teamWentPlatform, hotlineOrders: hotline.length,
       avgHotline: hotline.length ? hotline.reduce((n, o) => n + o.amount, 0) / hotline.length : null, linked: book.length > 0 || (book.staff || []).length > 0 } };
   }
 
@@ -241,12 +242,12 @@ function setup(app) {
     // 12-29: finished days come from their kept totals (day-sums.js). The orders each one entered are linked by today's names, so a new link needs no rebuild.
     const parts = (await app.daySums(from, to, now)).map(d => d.core.perf);
     const names = new Map((await db.prepare('SELECT apex_name, employee_id FROM apex_names').all()).map(r => [r.apex_name, r.employee_id]));
-    const by = new Map(), team = { answered: 0, orderCalls: 0, converted: 0, revenue: 0, repeat: 0, missedCounted: 0, missedOwned: 0, lost: 0, lostValue: 0, linkedDays: 0 };
+    const by = new Map(), team = { answered: 0, orderCalls: 0, converted: 0, revenue: 0, repeat: 0, missedCounted: 0, missedOwned: 0, lost: 0, lostValue: 0, wentPlatform: 0, hotlineOrders: 0, linkedDays: 0 };
     const of = id => by.get(id) || by.set(id, { ...zero(id) }).get(id);
     for (const p of parts) {
       for (const e of p.employees) { const o = of(e.employeeId); for (const k of Object.keys(e)) if (k !== 'employeeId') o[k] += e[k]; }
       for (const u of p.staff) { const id = names.get(u.user); if (id) of(id).entered += u.orders; }
-      for (const k of ['answered', 'orderCalls', 'converted', 'revenue', 'repeat', 'missedCounted', 'missedOwned', 'lost']) team[k] += p.team[k];
+      for (const k of ['answered', 'orderCalls', 'converted', 'revenue', 'repeat', 'missedCounted', 'missedOwned', 'lost', 'wentPlatform', 'hotlineOrders']) team[k] += p.team[k] || 0;
       if (p.team.avgHotline) team.lostValue += p.team.lost * p.team.avgHotline;
       if (p.team.linked) team.linkedDays++;
     }
@@ -257,7 +258,7 @@ function setup(app) {
       rosterDays: e.rosterDays, absentDays: e.absentDays, punchDays: e.punchDays, lateDays: e.lateDays, lateMinutes: e.lateMinutes, earlyMinutes: e.earlyMinutes,
       adherencePct: e.shiftSeconds ? r1(Math.min(100, e.workedInShift / e.shiftSeconds * 100)) : null }));
     return { days: parts.length, team: { conversionPct: pct(team.converted, base(team)), convBase: base(team), answered: team.answered, orderCalls: team.orderCalls, converted: team.converted, revenue: Math.round(team.revenue), fcrPct: team.answered ? r1(100 - team.repeat / team.answered * 100) : null,
-      missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), linkedDays: team.linkedDays }, employees };
+      missedCounted: team.missedCounted, missedOwned: team.missedOwned, lost: team.lost, lostValue: Math.round(team.lostValue), wentPlatform: team.wentPlatform, hotlineOrders: team.hotlineOrders, linkedDays: team.linkedDays }, employees };
   };
 }
 
