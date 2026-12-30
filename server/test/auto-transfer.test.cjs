@@ -22,7 +22,7 @@ test('catch-net: an order that went out with no Apex write and no job is a silen
   assert.equal(L(), true, 'out + no apex + no job = lost');
   assert.equal(L({ out: false }), false, 'still in the branch is not lost yet');
   assert.equal(L({ apex: { no: 5 } }), false, 'registered on Apex');
-  assert.equal(L({ done: true }), false, 'a closed order');
+  assert.equal(L({ done: true }), true, 'the queue marks every order that went out as done: still lost');
   assert.equal(L({ status: 'CANCELLED' }), false, 'a cancellation is not a lost sale');
   assert.equal(L({ status: 'REJECTED' }), false);
   for (const st of ['auto_pending', 'auto_sending', 'auto_retry_pending', 'auto_done', 'entered', 'claimed', 'auto_failed'])
@@ -132,6 +132,41 @@ test('transfer report counts one order per reason and shows each unclear add-on'
     reasons: 'عدد إضافة مش واضح: ممبار · عدد إضافة مش واضح: ورق عنب' }]);
   assert.equal(r.reasons[0].orders, 1);
   assert.deepEqual(r.reasons[0].details, [{ name: 'ممبار', n: 1 }, { name: 'ورق عنب', n: 1 }]);
+});
+
+test('catch-net through the real queue: told once, also after a waiting alert, never while Apex is not read, never for one on Apex', async () => {
+  const t0 = cairoToUtc(2026, 10, 22, 20, 0, 0), at = m => new Date(t0 + m * 60000).toISOString();
+  const t = await start({ at: t0 + 10 * 60000 });
+  try {
+    const admin = await t.admin();
+    await t.employee(admin, { name: 'سارة', code: 'E1', pin: '1111' });
+    const sara = (await t.call('POST', '/api/transfer/login', { body: { pin: '1111' } })).body.token;
+    const tick = async () => { t.advance(61000); await t.call('GET', '/api/transfer/queue?day=2026-10-22', { headers: { 'x-transfer-session': sara } }); return t.app.autoTransfer.tick(t.app.now(), { force: true }); };
+    const { token } = (await admin('POST', '/api/talabat/token')).body, store = 'الدهان، التجمع الخامس - البنفسج';
+    const push = orders => t.call('POST', '/api/talabat/push', { headers: { 'x-talabat-token': token }, body: { orders, codes: orders.map(o => ({ id: o.id, code: o.code, store })) } });
+    const okey = (await admin('POST', '/api/orders/token')).body.token;
+    const apexRead = () => t.call('POST', '/api/orders/push', { headers: { 'x-orders-token': okey }, body: { v: 1, day: '2026-10-22', online: [], locations: [{ no: 218, name: 'التجمع الخامس', branch: 1, service: 20 }] } });
+    const order = (id, code, status) => ({ id, code, store, status, placedAt: at(0), acceptedAt: at(0), total: 229 });
+    await admin('POST', '/api/apex-writer', { action: 'mode', mode: 'test' });
+    await admin('POST', '/api/auto-transfer', { mode: 'on', confirm: 'ON' });
+    await apexRead();
+    // 71 went out unseen; 72 waits and is told as waiting, then goes out; 73 was written by the writer; 74 cancelled.
+    await push([order('3977900071', '71', 'COMPLETED'), order('3977900072', '72', 'ACCEPTED'), order('3977900073', '73', 'COMPLETED'), order('3977900074', '74', 'CANCELLED')]);
+    t.app.db.raw.prepare("INSERT INTO transfer_jobs (source, ref, day, state, employee_name, at, result) VALUES ('talabat', '3977900073', '2026-10-22', 'auto_done', 'المرصد آلي', ?, ?)").run(t0, JSON.stringify({ orderNo: 701631 }));
+    const lost = () => t.app.db.raw.prepare("SELECT key, text, target FROM telegram_log WHERE kind = 'autoLost' ORDER BY key").all();
+    // Apex not read for 5 minutes: nothing is called lost.
+    t.advance(10 * 60000);
+    await tick(); assert.equal(lost().length, 0, 'Apex is not being read');
+    await apexRead();
+    await tick(); await tick();
+    assert.deepEqual(lost().map(x => x.key), ['lost:talabat:3977900071'], JSON.stringify(lost()));
+    assert.equal(lost()[0].target, 'online'); assert.match(lost()[0].text, /#71/);
+    t.app.db.raw.prepare("INSERT INTO auto_transfer_log (source, ref, day, code, decision, reasons, at, first_at, alerted) VALUES ('talabat','3977900072','2026-10-22','72','wait','مستني قراءة بطاقة العميل من Apex',?,?,1) ON CONFLICT(source, ref) DO UPDATE SET alerted = 1").run(t0, t0);
+    await push([order('3977900072', '72', 'COMPLETED')]); await apexRead();
+    await tick(); await tick();
+    assert.deepEqual(lost().map(x => x.key), ['lost:talabat:3977900071', 'lost:talabat:3977900072']);
+    assert.equal((await admin('GET', '/api/auto-transfer?day=2026-10-22')).body.totals.lost, 2);
+  } finally { await t.close(); }
 });
 
 test('auto transfer: trial only records, on sends as «المرصد آلي», a waiting order is told to the call center once', async () => {

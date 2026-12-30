@@ -41,9 +41,12 @@ const CARD_QUIET_MS = 10 * 60000;
 // (decide() returns null for an out order, and the 10-minute «not entered» alert did not catch it). The catch-net below flags it.
 const HANDLED_JOB = new Set(['auto_pending', 'auto_sending', 'auto_retry_pending', 'auto_done', 'entered', 'claimed', 'auto_failed']);
 const LOST_GRACE_MS = 5 * 60000;   // give the matcher/hand entry time first, so a just-entered order is not flagged
+// Read from Apex in the last 5 minutes: with the monitor stopped, an order entered by hand is not seen yet and must not be called lost.
+const APEX_FRESH_MS = 5 * 60000;
 // An order that left the branch but is on Apex nowhere and has no job: a sale written nowhere. `job` is its transfer_jobs row or undefined.
+// `done` is not looked at: the queue marks every order that went out as done (12-30: #5412, #5475 were never flagged because of it).
 export function lostOut(o, job, now) {
-  return !!(o && o.out && !o.apex && !o.done
+  return !!(o && o.out && !o.apex
     && !/cancel|reject|refund/i.test(String(o.status || ''))
     && !(job && HANDLED_JOB.has(job.state))
     && now - Date.parse(o.at || now) > LOST_GRACE_MS);
@@ -383,7 +386,7 @@ function setup(app) {
       // writer wait too long, keep accepting jobs so the cashier can finish them when it reconnects.
       const writerStuck = jobRows.some(j => ['auto_pending', 'auto_sending'].includes(j.state) && now - j.at >= TUNE.writerStuckMin * 60000);
       const out = [];
-      let lostRules;
+      let lostRules, apexFresh;
       for (const o of q.orders || []) {
         const k = o.source + ':' + o.ref, prev = seen.get(k);
         if (cardsReady && !cardsReady.has(k)) continue;
@@ -402,23 +405,23 @@ function setup(app) {
         const d = decide(o, x);
         if (!d) {
           // Catch-net: the order left the branch (خرج) but was never written to Apex and has no job — a silent loss. Flag it once.
-          if (m === 'on' && lostOut(o, currentJob, now)) {
-            if (!prev || prev.decision !== 'lost')
-              await db.prepare(`INSERT INTO auto_transfer_log (source, ref, day, code, decision, reasons, at, first_at, alerted) VALUES (?,?,?,?,'lost','',?,?,0)
-                ON CONFLICT(source, ref) DO UPDATE SET decision = 'lost', at = excluded.at, code = excluded.code`)
-                .run(o.source, String(o.ref), day, o.code || null, now, prev?.first_at || now);
-            if (!prev?.alerted) {
-              if (lostRules === undefined) lostRules = parseJson((await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null))?.rules, {});
-              if (lostRules.autoLost !== false) {
-                const order = (o.source === 'talabat' ? 'طلبات' : 'الموقع') + ' #' + (o.code || o.ref) + (BRANCH_NAME[o.apexBranch] ? ' — فرع ' + BRANCH_NAME[o.apexBranch] : '');
-                const total = o.total ?? o.target;
-                const items = (o.items || []).map(i => (i.qty || 1) + '× ' + (i.name || '')).filter(Boolean).slice(0, 6).join('، ');
-                const text = '🔴 التحويل الآلي | أوردر خرج ومااتسجلش على Apex — سجّله بإيد فورًا\n' + order
-                  + (total != null ? '\n' + total + ' ج' : '') + (items ? '\n' + items : '');
-                await db.prepare("INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES (?, 'autoLost', NULL, ?, ?, NULL, 'online')").run('lost:' + k, text, now);
-              }
-              await db.prepare('UPDATE auto_transfer_log SET alerted = 1 WHERE source = ? AND ref = ?').run(o.source, String(o.ref));
+          if (m === 'on' && !(prev?.decision === 'lost' && prev.alerted) && lostOut(o, currentJob, now)) {
+            if (apexFresh === undefined) { const seen = app.ordersSeen ? await app.ordersSeen() : null; apexFresh = !!seen && now - seen < APEX_FRESH_MS; }
+            if (!apexFresh) continue;
+            await db.prepare(`INSERT INTO auto_transfer_log (source, ref, day, code, decision, reasons, at, first_at, alerted) VALUES (?,?,?,?,'lost','',?,?,0)
+              ON CONFLICT(source, ref) DO UPDATE SET decision = 'lost', at = excluded.at, code = excluded.code`)
+              .run(o.source, String(o.ref), day, o.code || null, now, prev?.first_at || now);
+            // Told even when it was already told as waiting: leaving without Apex is another, worse message (once: the key is per order).
+            if (lostRules === undefined) lostRules = parseJson((await db.prepare('SELECT rules FROM telegram_config WHERE id = 1').get().catch(() => null))?.rules, {});
+            if (lostRules.autoLost !== false) {
+              const order = (o.source === 'talabat' ? 'طلبات' : 'الموقع') + ' #' + (o.code || o.ref) + (BRANCH_NAME[o.apexBranch] ? ' — فرع ' + BRANCH_NAME[o.apexBranch] : '');
+              const total = o.total ?? o.target;
+              const items = (o.items || []).map(i => (i.qty || 1) + '× ' + (i.name || '')).filter(Boolean).slice(0, 6).join('، ');
+              const text = '🔴 التحويل الآلي | أوردر خرج ومالوش تسجيل ظاهر على Apex — دوّر عليه على Apex، ولو مش موجود سجّله بإيد\n' + order
+                + (total != null ? '\n' + total + ' ج' : '') + (items ? '\n' + items : '');
+              await db.prepare("INSERT OR IGNORE INTO telegram_log (key, kind, employee_id, text, created_at, sent_at, target) VALUES (?, 'autoLost', NULL, ?, ?, NULL, 'online')").run('lost:' + k, text, now);
             }
+            await db.prepare('UPDATE auto_transfer_log SET alerted = 1 WHERE source = ? AND ref = ?').run(o.source, String(o.ref));
           }
           continue;
         }
