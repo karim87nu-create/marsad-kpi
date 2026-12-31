@@ -26,7 +26,8 @@ test('live API clears confirmed waits and rings when source data is stale or fut
   const read=now=>routes.get('/api/live')({now});
   let d=await read(at+11000);assert.equal(d.queue.waiting.length,1);assert.equal(d.ringing[0].employeeId,1);
   employees[1].state='ready';d=await read(at+11000);assert.equal(d.ringing[0].employeeId,null);
-  for(const t of [at+12000,at-1]){d=await read(t);assert.equal(d.queue.stale,true);assert.equal(d.queue.waiting.length,0);assert.equal(d.queue.uncertain.length,1);assert.equal(d.ringing.length,0);}
+  for (const t of [at-1000, at-5000]) {d=await read(t);assert.equal(d.queue.stale,false);assert.equal(d.queue.waiting.length,1);assert.equal(d.ringing[0].ext,'4344');}
+  for(const t of [at+12000,at-5001]){d=await read(t);assert.equal(d.queue.stale,true);assert.equal(d.queue.waiting.length,0);assert.equal(d.queue.uncertain.length,1);assert.equal(d.ringing.length,0);}
 });
 test('live cards match full caller number, no global single-wait fallback or duplicate caller inference',()=>{
   const s=fs.readFileSync(path.join(__dirname,'../../sites/public/admin/now-arc.js'),'utf8');
@@ -54,4 +55,15 @@ test('actual local /api/pulse and /api/live route return time-valid ring owner a
     const recorded=p.body.ringEvidence.flatMap(x=>x||[]);assert.equal(recorded.length,1);assert.equal(recorded[0].employeeId,e.id);assert.equal(recorded[0].phone,'01000001111');
     assert.equal(p.body.people.find(x=>x.employeeId===e.id).extensions.length,30);
   } finally {await t.close();}
+});
+
+test('browser accepts only the ingestion clock-skew tolerance and clamps age for display',()=>{
+  const s=fs.readFileSync(path.join(__dirname,'../../sites/public/admin/app.js'),'utf8');
+  const line=s.split('\n').find(l=>l.includes('const q = state.queue, rawAge'));
+  const fn=new Function('state','serverNow','stale',line+';return {qAge,qFresh};');
+  const state={queue:{observedAt:iso(at),stale:false,freshForSeconds:12}};
+  for(const t of [at-1000,at-5000]) assert.deepEqual(fn(state,()=>t,false),{qAge:0,qFresh:true});
+  assert.deepEqual(fn(state,()=>at-5001,false),{qAge:null,qFresh:false});
+  assert.deepEqual(fn(state,()=>at+12000,false),{qAge:12,qFresh:false});
+  assert.deepEqual(fn(state,()=>at+1000,true),{qAge:1,qFresh:false});
 });

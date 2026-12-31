@@ -1,7 +1,7 @@
 // Ring evidence is observed, not inferred from whoever holds a shared extension now.
-const FRESH_MS = 12000;
+const FRESH_MS = 12000, CLOCK_SKEW_MS = 5000; // same accepted future tolerance as history ingestion
 function freshSnapshot(at, now) {
-  return Number.isFinite(at) && now >= at && now - at < FRESH_MS;
+  return Number.isFinite(at) && at <= now + CLOCK_SKEW_MS && now - at < FRESH_MS;
 }
 function replayRings(samples, states, people, from, step, count) {
   const spans = new Map(), ring = Array(count).fill(null), evidence = Array.from({length: count}, () => new Map());

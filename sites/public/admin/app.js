@@ -230,7 +230,7 @@
     $('view-now').classList.toggle('stale', stale);
     const now = stale ? (state.liveAt || Date.now()) + offset : serverNow(), people = d.employees.map(p => ({ ...p, s: ['unknown', 'disconnected'].includes(p.state) ? 'unknown' : p.state, elapsed: p.since ? (now - Date.parse(p.since)) / 1000 : null }));
     const count = s => people.filter(p => p.s === s).length;
-    const q = state.queue, qAge = q ? (serverNow() - Date.parse(q.observedAt)) / 1000 : null, qFresh = q && !stale && !q.stale && qAge >= 0 && qAge < (q.freshForSeconds || 12);
+    const q = state.queue, rawAge = q ? (serverNow() - Date.parse(q.observedAt)) / 1000 : null, qAge = rawAge != null && rawAge >= -5 ? Math.max(0, rawAge) : null, qFresh = q && !stale && !q.stale && qAge != null && qAge < (q.freshForSeconds || 12);
     const waiting = qFresh ? q.waiting : [], uncertain = qFresh ? q.uncertain || [] : [];
     if (!arc && window.MarsadArc) { arc = window.MarsadArc({ api, QUEUE, OUT, WHY, hm: hmNow, hms, canWrite, waitNow }); $('nowArc').replaceChildren(arc.root); }
     if (arc) arc.update(d, now, stale ? null : qAge);
