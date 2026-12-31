@@ -132,7 +132,7 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
     for (const b of w.document.querySelectorAll('[data-exp]')) { const n = files.length; b.click(); await until(() => files.length > n, b.textContent); }
     assert.equal(files.length, 8);
     assert.equal(JSON.stringify(files.map(f => f.sheets.map(x => x.name))), JSON.stringify([['التقرير', 'كل يوم'], ['إجمالي الفترة', '2026-11-14', '2026-11-15'], ['النسبه'], ['المتابعة اليومية'],
-      ['تحليل الأسباب', 'تفاصيل الإلغاءات', 'نسبه الالغاءات', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['الملخص', 'على المطعم', 'التفاصيل'], ['طلبات', 'الموقع'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
+      ['تحليل الأسباب', 'تفاصيل الإلغاءات', 'نسبه الالغاءات', 'وقت غلق طلبات والتقييم', 'الكومنتات والشكاوي', 'اجمالي'], ['الملخص', 'على المطعم', 'التفاصيل'], ['طلبات', 'الموقع', 'الشكاوى', 'التقييمات'], ['تقييم QA', 'المعايير', 'النسبه', 'Dashboard']]), 'each file with the team\'s own sheets');
     const cc = files[0].sheets[0].rows;
     assert.equal(cc[3][1].v, DAYS['2026-11-14'].full.totals.kinds.Hotline + DAYS['2026-11-15'].full.totals.kinds.Hotline, 'the Hotline orders of the two days');
     const aggregate = Object.values(DAYS).map(d => d.report);
@@ -175,6 +175,13 @@ test('admin «التقارير Excel»: the eight files of a period, right to le
     const website = files.find(f => /خدمة العملاء/.test(f.name)).sheets[1].rows;
     assert.ok(website.some(r => r[4] === '10001' && r[2] === 2), 'matching numeric ID retains the website rating');
     assert.match(cs[1][1].f, /^COUNTIFS\(/, 'counted by a formula from the list');
+    const fullCs = files.find(f => /خدمة العملاء/.test(f.name)).sheets;
+    assert.equal(fullCs[2].rows.length, 2, 'only manual complaint records in the complaint detail');
+    assert.equal(fullCs[2].rows[1][6], 'الأكل بارد');
+    const completeRatings = fullCs[3].rows.slice(1);
+    assert.equal(completeRatings.length, 4, 'both sources + unmatched manual ratings; matched follow-up is not counted again');
+    assert.equal(completeRatings.filter(r => r[1] === 'طلبات' && r[5] === '10001').length, 1);
+    assert.ok(completeRatings.some(r => r[1] === 'الموقع' && r[6] === 5), 'positive rating included');
     if (process.env.REPORT_OUT) for (const f of files) fs.writeFileSync(path.join(process.env.REPORT_OUT, f.name + '.xlsx'), Buffer.from(await f.blob.arrayBuffer()));
   } finally { dom?.window.close(); await t.close(); }
 });
