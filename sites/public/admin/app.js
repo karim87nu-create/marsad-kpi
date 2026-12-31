@@ -900,11 +900,11 @@
     const turn = ++apexInventoryTurn, open = $('apexDeviceInventoryOpen'), host = $('apexDeviceInventoryHost');
     open.disabled = true;
     try {
-      const m = await import(new URL('apex-device-inventory.js?v=1', BASE).href);
+      const m = await import(new URL('apex-device-inventory.js?v=2', BASE).href);
       if (turn !== apexInventoryTurn || !isAdmin() || state.view !== 'system') return;
       host.hidden = false;
       apexDeviceInventory?.destroy();
-      apexDeviceInventory = m.mountApexDeviceInventory(host, { isAdmin, watchParts: apexDeviceWatch });
+      apexDeviceInventory = m.mountApexDeviceInventory(host, { isAdmin, api, watchParts: apexDeviceWatch });
       host.scrollIntoView({ block: 'nearest' });
     } catch { if (turn === apexInventoryTurn && isAdmin() && state.view === 'system') { host.hidden = false; host.textContent = 'تعذر فتح شاشة المراجعة المحلية، صفحة حالة النظام لم تتغير.'; } }
     finally { if (turn === apexInventoryTurn) open.disabled = false; }

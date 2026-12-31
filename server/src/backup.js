@@ -16,7 +16,7 @@ function setup(app) {
     if (!hash || !given || sha256(given) !== hash) fail(401, 'مفتاح مرصد الأوردرات غير صحيح');
   };
   const tables = async () => (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' ORDER BY name").all())
-    .map(r => r.name).filter(n => !SECRET.test(n) && n !== 'day_sums');   // worked out again from the other tables
+    .map(r => r.name).filter(n => !SECRET.test(n) && n !== 'day_sums' && !n.startsWith('apex_branch_'));   // worked out again from the other tables
   app.route('POST', '/api/backup', async ctx => {
     await auth(ctx);
     const list = await tables();

@@ -6,7 +6,8 @@ import { hashPassword, verifyPassword, sha256 } from './security.js';
 import { parseJson } from './order-match.js';
 
 const PAGE = 1000;
-const SKIP = /^(sqlite_|_cf_|d1_)/;
+// Device authorization is never silently copied/restored by legacy migration.
+const SKIP = /^(sqlite_|_cf_|d1_|apex_branch_)/;
 
 function setup(app) {
   const { db, fail } = app;

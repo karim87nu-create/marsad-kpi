@@ -13,7 +13,14 @@ test('phase-0 panel through exact admin entry scripts and actual in-memory API (
  function startDOM(token){
    const d=new JSDOM(fs.readFileSync(path.join(htmlRoot,'index.html'),'utf8'),{url:'http://localhost/admin/#system',runScripts:'outside-only',pretendToBeVisual:true});
    const w=d.window,context=d.getInternalVMContext(),modules=new Map();w.sessionStorage.setItem('marsadAdminToken',token);w.MARSAD_API=t.base;
-   w.fetch=(url,opts={})=>{requests.push({path:new URL(url).pathname,method:opts.method||'GET'});return fetch(url,opts);};
+   const timers=new Set(),pending=new Set(),nativeInterval=w.setInterval.bind(w);
+   w.setInterval=(...args)=>{const id=nativeInterval(...args);timers.add(id);return id;};
+   w.fetch=(url,opts={})=>{
+     requests.push({path:new URL(url).pathname,method:opts.method||'GET'});
+     const r=(async()=>{const response=await fetch(url,opts);const payload=await response.text();return new Response(payload,{status:response.status,headers:response.headers});})();
+     pending.add(r);r.finally(()=>pending.delete(r)).catch(()=>{});return r;
+   };
+   d.cleanup=async()=>{for(const id of timers)w.clearInterval(id);for(let i=0;i<10&&pending.size;i++){await Promise.allSettled([...pending]);await tick(10);}await tick(100);w.close();};
    w.eval('window.structuredClone = x => JSON.parse(JSON.stringify(x));'); w.confirm=()=>false;w.alert=()=>{};w.HTMLElement.prototype.scrollIntoView=function(){};
    async function resolveModule(specifier,parent){
      const u=new URL(specifier,parent||'http://localhost/admin/');
@@ -46,11 +53,32 @@ test('phase-0 panel through exact admin entry scripts and actual in-memory API (
  assert.equal(host.querySelectorAll('img').length,0);assert.match(host.textContent,/fixture-central/);
  assert.equal(requests.filter(r=>r.path==='/api/system/watch').length,1);
  assert.equal(requests.filter(r=>r.method!=='GET').length,before);
+ assert.equal(requests.filter(r=>r.path==='/api/system/branch-devices').length,0);
+ // The registry is only read when the administrator explicitly opens it.
+ t.app.db.raw.exec(fs.readFileSync(path.resolve(__dirname,'../../deployment/apex/branch-connector/001_registry_candidate.sql'),'utf8'));
+ const findButton=text=>[...host.querySelectorAll('button')].find(x=>x.textContent===text);
+ findButton('ربط أجهزة الفروع للقراءة فقط').click();
+ await until(()=>host.textContent.includes('لم يصدر رمز ربط'));
+ const hname=host.querySelector('input[aria-label="اسم جهاز سيرفر SQL"]');hname.value='fixture-actual-host';
+ findButton('إصدار رمز ربط لمرة واحدة').click();
+ await until(()=>host.querySelector('code')&&host.textContent.includes('الرمز صادر'));
+ const code=host.querySelector('code').textContent;assert.match(code,/^[a-f0-9]{64}$/);
+ const crypto=require('node:crypto'),{privateKey,publicKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048,publicExponent:65537});
+ const branchProbe={...fixture,deviceId:'branch-device',deviceRole:'branch',branchNo:1,observedCounterBranchNo:1,readBranches:[1],branchReadEvidence:[{branchNo:1,day,matchingRowObserved:true}],observedAt:t.clock.now};
+ const payload=JSON.stringify({type:'enroll',deviceId:'branch-device',branchNo:1,host:'fixture-actual-host',code,publicN:publicKey.export({format:'jwk'}).n,at:t.clock.now,probe:branchProbe});
+ const response=await t.call('POST','/api/branch-connector/enroll',{body:{payload,signature:crypto.sign('sha256',Buffer.from(payload),privateKey).toString('base64url')}});
+ assert.equal(response.status,200);
+ findButton('تحديث حالة الربط').click();await until(()=>host.textContent.includes('ينتظر اعتماد القراءة'));assert.equal(host.querySelector('code'),null);
+ const hash=host.querySelector('input[placeholder="DbIdentityHash من التقرير المستقل"]'), schema=host.querySelector('input[placeholder="SchemaFingerprint من التقرير المستقل"]');
+ findButton('اعتماد القراءة').click();assert.match(host.textContent,/لازم تطابق/);
+ hash.value=branchProbe.dbIdentityHash;schema.value=branchProbe.schemaFingerprint;host.querySelector('input[type="checkbox"]').checked=true;
+ findButton('اعتماد القراءة').click();await until(()=>host.textContent.includes('متصل للقراءة فقط'));
+ assert.equal((await admin('GET','/api/system/branch-devices')).body.devices[0].connectedReadOnly,true);
  $('logout').click();await until(()=>$('app').hidden);assert.equal(host.innerHTML,'');
  restrictedDom=startDOM(viewer);const rw=restrictedDom.window;
  for(let i=0;i<200&&rw.document.getElementById('app').hidden;i++)await tick(10);
  assert.equal(rw.document.getElementById('app').hidden,false);
  assert.equal(rw.document.getElementById('apexDeviceInventoryPanel').hidden,true);
  await tick(600);
- }finally{await tick(600);dom?.window.close();restrictedDom?.window.close();await tick(100);await t.close();}
+ }finally{await dom?.cleanup();await restrictedDom?.cleanup();await t.close();}
 });

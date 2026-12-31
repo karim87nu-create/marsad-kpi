@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken, sha256 } from '
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2026-12-31.8';
+const BUILD = '2026-12-31.9';
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -128,7 +128,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     let response, busyDatabase = false;
     try {
       await app.init();
-      for (const fn of beforeRequest) await fn(now(), request);
+      if (!route.options.isolated) for (const fn of beforeRequest) await fn(now(), request);
       const raw = request.method === 'GET' || route.options.stream ? new Uint8Array(0) : await readBody(request, route.options.limit || 256 * 1024);
       const type = String(request.headers.get('content-type') || '');
       let body = {};
@@ -179,7 +179,7 @@ function createApp({ db, config: input = {}, now = () => Date.now() }) {
     const heavy = config.lightBackground && /^\/api\/(orders\/push|apex-stock|migrate\/|archive\/|backup|talabat\/push|history)/.test(url.pathname);
     const reportRead = request.method === 'GET' &&
       /^\/api\/(?:firefox\/updates$|admin\/extension-rollout$|reports\/|orders\/period$|kpi$|auto-transfer\/report$)/.test(url.pathname);
-    if (!config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { if (!fn.urgent && db.underPressure?.()) continue; try {   // 12-26: under pressure only the transfer's own work goes on; the rest waits 15 s
+    if (!route.options.isolated && !config.shadow && !heavy && !reportRead && !busyDatabase) for (const fn of afterRequest) { if (!fn.urgent && db.underPressure?.()) continue; try {   // 12-26: under pressure only the transfer's own work goes on; the rest waits 15 s
         const p = fn(now(), request.method, url.pathname); if (p) waitUntil(Promise.resolve(p)); } catch {} }
     return response;
   };
