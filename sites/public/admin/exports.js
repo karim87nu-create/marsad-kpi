@@ -171,7 +171,7 @@ window.MarsadExports = function MarsadExports(ctx) {
   const reasonOf = t => { const s = String(t || ''); return /[اٱإأ]نسكاب/.test(s) ? REASONS[7] : /رفض|مرفوض|reject/i.test(s) ? REASONS[0] : /تأخ|تاخ|late|delay/i.test(s) ? REASONS[1] : /خطأ|خطا|خاطئ|غلط|(?:صنف|أوردر|اوردر|طلب) ناقص|wrong|missing/i.test(s) ? REASONS[2] : /متوفر|غير متاح|نواقص|نفذ|unavailable|out of stock/i.test(s) ? REASONS[3]
     : /العميل|customer/i.test(s) ? REASONS[4] : /دفع|payment|فيزا/i.test(s) ? REASONS[5] : /تقن|system|سيستم/i.test(s) ? REASONS[6] : /جود|quality|بارد/i.test(s) ? REASONS[7] : REASONS[8]; };
   async function cancels() {
-    const range = '?from=' + state.day + '&to=' + state.to;
+    const from = state.day, to = state.to, filename = 'الالغاءات ' + fileLabel(), range = '?from=' + from + '&to=' + to;
     const [platforms, cs] = await Promise.all([api('/api/reports/platform-cancels' + range, { timeout: 120000 }), api('/api/cs' + range)]);
     const list = platforms.days;
     const H = v => ({ v, s: 'head', b: true }), DT = q('تفاصيل الإلغاءات'), RT = q('نسبه الالغاءات'), CL = q('وقت غلق طلبات والتقييم'), CM = q('الكومنتات والشكاوي'), C = X().col;
@@ -189,14 +189,14 @@ window.MarsadExports = function MarsadExports(ctx) {
     const T1 = (v, more) => ({ v, s: 'navy', b: true, big: true, ...more }), HB = v => ({ v, s: 'azure', b: true }), HR = v => ({ v, s: 'rust', b: true }), HM = v => ({ v, s: 'mint', b: true });
     // A missing Apex branch/day is not a zero. Keep the denominator cell empty until the whole period is covered.
     const expected = new Set();
-    for (let d = Date.parse(state.day + 'T00:00:00Z'); d <= Date.parse(state.to + 'T00:00:00Z'); d += 864e5) expected.add(new Date(d).toISOString().slice(0, 10));
+    for (let d = Date.parse(from + 'T00:00:00Z'); d <= Date.parse(to + 'T00:00:00Z'); d += 864e5) expected.add(new Date(d).toISOString().slice(0, 10));
     const pct = (n, o) => o == null ? null : o > 0 ? n / o : 0;   // no Apex reading → empty; Apex says no orders → 0 (Karim 12-16, like his file)
     const RATE = (n, o, refs) => 'IF(COUNT(' + refs.join(',') + ')<' + refs.length + ',"",IFERROR(' + n + '/' + o + ',0))';
     const ORDER = ['Talabat', 'WEB', 'APP', 'Hotline', 'Whatsapp', 'Page'], sheets = [];
-    const month = state.to.slice(0, 7), tot = {};
-    const sheetTitle = t => t + '\n' + dmy(state.to);
+    const month = to.slice(0, 7), tot = {};
+    const sheetTitle = t => t + '\n' + dmy(to);
     // «تحليل الأسباب» (hidden)
-    const why = [[T1('  أسباب الإلغاء', { big: false })], [{ v: state.to, t: 'date', s: 'rust', b: true }], ['سبب الإلغاء', 'إجمالي التكرار', 'محمّل على المطعم', 'غير محمّل'].map(HR)];
+    const why = [[T1('  أسباب الإلغاء', { big: false })], [{ v: to, t: 'date', s: 'rust', b: true }], ['سبب الإلغاء', 'إجمالي التكرار', 'محمّل على المطعم', 'غير محمّل'].map(HR)];
     REASONS.forEach((nm, i) => { const r = 4 + i, n = det.filter(x => x.reason === nm).length, c = det.filter(x => x.reason === nm && x.charged).length;
       why.push([nm, F('COUNTIF(' + DT + '!$F:$F,A' + r + ')', n), F('COUNTIFS(' + DT + '!$F:$F,A' + r + ',' + DT + '!$G:$G,"نعم")', c), F('B' + r + '-C' + r, n - c)]); });
     const wl = 3 + REASONS.length, chargedAll = det.filter(x => x.charged).length;
@@ -247,13 +247,47 @@ window.MarsadExports = function MarsadExports(ctx) {
       if (shut != null) shutOf[b.short] = (shutOf[b.short] || 0) + shut;
     }
     sheets.push({ name: 'وقت غلق طلبات والتقييم', widths: [10.4, 8.9, 10.1, 15.2, 19.3, 15.2], zoom: 130, rows: close });
-    // «الكومنتات والشكاوي»: the date, then Karim's eight columns.
-    // Karim 12-25 «تقرير الشكاوي ده بيتاخد من شيت خدمه العملاء.. مش التعليقات»: the complaints customer service wrote (its sheet, or the page);
-    // the customers' reviews are the comments' own workbook («خدمة العملاء»).
-    const ent = (cs.entries || []).filter(e => String(e.complaint || '').trim());
-    sheets.push({ name: 'الكومنتات والشكاوي', widths: [47.1, 28.9, 37.4, 87.1, 31.3, 35.1, 35.1, 47.3], zoom: 40, merges: ['A1:H1'], rows: [[{ v: state.to, t: 'date', s: 'mint', b: true, big: true }],
-      ['الملاحظات', 'المنطقه', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه', 'الفرع', 'اسم العميل '].map(HM),
-      ...ent.map(e => [e.comment, e.area || null, e.customer, e.action, e.complaint, e.platform, shortBranch(e.branch), null])] });
+    // «الكومنتات والشكاوي»: Karim's original eight columns are two independent tables, not
+    // a join by row. A:C are the survey/customer-service feedback; D:H are the complaints.
+    // Automatic portal reviews are not imported complaints or survey comments (12-25).
+    const seenEntries = new Set();
+    const entries = (cs.entries || []).filter(e => {
+      if (!expected.has(e.day)) return false;
+      if (e.id == null) return true;
+      if (seenEntries.has(e.id)) return false;
+      seenEntries.add(e.id); return true;
+    }).sort((a, b) => a.day.localeCompare(b.day) || (Number(a.id) || 0) - (Number(b.id) || 0));
+    const hasText = v => !!String(v ?? '').trim(), hasScore = e => e.rating != null && e.rating !== '' && Number.isInteger(Number(e.rating)) && Number(e.rating) >= 1 && Number(e.rating) <= 5;
+    const ent = entries.filter(e => hasText(e.complaint));
+    // Older imports incorrectly attached the adjacent survey's note and branch as the complaint's fields.
+    // Keep the actual separate survey row, not that legacy echo: only a note from a legacy sheet, in the
+    // same daily/platform/branch group, with its area matching the branch and the identical survey text.
+    // Genuine manual notes/ratings and genuinely repeated independent survey responses are retained.
+    const noteKey = e => JSON.stringify([e.day, e.platform, branchOf(e.branch)?.name || e.branch, String(e.comment ?? '').replace(/\s+/g, ' ').trim()]);
+    const surveyNotes = new Set(entries.filter(e => e.by === 'شيت الاستبيان' && hasText(e.comment)).map(noteKey));
+    const legacyEcho = e => e.by === 'الشيت' && hasText(e.complaint) && !hasScore(e) && !e.orderNo && !e.phone && branchOf(e.area) && branchOf(e.area) === branchOf(e.branch) && surveyNotes.has(noteKey(e));
+    const feedback = entries.filter(e => (hasText(e.comment) || hasScore(e)) && !legacyEcho(e));
+    const scoreColumn = feedback.some(hasScore), platformColumn = feedback.some(e => e.platform && e.platform !== 'طلبات');
+    const headers = ['الملاحظات', 'المنطقه', 'اسم العميل', 'حل الشكوي', 'الشكوي', 'المنصه', 'الفرع', 'اسم العميل ',
+      ...(scoreColumn ? ['تقييم الاستبيان'] : []), ...(platformColumn ? ['منصة التعليق'] : [])];
+    const widths = [47.1, 28.9, 37.4, 87.1, 31.3, 35.1, 35.1, 47.3, ...(scoreColumn ? [17] : []), ...(platformColumn ? [20] : [])];
+    const commentsRows = [], commentsMerges = [], last = C(headers.length - 1);
+    const csDays = [...expected].filter(day => ent.some(e => e.day === day) || feedback.some(e => e.day === day));
+    for (const day of csDays.length ? csDays : [to]) {
+      const left = feedback.filter(e => e.day === day), right = ent.filter(e => e.day === day), first = commentsRows.length + 1;
+      commentsRows.push([{ v: day, t: 'date', s: 'mint', b: true, big: true }]); commentsMerges.push('A' + first + ':' + last + first);
+      // The two group headings are separate, as in the uploaded daily report.
+      commentsRows.push([HM(platformColumn ? 'تعليقات وتقييمات خدمة العملاء' : 'Comments on Talabat after our survey'), null, null, HM('complaints')]);
+      commentsMerges.push('A' + (first + 1) + ':C' + (first + 1), 'D' + (first + 1) + ':H' + (first + 1));
+      commentsRows.push(headers.map(HM));
+      for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        const l = left[i], r = right[i];
+        commentsRows.push([l?.comment ?? null, l ? (l.area || shortBranch(l.branch)) : null, l?.customer ?? null,
+          r?.action ?? null, r?.complaint ?? null, r?.platform ?? null, r ? shortBranch(r.branch) : null, r?.customer ?? null,
+          ...(scoreColumn ? [l && hasScore(l) ? Number(l.rating) : null] : []), ...(platformColumn ? [l?.platform ?? null] : [])]);
+      }
+    }
+    sheets.push({ name: 'الكومنتات والشكاوي', widths, zoom: 40, merges: commentsMerges, rows: commentsRows });
     // «اجمالي»: Karim's pivot look — the ratio by branch and platform, the rating, the closing time, the complaints and the orders.
     const ALPHA = [BRANCHES[1], BRANCHES[2], BRANCHES[0]], PL = ['APP', 'Hotline', 'Page', 'Talabat', 'WEB', 'Whatsapp'];
     const P = Array.from({ length: 15 }, () => Array(16).fill(null)), put = (r, c, v) => { P[r - 1][c] = v; };
@@ -277,7 +311,7 @@ window.MarsadExports = function MarsadExports(ctx) {
       put(r, 10, F('IFERROR(AVERAGEIFS(' + CL + '!$D:$D,' + CL + '!$B:$B,TRIM(I' + r + ')),"")', avg(b, 3), { t: 'dec' }));
       put(r, 13, L == null ? null : F('SUMIFS(' + CL + '!$E:$E,' + CL + '!$B:$B,TRIM(M' + r + '))', L, { t: 'dur' })); });
     const cnt = b => ent.filter(e => branchOf(e.branch) === b && e.complaint).length, byCount = [...BRANCHES].sort((x, y) => cnt(x) - cnt(y));
-    byCount.forEach((b, i) => { const r = 3 + i; put(r, 14, (b.short === 'التجمع' ? 'التجمع ' : b.short === 'مدينتي' ? 'مدينتى ' : b.short + ' '));
+    byCount.forEach((b, i) => { const r = 3 + i; put(r, 14, b.short + ' ');
       put(r, 15, F('COUNTIFS(' + CM + '!$G:$G,TRIM(O' + r + '),' + CM + '!$E:$E,"<>")', cnt(b))); });
     put(6, 14, 'Grand Total'); put(6, 15, F('SUM(P3:P5)', sum(BRANCHES, cnt)));
     put(10, 7, ' اجمالي الاوردرات'); PL.forEach((p, j) => put(11, 8 + j, p)); put(11, 14, 'Grand Total');
@@ -290,7 +324,7 @@ window.MarsadExports = function MarsadExports(ctx) {
     PL.forEach((p, j) => put(15, 8 + j, orderCount('SUM(' + C(8 + j) + '12:' + C(8 + j) + '14)', platformRows(p))));
     put(15, 14, orderCount('SUM(I15:N15)', all));
     sheets.push({ name: 'اجمالي', widths: [12.1, 5.4, 7.6, 5.4, 7.4, 5.4, 9.9, 13.3, 4.6, 7.6, 5.3, 7.4, 5.2, 9.9, 11.2, 14.1], zoom: 90, rows: P });
-    X().grid('الالغاءات ' + fileLabel(), sheets);
+    X().grid(filename, sheets);
     const hasRating = close.slice(1).some(row => row[2] != null || row[3] != null);
     // Said on the page only (nothing is added to Karim's file): the website orders nothing tells whether the app or the web took; they are in WEB.
     const unsure = sum(platforms.platformTotals, x => x.unknown), siteCount = sum(platforms.platformTotals.filter(x => ['WEB', 'APP'].includes(x.platform)), x => x.orders), unsureOff = det.filter(x => x.platformUnknown).length;

@@ -6,11 +6,11 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { start } = require('./helpers.cjs');
 const src = fs.readFileSync(path.join(__dirname, '../../sites/public/admin/exports.js'), 'utf8');
 const col = n => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
-async function run(kind, answer) {
-  let sheets; const asked = [], window = { MarsadXlsx: { col, grid(_n, d) { sheets = d; } } };
+async function run(kind, answer, state = { day: '2026-12-23', to: '2026-12-23' }) {
+  let sheets, filename; const asked = [], window = { MarsadXlsx: { col, grid(n, d) { filename = n; sheets = d; } } };
   vm.runInNewContext(src, { window });
-  const note = await window.MarsadExports({ state: { day: '2026-12-23', to: '2026-12-23' }, api: async u => { asked.push(u); return answer(u); } }).RUN[kind]();
-  return { sheets, note, asked };
+  const note = await window.MarsadExports({ state, api: async u => { asked.push(u); return answer(u); } }).RUN[kind]();
+  return { sheets, note, asked, filename };
 }
 // Every formula that adds up cells of its own sheet must not contain its own cell.
 function circular(sheets) {
@@ -199,4 +199,61 @@ test('customer-service export retains survey comments without making up ratings 
   assert.equal(rows.length, 3); assert.deepEqual(Array.from(rows, r => r[6]), [null, null, 5]);
   assert.ok(rows.every(r => r[10] === 'شيت الاستبيان')); assert.match(note, /التقييمات: 1 · استبيان من غير درجة: 2/);
   assert.equal(sheets[0].rows[2][6].v, 0, 'the old automatic-platform rating summary remains unchanged');
+});
+
+test('cancellation report reproduces the daily CS file: seventeen survey rows beside four complaints without old duplicated notes', async () => {
+  const day = '2026-12-30', old = Array.from({length: 4}, (_, i) => ({id: i + 1, day, platform: 'طلبات', branch: 'التجمع', area: 'تجمع', by: 'الشيت', customer: 'عميل شكوى ' + i, complaint: 'شكوى ' + i, comment: 'نتيجة ' + i, action: 'اعتذار'}));
+  const survey = Array.from({length: 17}, (_, i) => ({id: i + 5, day, platform: 'طلبات', branch: i < 12 ? 'التجمع' : i < 15 ? 'مدينة نصر' : 'مدينتي', by: 'شيت الاستبيان', comment: i >= 9 && i <= 11 ? 'great' : 'نتيجة ' + i, customer: i >= 9 && i <= 11 ? 'عميل متكرر' : 'عميل استبيان ' + i, rating: null}));
+  const data = { entries: [...old, ...survey].reverse(), platformFeedback: [{id: 1, day, rating: 5, comment: 'تقييم تلقائي', platform: 'طلبات', branch: 'التجمع'}] };
+  const { sheets, asked } = await run('cancels', u => u.startsWith('/api/cs') ? data : {days: [{day,closedMin:{}}],list:[],platformTotals:[]}, {day,to:day});
+  assert.deepEqual(asked, ['/api/reports/platform-cancels?from=2026-12-30&to=2026-12-30', '/api/cs?from=2026-12-30&to=2026-12-30']);
+  const s = sheets.find(x => x.name === 'الكومنتات والشكاوي'), rows = s.rows.slice(3);
+  assert.equal(s.widths.length, 8, 'no added field for nonexistent stars or Talabat-only feedback');
+  assert.equal(s.rows[0][0].v, day);
+  assert.equal(Array.from(s.rows[2], c => c.v).join('|'), 'الملاحظات|المنطقه|اسم العميل|حل الشكوي|الشكوي|المنصه|الفرع|اسم العميل ');
+  assert.equal(rows.length, 17); assert.equal(rows.filter(r => r[4]).length, 4);
+  assert.deepEqual(Array.from(rows, r => r[0]), survey.map(e => e.comment), 'left group preserves original source order and all repeated responses');
+  assert.deepEqual(Array.from(rows, r => r[2]), survey.map(e => e.customer));
+  assert.deepEqual(Array.from(rows.slice(0,4), r => r[7]), old.map(e => e.customer), 'the complaint customer is on the right, not in the survey name');
+  assert.ok(rows.slice(4).every(r => r.slice(3, 8).every(v => v == null)));
+  const total = sheets.find(x => x.name === 'اجمالي').rows[5][15];
+  assert.equal(total.v, 4); assert.match(total.f, /^SUM\(/);
+  const xlsx = fs.readFileSync(path.join(__dirname,'../../sites/public/admin/xlsx.js'),'utf8'), page = {window:{}, TextEncoder, Blob}; vm.runInNewContext(xlsx,page);
+  const workbook = new (require('exceljs').Workbook)(); await workbook.xlsx.load(Buffer.from(await page.window.MarsadXlsx.grid(null,sheets).arrayBuffer()));
+  const ws = workbook.getWorksheet('الكومنتات والشكاوي');
+  assert.equal(ws.columnCount,8); assert.equal(ws.rowCount,20); assert.equal(ws.getCell('C4').value, survey[0].customer); assert.equal(ws.getCell('H4').value, old[0].customer);
+  assert.equal(ws.getCell('E8').value,null); assert.equal(workbook.getWorksheet('اجمالي').getCell('P6').value.result,4);
+});
+
+test('cancellation workbook keeps the exact selected period, individual dates/platforms and numeric feedback; automatic reviews never become complaints', async () => {
+  const first = '2026-12-29', last = '2026-12-30', state = {day:first,to:last};
+  const e = {platform:'طلبات',branch:'التجمع'}, entries = [
+    {...e,id:1,day:first,by:'شيت الاستبيان',comment:'تعليق يوم 29',customer:'استبيان أ',rating:null},
+    {...e,id:2,day:last,by:'شيت الاستبيان',comment:'تعليق يوم 30',customer:'استبيان ب',rating:3},
+    {...e,id:3,day:last,platform:'الموقع',branch:'مدينتي',by:'موظف',rating:5,customer:'موقع'},
+    {...e,id:4,day:first,platform:'الكول سنتر',branch:'مدينة نصر',by:'موظف',complaint:'شكوى 29',customer:'شكوى أ',action:'تم التواصل',comment:'ملاحظة حقيقية',area:'مكرم'},
+    {...e,id:5,day:last,platform:'وفرها',branch:'مدينتي',by:'موظف',complaint:'شكوى 30',customer:'شكوى ب',action:'اعتذار'},
+    {...e,id:6,day:'2026-12-28',by:'شيت الاستبيان',comment:'خارج الفترة',customer:'لا يظهر',rating:4},
+    {...e,id:7,day:'2026-12-31',complaint:'خارج الفترة',customer:'لا يظهر'},
+  ];
+  // If someone changes the date controls while the requests are in flight, the file still uses the captured dates.
+  const { sheets, filename } = await run('cancels', u => {
+    state.day = state.to = '2026-12-31';
+    return u.startsWith('/api/cs') ? {entries, platformFeedback:[{...e,day:last,rating:1,comment:'تلقائي'}],ratings:[{day:last,branch:'التجمع',rating:4.4}]} :
+      {days:[{day:first,closedMin:{}},{day:last,closedMin:{}}],list:[],platformTotals:[]};
+  }, state);
+  assert.match(filename, /2026-12-29_2026-12-30/);
+  const s = sheets.find(x=>x.name==='الكومنتات والشكاوي'), rows=s.rows.filter(r=>typeof r[0]==='string'||typeof r[4]==='string'||typeof r[8]==='number');
+  const days = s.rows.filter(r=>r[0]?.t==='date').map(r=>r[0].v);
+  assert.equal(days.join(),first+','+last);
+  assert.equal(s.widths.length, 10);
+  assert.equal(rows.filter(r=>r[4]).length,2); assert.equal(rows.filter(r=>r[8]===3).length,1); assert.equal(rows.filter(r=>r[8]===5&&r[9]==='الموقع').length,1);
+  assert.ok(rows.some(r => r[0]==='ملاحظة حقيقية' && r[1]==='مكرم')); assert.ok(rows.every(r=>r[0]!=='تلقائي'&&r[0]!=='خارج الفترة'&&r[4]!=='خارج الفترة'));
+  const summary = sheets.find(x=>x.name==='اجمالي').rows;
+  assert.equal(summary[5][15].v,2);
+  const madinaty = summary.slice(2,5).find(r=>String(r[14]).trim()==='مدينتي');
+  assert.equal(madinaty[15].v,1,'the displayed branch label matches the detail values when Excel recalculates');
+  const close = sheets.find(x=>x.name==='وقت غلق طلبات والتقييم').rows;
+  assert.equal(close.find(r=>r[0]?.v===first&&r[1]==='التجمع')[2],null);
+  assert.equal(close.find(r=>r[0]?.v===last&&r[1]==='التجمع')[2],4.4,'branch rating uses its genuine source, not the survey stars');
 });
