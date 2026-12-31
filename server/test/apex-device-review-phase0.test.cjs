@@ -1,0 +1,29 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const fs=require('node:fs');const path=require('node:path');
+const root=path.join(__dirname,'../..');
+const MOD=()=>import('../../sites/public/admin/apex-device-review.js');
+const now=Date.UTC(2026,11,31,1),day='2026-12-30',h='a'.repeat(64),f='b'.repeat(64);
+const base={spec:'marsad.apex.phase0.probe-v2',deviceId:'city-2',deviceRole:'branch',branchNo:2,posId:22,
+ dbIdentityHash:h,schemaFingerprint:f,sqlProductVersion:'11.0.6020.0',agentVersion:'0.2.0',monitorVersion:'1',writerVersion:'1',
+ businessDate:day,shiftState:'unknown',readStatus:'ok',observedAt:now-1000,observedCounterBranchNo:2,
+ readBranches:[2],branchReadEvidence:[{branchNo:2,day,matchingRowObserved:true}],capabilities:['orders.read'],
+ elapsedMs:{connectMs:50,ordersReadMs:15},failurePhase:null,writesEnabled:false,authorityStatus:'unverified'};
+const binding={...base,operatorVerified:true}; const options={now,independentlyVerifiedBindings:{'city-2':binding},reviewedAuthorities:{[h]:{reviewed:true,id:'central-candidate'}}};
+test('verified branch read evidence only; never enables writes or enrollment',async()=>{const m=await MOD();const r=m.reviewBranchInventory([base],options);assert.equal(r.branches[1].physicalDeviceReviewReady,true);assert.equal(r.writesEnabled,false);assert.equal(r.devices[0].enrollState,'requires_separate_approved_enrollment');assert.equal(m.enrollmentReviewPlan(base).credentialIssued,false);});
+test('central visibility does not imply branch physical connection',async()=>{const m=await MOD();const central={...base,deviceId:'central-35',deviceRole:'central',branchNo:0,posId:35,readBranches:[1,2,3],branchReadEvidence:[1,2,3].map(branchNo=>({branchNo,day,matchingRowObserved:true}))};const r=m.reviewBranchInventory([central],options);assert.ok(r.branches.every(b=>b.centralVisibility===true&&!b.physicalDeviceReviewReady&&!b.writesEnabled));});
+test('unverified enrollment and topology block review readiness',async()=>{const m=await MOD();const r=m.reviewBranchInventory([base],{now});assert.ok(r.devices[0].reasons.includes('topology_unverified'));assert.ok(r.devices[0].reasons.includes('device_binding_unverified'));});
+test('blocked TLS/login probe can be reviewed without pretending to be ready',async()=>{const m=await MOD();const p={...base,dbIdentityHash:null,schemaFingerprint:null,sqlProductVersion:null,readStatus:'blocked',businessDate:null,observedCounterBranchNo:null,readBranches:[],branchReadEvidence:[],capabilities:[],failurePhase:'connection'};const r=m.reviewBranchInventory([p],options);assert.equal(r.devices[0].probeVerifiedForReview,false);assert.ok(r.devices[0].reasons.includes('read_blocked'));});
+test('no present row = visibility incomplete not no access',async()=>{const m=await MOD();const p={...base,branchReadEvidence:[{branchNo:2,day,matchingRowObserved:false}]};const r=m.reviewBranchInventory([p],options);assert.ok(r.devices[0].reasons.includes('visibility_incomplete'));});
+test('stale/future device observations and changed version block readiness',async()=>{const m=await MOD();for(const p of [{...base,observedAt:now+1},{...base,observedAt:now-121000},{...base,writerVersion:'2'}])assert.equal(m.reviewBranchInventory([p],options).devices[0].probeVerifiedForReview,false);});
+test('reject unsafe or ambiguous uploaded data',async()=>{const m=await MOD();for(const p of [{...base,secret:'x'},{...base,writesEnabled:true},{...base,capabilities:['orders.write']},{...base,deviceRole:'central'},{...base,observedCounterBranchNo:1},{...base,businessDate:'2026-02-30'},{...base,readBranches:[1,2]},{...base,shiftState:'open'}])assert.throws(()=>m.parseBranchProbe(p));});
+test('duplicate device or same DB POS identities rejected',async()=>{const m=await MOD();assert.throws(()=>m.reviewBranchInventory([base,base],options),/duplicate_device/);assert.throws(()=>m.reviewBranchInventory([base,{...base,deviceId:'different'}],options),/duplicate_db_pos/);});
+test('shared DB candidate grouping never ensures topology nor write authority',async()=>{const m=await MOD();const b3={...base,deviceId:'third',branchNo:3,posId:33,observedCounterBranchNo:3,readBranches:[3],branchReadEvidence:[{branchNo:3,day,matchingRowObserved:true}]};const r=m.reviewBranchInventory([base,b3],options);assert.equal(r.topologyCandidates.length,1);assert.equal(r.topologyCandidates[0].status,'requires_independent_topology_review');assert.equal(r.writesEnabled,false);});
+test('PowerShell fixed SELECT statements, no insecure TLS or network delivery (static check only)',()=>{const s=fs.readFileSync(path.join(root,'deployment/apex/branch-probe-v2.ps1'),'utf8');const slots=[...s.matchAll(/(identity|rights|schema|counter|orders) = @'\r?\n([\s\S]*?)\r?\n'@/g)];assert.equal(slots.length,5);for(const [,name,sql] of slots){assert.ok(/^SELECT\b/i.test(sql.trim()),name);assert.doesNotMatch(sql,/\b(INSERT INTO|UPDATE\s+\[?dbo|DELETE FROM|DROP TABLE|ALTER TABLE|MERGE INTO|EXEC(?:UTE)?\s)\b/i);}assert.match(s,/TrustServerCertificate'\]=\$false/);assert.match(s,/CommandTimeout=5/);assert.match(s,/SET LOCK_TIMEOUT 1500; SET DEADLOCK_PRIORITY LOW/);assert.doesNotMatch(s,/Invoke-(RestMethod|WebRequest)|Add-Type|Start-Process|Register-ScheduledTask/);});
+
+
+test('SqlConnectionStringBuilder exact SQL keyword indexer; avoid unsupported ConnectTimeout keyword',()=>{
+ const s=fs.readFileSync(path.join(root,'deployment/apex/branch-probe-v2.ps1'),'utf8');
+ const actual=[...s.matchAll(/\$builder\['([^']+)'\]\s*=\s*([^\r\n]+)/g)].map(([,k,v])=>[k,v.trim()]);
+ assert.deepEqual(actual,[['Data Source','$SqlServer'],['Initial Catalog','$Database'],['Application Name',"'MarsadBranchProbe-RO'"],['Connect Timeout','5'],['Encrypt','$true'],['TrustServerCertificate','$false'],['Pooling','$false']]);
+ assert.doesNotMatch(s,/\$builder\.[A-Za-z]+\s*=/);
+});
