@@ -1,3 +1,4 @@
+import { freshSnapshot } from './ring-evidence.js';
 // Admin read endpoints. All numbers come from engine.js.
 import { businessDay, validDate, iso } from './time.js';
 import { memo } from './memo.js';
@@ -14,6 +15,7 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const [snap, employees, pending] = await Promise.all([app.latestLive(), app.live(ctx.now), db.prepare("SELECT COUNT(*) n FROM break_requests WHERE status = 'pending'").get()]);
     const { waiting, uncertain } = waitsForDay(unpackWaitState(snap), ctx.now);
+    const fresh = snap && freshSnapshot(snap.observed_at, ctx.now);
     const shape = r => {
       const s = r.enteredAt == null ? null : Math.max(0, Math.round((snap.observed_at - r.enteredAt) / 1000));
       const wait = s == null ? null : [Math.floor(s / 3600), String(Math.floor(s % 3600 / 60)).padStart(2, '0'), String(s % 60).padStart(2, '0')].join(':');
@@ -21,13 +23,16 @@ function setup(app) {
     };
     // Karim 12-12 «بترن عند مين»: the agents Arabicss marks as ringing, read from the snapshot already in hand (no extra query).
     let ringing = [];
-    if (snap && ctx.now - snap.observed_at < 30000 && String(snap.rows).includes('Ringing')) {
-      try { ringing = JSON.parse(snap.rows).filter(r => String(r[10]).trim() === 'Ringing' && /^\d{1,8}$/.test(String(r[1]))).slice(0, 40).map(r => ({ ext: String(r[1]), since: snap.observed_at - (parseHms(r[8]) || 0) * 1000, phone: String(r[9] || '') })); } catch {}
+    if (fresh && String(snap.rows).includes('Ringing')) {
+      try { ringing = JSON.parse(snap.rows).filter(r => String(r[10]).trim() === 'Ringing' && /^\d{1,8}$/.test(String(r[1]))).slice(0, 40).map(r => ({ ext: String(r[1]), since: snap.observed_at - (parseHms(r[8]) || 0) * 1000, phone: String(r[9] || '') })).map(r => {
+        const matches = employees.filter(e => String(e.extension) === r.ext && ['ready','on_call','break'].includes(e.state) && Number.isFinite(Date.parse(e.since)) && Date.parse(e.since) <= snap.observed_at);
+        return {...r, employeeId: matches.length === 1 ? matches[0].employeeId : null, name: matches.length === 1 ? matches[0].name : ''};
+      }); } catch {}
     }
     return {
       serverNow: iso(ctx.now), employees, ringing,
-      queue: snap ? { observedAt: iso(snap.observed_at), stale: ctx.now - snap.observed_at > 30000,
-        waiting: waiting.map(shape), uncertain: uncertain.map(shape), active: snap.active } : null,
+      queue: snap ? { observedAt: iso(snap.observed_at), stale: !fresh, freshForSeconds: 12,
+        waiting: fresh ? waiting.map(shape) : [], uncertain: (fresh ? uncertain : [...waiting, ...uncertain]).map(shape), active: fresh ? snap.active : null } : null,
       pendingBreaks: pending.n,
     };
   });

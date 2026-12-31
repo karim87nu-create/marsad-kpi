@@ -64,15 +64,23 @@ window.MarsadArc = function MarsadArc(ctx) {
 
   // ---------- pulse data ----------
   async function loadPulse(force) {
-    if (!force && Date.now() - S.pulseAt < 60000) return;
+    if (S.pulseBusy || (!force && Date.now() - S.pulseAt < 60000)) return;
+    S.pulseBusy = true;
     S.pulseAt = Date.now();
-    try { S.pulse = await api('/api/pulse?minutes=180', { timeout: 15000 }); drawBars(); draw(); } catch { S.pulseAt = Date.now() - 45000; }
+    try { S.pulse = await api('/api/pulse?minutes=180', { timeout: 15000 }); drawBars(); draw(); } catch { S.pulseAt = Date.now() - 45000; } finally { S.pulseBusy = false; }
   }
   const N = () => S.pulse ? S.pulse.count : 0;
   const minuteAt = i => Date.parse(S.pulse.from) + i * 60000;
 
   // Who is ringing: now from the live answer, or in the minute being looked at from the pulse.
-  const ringList = () => S.back > 0 ? ((S.pulse?.ring || [])[N() - 1 - S.back] || []).map(e => ({ ext: e })) : (S.live?.ringing || []);
+  const ringList = () => S.back > 0 ? (S.pulse?.ringEvidence?.[N() - 1 - S.back] || []) : S.qFresh ? (S.live?.ringing || []) : [];
+  const ringLabel = r => r.name || ('تحويلة ' + r.ext + ' (الموظف مش مؤكد)');
+  const phoneKey = v => { const d = String(v || '').replace(/\D/g,''); return /^00201\d{9}$/.test(d) ? '0'+d.slice(4) : /^201\d{9}$/.test(d) ? '0'+d.slice(2) : d.length >= 7 ? d : ''; };
+  function ringFor(r, waits, rings) {
+    const k = phoneKey(r.phone);
+    if (!k || waits.filter(x => phoneKey(x.phone) === k).length !== 1) return '';
+    return [...new Set(rings.filter(x => phoneKey(x.phone) === k).map(ringLabel))].join('، ');
+  }
   // ---------- who is on the arc ----------
   function people() {
     const live = S.live?.employees || [], back = S.back, P = S.pulse;
@@ -80,7 +88,7 @@ window.MarsadArc = function MarsadArc(ctx) {
       const i = N() - 1 - back;
       return P.people.map(p => {
         const lp = live.find(x => x.employeeId === p.employeeId) || {};
-        return { id: String(p.employeeId), name: p.name || lp.name || '', ext: lp.extension || '', kind: CODE[p.s[i]] || 'none', past: true };
+        return { id: String(p.employeeId), name: p.name || lp.name || '', ext: p.extensions?.[i] || '', kind: CODE[p.s[i]] || 'none', past: true };
       }).filter(p => ['ready', 'call', 'break', 'gap'].includes(p.kind));
     }
     return live.filter(p => KIND[p.state] && KIND[p.state] !== 'out').map(p => ({ id: String(p.employeeId), name: p.name, ext: p.extension || '', kind: KIND[p.state],
@@ -123,8 +131,8 @@ window.MarsadArc = function MarsadArc(ctx) {
   function paintSeat(P, p, sl, n) {
     const el = p.elapsed;
     let k = p.kind, ring = '#2a3a58', fill = '#0a1222', tone = '#e9eef7', pct = 0, note = '', noteTone = '#8c9ab3', alarm = false, dim = false, track = 'none', timer = el != null && ['call', 'break'].includes(k) ? short(el) : '—';
-    const rg = k === 'ready' && p.ext ? ringList().find(r => String(r.ext) === String(p.ext)) : null;
-    if (rg) { ring = '#f59e0b'; fill = '#271c08'; tone = '#fcd34d'; pct = 1; note = S.back ? 'كانت بترن عنده' : 'بيرن عنده دلوقتي'; noteTone = '#fcd34d'; if (!S.back) { timer = short(Math.max(0, Math.round((S.now - rg.since) / 1000))); alarm = true; } }
+    const rg = ringList().find(r => r.employeeId != null && String(r.employeeId) === p.id);
+    if (rg && k === 'ready') { ring = '#f59e0b'; fill = '#271c08'; tone = '#fcd34d'; pct = 1; note = S.back ? 'كانت بترن عنده' : 'بيرن عنده دلوقتي'; noteTone = '#fcd34d'; if (!S.back) { timer = short(Math.max(0, Math.round((S.now - rg.since) / 1000))); alarm = true; } }
     else if (k === 'ready') { ring = '#4ade80'; fill = '#0c2a1a'; tone = '#86efac'; pct = 1; note = 'فاضي — مستني مكالمة'; noteTone = '#86efac'; timer = el != null ? short(el) : '—'; }
     if (k === 'call') { const over = el != null && el > CALL_S; ring = over ? '#f59e0b' : '#38bdf8'; fill = '#0a2033'; tone = over ? '#fcd34d' : '#7dd3fc'; pct = el == null ? 1 : Math.min(1, el / CALL_S); note = over ? 'مكالمة طويلة' : (p.queue ? QUEUE(p.queue) : 'في مكالمة'); noteTone = over ? '#fcd34d' : '#8c9ab3'; alarm = over; }
     if (k === 'break') { const over = el != null && el > BREAK_S; ring = over ? '#ef4444' : '#f59e0b'; fill = over ? '#2a1015' : '#271c08'; tone = over ? '#fca5a5' : '#fcd34d'; pct = el == null ? 1 : Math.min(1, el / BREAK_S); note = el == null ? 'بريك' : over ? 'عدّى الـ 15 د بـ ' + short(el - BREAK_S) : 'بريك — باقي ' + short(BREAK_S - el); noteTone = tone; alarm = over; }
@@ -197,11 +205,9 @@ window.MarsadArc = function MarsadArc(ctx) {
     root.classList.toggle('alarm', !past && q.known && q.waiting > 0 && !cnt.ready);
 
     // The queue in the middle.
-    const ringNames = ringList().map(r => { const pp = list.find(x => String(x.ext) === String(r.ext)); return pp ? pp.name : r.ext; }).join('، ');
-    // Two customers waiting ring at different people: each card shows only the rings of its own number (12-26).
-    const tail = v => String(v || '').replace(/\D/g, '').slice(-9), ringFor = r => tail(r.phone) && ringList().filter(x => tail(x.phone) === tail(r.phone)).map(x => list.find(p => String(p.ext) === String(x.ext))?.name || x.ext).join('، ');
+    const rings = ringList(), ringNames = [...new Set(rings.map(ringLabel))].join('، ');
     queueList.replaceChildren();
-    if (past) queueList.append(el('span', 'arc-empty', q.known ? (q.waiting ? q.waiting + ' في الانتظار · أطولهم ' + short(q.longest) + (ringNames ? ' · كانت بترن على: ' + ringNames : '') : 'الطابور كان فاضي') : 'مفيش لقطة انتظار للدقيقة دي'));
+    if (past) queueList.append(el('span', 'arc-empty', q.known ? ((q.waiting ? q.waiting + ' أقصى عدد منتظرين خلال الدقيقة · أطولهم ' + short(q.longest) : 'مفيش انتظار مسجل للدقيقة دي') + (ringNames ? ' · رنين مرصود خلال الدقيقة (مش بالضرورة في نفس اللحظة): ' + ringNames : ' · الرنين مش متسجل للدقيقة دي')) : 'مفيش لقطة انتظار للدقيقة دي'));
     else if (!q.known) queueList.append(el('span', 'arc-empty', S.live.queue ? 'آخر بيانات انتظار ' + hm(S.live.queue.observedAt) + ' — قديمة' : 'الموصل مش باعت بيانات الانتظار'));
     else if (!q.list.length) queueList.append(el('span', 'arc-empty', q.uncertain ? 'مفيش انتظار مؤكد' : 'الطابور فاضي'));
     else {
@@ -209,7 +215,7 @@ window.MarsadArc = function MarsadArc(ctx) {
         const lt = r.wait > LATE_S, red = lt && !cnt.ready, card = el('div', 'arc-cap' + (red ? ' red' : lt ? ' late' : ''));
         const top = el('div', 'arc-cap-top'); top.append(el('span', '', r.queue + ' · ' + r.phone), el('span', 'w', short(r.wait)));
         const bar = el('div', 'arc-cap-bar'), fillBar = el('span'); fillBar.style.width = Math.min(100, r.wait / 20 * 100).toFixed(1) + '%'; bar.append(fillBar, el('span', 'tick'));
-        card.append(top, bar, el('span', 'who', ringFor(r) ? 'بترن على: ' + ringFor(r) : ringNames && q.list.length > 1 ? 'الرنين مش متسجل للمكالمة دي' : ringNames ? 'بترن على: ' + ringNames : !lt ? 'لسه في أول الانتظار' : cnt.ready ? 'فاضيين: ' + readyNames : 'محدش فاضي — كله في مكالمة أو بريك'));
+        card.append(top, bar, el('span', 'who', ringFor(r, q.list, rings) ? 'بترن على: ' + ringFor(r, q.list, rings) : 'الرنين مش متسجل للمكالمة دي'));
         queueList.append(card);
       }
       if (q.list.length > 3) queueList.append(el('span', 'arc-empty', 'و' + (q.list.length - 3) + ' كمان في الانتظار'));
@@ -316,7 +322,7 @@ window.MarsadArc = function MarsadArc(ctx) {
     root,
     // Called every second by the page with the latest /api/live data.
     update(live, now, qAge) {
-      S.live = live; S.now = now; S.qAge = qAge; S.qFresh = !!live.queue && qAge != null && qAge < 30;
+      S.live = live; S.now = now; S.qAge = qAge; S.qFresh = !!live.queue && !live.queue.stale && qAge != null && qAge >= 0 && qAge < (live.queue.freshForSeconds || 12);
       loadPulse(false);
       if (!S.scrubbing && !S.drag) draw();
     },

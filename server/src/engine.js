@@ -1,3 +1,4 @@
+import { replayRings } from './ring-evidence.js';
 // مرصد الأداء — calculation engine. Every number the admin page shows comes from here.
 //
 // Inputs: employee sessions and the events the connector sent for them, plus the Arabicss call
@@ -46,7 +47,7 @@ function spansOf(session, events) {
     const state = stateOf(e);
     if (!state) continue;
     const at = e.occurred_at, last = out.at(-1), why = state === 'unknown' ? whyOfEvent(e) : undefined;
-    if (last && last.state === state && last.why === why && at - last.lastEvidence < GAP_MS) last.lastEvidence = at;
+    if (last && last.extension === (e.extension || session.extension) && last.state === state && last.why === why && at - last.lastEvidence < GAP_MS) last.lastEvidence = at;
     else out.push({ sessionId: String(session.id), employeeId: session.employee_id, extension: e.extension || session.extension, state, started: at, lastEvidence: at, ...(why ? { why } : {}) });
   }
   return out;
@@ -402,18 +403,20 @@ function setup(app) {
     const times = []; for (let t = from; t <= to; t += step) times.push(t);
     const people2 = ids.map(id => {
       const st = d.states.filter(s => s.employeeId === id), ses = d.sessions.filter(s => s.employeeId === id);
-      return { employeeId: id, name: people.get(id)?.name || '', s: times.map(t => PULSE_CODE[stateAt(st, ses, id, t).state] || 'o').join('') };
+      const timeline = times.map(t => stateAt(st, ses, id, t));
+      return { employeeId: id, name: people.get(id)?.name || '', s: timeline.map(x => PULSE_CODE[x.state] || 'o').join(''), extensions: timeline.map(x => x.extension || '') };
     }).filter(p => /[rcbu]/.test(p.s)).sort((x, y) => x.name.localeCompare(y.name, 'ar'));
-    const queue = times.map(t => { const q = samples.filter(x => x.observed_at >= t && x.observed_at < t + step); return q.length ? [Math.max(...q.map(x => x.waiting)), Math.max(...q.map(x => x.longest_wait ?? 0))] : null; });
+    const queue = times.map(() => null);
+    for (const x of samples) {
+      const i = Math.floor((x.observed_at - from) / step);
+      if (i < 0 || i >= queue.length) continue;
+      const q = queue[i] ||= [0, 0];
+      q[0] = Math.max(q[0], x.waiting); q[1] = Math.max(q[1], x.longest_wait ?? 0);
+    }
     const missed = d.history.missed.map(m => ({ ...m, at: d.raw.records[m.index]?.startMs ?? null })).filter(m => m.at != null && m.at >= from && m.at < to + step && m.classification === 'counted')
       .map(m => ({ index: m.index, at: iso(m.at), phone: m.phone, queue: m.queueLabel, waitSeconds: m.waitSeconds }));
-    const ring = times.map(() => null);
-    for (const r of ringSamples) {
-      const i = Math.floor((r.observed_at - from) / step); if (i < 0 || i >= ring.length) continue;
-      let rows; try { rows = JSON.parse(r.rows); } catch { continue; }
-      for (const x of rows) if (String(x[10]).trim() === 'Ringing' && /^\d{1,8}$/.test(String(x[1]))) (ring[i] ||= []).includes(String(x[1])) || ring[i].push(String(x[1]));
-    }
-    return { date, from: iso(from), step: 60, count: times.length, people: people2, queue, ring, missed, serverNow: iso(now) };
+    const { ring, ringEvidence } = replayRings(ringSamples, d.states, people, from, step, times.length);
+    return { date, from: iso(from), step: 60, count: times.length, people: people2, queue, ring, ringEvidence, missed, serverNow: iso(now) };
   };
 
   // Right now: each active employee's state, how long, and the current call.

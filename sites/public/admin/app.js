@@ -215,7 +215,8 @@
   // Hour and minute only (no day), for the now screen.
   const hmNow = v => v ? new Date(v).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }) : '—';
   async function refreshNow() {
-    const d = await api('/api/live', { timeout: 4000 });
+    const d = await api('/api/live', { timeout: 6500 });
+    if (state.live?.serverNow && Date.parse(d.serverNow) < Date.parse(state.live.serverNow)) throw Error('رد قديم من السيرفر');
     state.live = d; state.queue = d.queue; state.liveAt = Date.now();
     renderNow(); state.drawnAt = Date.now();
   }
@@ -229,10 +230,10 @@
     $('view-now').classList.toggle('stale', stale);
     const now = stale ? (state.liveAt || Date.now()) + offset : serverNow(), people = d.employees.map(p => ({ ...p, s: ['unknown', 'disconnected'].includes(p.state) ? 'unknown' : p.state, elapsed: p.since ? (now - Date.parse(p.since)) / 1000 : null }));
     const count = s => people.filter(p => p.s === s).length;
-    const q = state.queue, qAge = q ? (now - Date.parse(q.observedAt)) / 1000 : null, qFresh = q && qAge < 30;
+    const q = state.queue, qAge = q ? (serverNow() - Date.parse(q.observedAt)) / 1000 : null, qFresh = q && !stale && !q.stale && qAge >= 0 && qAge < (q.freshForSeconds || 12);
     const waiting = qFresh ? q.waiting : [], uncertain = qFresh ? q.uncertain || [] : [];
     if (!arc && window.MarsadArc) { arc = window.MarsadArc({ api, QUEUE, OUT, WHY, hm: hmNow, hms, canWrite, waitNow }); $('nowArc').replaceChildren(arc.root); }
-    if (arc) arc.update(d, now, qAge);
+    if (arc) arc.update(d, now, stale ? null : qAge);
     const longestWait = waiting.reduce((m, r) => Math.max(m, waitNow(r, qAge, now) || 0), 0);
     $('nowCards').replaceChildren(kpi('متاحين', count('ready'), count('ready') ? 'ready' : 'bad'), kpi('في مكالمة', count('on_call'), 'on_call'), kpi('في بريك', count('break'), 'break'),
       kpi('مش متصلين', count('unknown'), count('unknown') ? 'unknown' : '', [...new Set(people.filter(p => p.s === 'unknown').map(p => WHY[p.why] || 'الجلسة وقفت من غير خروج'))].join(' · ')), kpi('سجّلوا ولسه مدخلوش الكونسول', count('logged_in')),
