@@ -790,17 +790,17 @@ async function sendLive(html, observedAt) {
   await sendLiveRows(rows, observedAt);
 }
 async function sendLiveRows(rows, observedAt) {
-  // Waiting times tick every second (and the times worked out from them): an unchanged queue is resent every 10 s only.
+  // Waiting times tick every second (and the times worked out from them): an unchanged queue is resent every 3 s only (12-31: was 10 s, so a waiting call showed late).
   const signature = JSON.stringify(rows.map(r => r.filter((_, i) => i !== 4 && i !== 6 && i !== 7 && i !== 8)));
   const qsig = JSON.stringify(lastQueues);
-  if (signature === lastLiveSignature && qsig === lastQueuesSignature && Date.now() - lastLiveSent < 10000) return;
+  if (signature === lastLiveSignature && qsig === lastQueuesSignature && Date.now() - lastLiveSent < 3000) return;
   lastLiveSignature = signature; lastQueuesSignature = qsig; lastLiveSent = Date.now();
   const reply = await collectorPost({ action: 'live', rows, ...(lastQueues ? { queues: lastQueues } : {}), capture: { id: crypto.randomUUID(), kind: 'native_report_snapshot', changed: true, observedAt: new Date(observedAt).toISOString(), timeBasis: 'server-clock-v1' } });
   setState({ lastLive: reply.observedAt, liveError: null });
 }
 async function collectLive() {
   // While the day's log is being read, the 3-second reader waits (the report page's own refreshes still arrive).
-  if (liveBusy || historyBusy || Date.now() - lastNative < 8000 || !(await store.get(COLLECTOR, null)) || !(await clock.ensure())) return;
+  if (liveBusy || historyBusy || Date.now() - lastNative < 2000 || !(await store.get(COLLECTOR, null)) || !(await clock.ensure())) return;
   liveBusy = true;
   try {
     let rows = null, fell = '';
