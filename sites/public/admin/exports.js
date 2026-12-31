@@ -373,16 +373,17 @@ window.MarsadExports = function MarsadExports(ctx) {
           branch: e.branch || m?.branch, orderNo: e.orderNo ?? m?.orderNo, comment: e.comment || m?.comment,
           reached: e.reached || m?.reached, action: e.action || m?.action, by: m?.by, source: hasRating(e) ? 'تلقائي' : 'يدوي' };
       }),
-      ...manual.filter(e => !linked.has(e.id)).map(e => ({ ...e, source: 'يدوي' }))
-    ].filter(hasRating));
+      ...manual.filter(e => !linked.has(e.id)).map(e => ({ ...e, source: e.by === 'شيت الاستبيان' ? 'شيت الاستبيان' : 'يدوي' }))
+    ].filter(e => hasRating(e) || (e.source === 'شيت الاستبيان' && String(e.comment || '').trim())));
     const complaintSheet = { name: 'الشكاوى', widths: [13, 15, 17, 25, 17, 21, 42, 22, 22, 42, 18, 42, 25], freeze: 1,
       rows: [['التاريخ', 'المنصة', 'الفرع', 'اسم العميل', 'رقم العميل', 'رقم الطلب', 'الشكوى', 'نوع الشكوى', 'القسم المعني', 'الإجراء', 'تم التواصل؟', 'تعليق العميل', 'سجّله'].map(H),
         ...complaints.map(e => [date(e), e.platform, e.branch, e.customer, phone(e), order(e), e.complaint, e.complaintType, e.department, e.action, e.reached, e.comment, e.by])] };
     const ratingsSheet = { name: 'التقييمات', widths: [13, 15, 17, 25, 17, 21, 11, 42, 18, 42, 13], freeze: 1,
       rows: [['التاريخ', 'المنصة', 'الفرع', 'اسم العميل', 'رقم العميل', 'رقم الطلب', 'التقييم', 'تعليق العميل', 'تم التواصل؟', 'الإجراء', 'المصدر'].map(H),
-        ...reviews.map(e => [date(e), e.platform, e.branch, e.customer, phone(e), order(e), Number(e.rating), e.comment, e.reached, e.action, e.source])] };
+        ...reviews.map(e => [date(e), e.platform, e.branch, e.customer, phone(e), order(e), hasRating(e) ? Number(e.rating) : null, e.comment, e.reached, e.action, e.source])] };
     X().grid(filename, [sheetOf('طلبات', by('طلبات')), sheetOf('الموقع', by('الموقع')), complaintSheet, ratingsSheet]);
-    return 'الشكاوى: ' + complaints.length + ' · التقييمات: ' + reviews.length;
+    const scored = reviews.filter(hasRating).length;
+    return 'الشكاوى: ' + complaints.length + ' · التقييمات: ' + scored + (reviews.length > scored ? ' · استبيان من غير درجة: ' + (reviews.length - scored) : '');
   }
 
   // ---------- 6. الجودة: شيت QA (تقييم QA، المعايير، النسبه، Dashboard) و«النسبه» لوحدها (الصورة) ----------

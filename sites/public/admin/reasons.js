@@ -103,7 +103,7 @@ window.MarsadReasons = function MarsadReasons(ctx) {
     for (let i = 0; i < list.length; i += size) {
       msg('بينقل ' + Math.min(i + size, list.length) + ' من ' + list.length + '…');
       const r = await api(url, { method: 'POST', body: { rows: list.slice(i, i + size) }, timeout: 60000 });
-      added += r.added; skipped += r.skipped || 0; bad += r.bad || 0; if (r.cancellations) extra.cancellations = (extra.cancellations || 0) + r.cancellations;
+      added += r.added; skipped += r.skipped || 0; bad += r.bad || 0; for (const k of ['cancellations', 'complaintsAdded', 'complaintsSkipped', 'surveysAdded', 'surveysSkipped']) if (r[k] != null) extra[k] = (extra[k] || 0) + r[k];
       await pause(400);
     }
     return { added, skipped, bad, ...extra };
@@ -135,13 +135,18 @@ window.MarsadReasons = function MarsadReasons(ctx) {
     const msg = t => { $('csImportMsg').textContent = t; };
     try {
       msg('بيقرا الملف…');
-      const { name, list, undated } = window.MarsadComplaintsSheet.read(await window.MarsadXlsxRead.all(file));
-      if (!list.length) return msg(undated ? 'لقيت ' + undated + ' شكوى في صفحة «' + name + '» بس من غير تاريخ' : 'مالقيتش في الملف صفحة فيها أعمدة الشكوى والمنصة والفرع');
-      const days = list.map(x => x.day).sort(), x = list.at(-1);
-      if (!confirm('صفحة «' + name + '»: ' + list.length + ' سطر، من ' + days[0] + ' لـ ' + days.at(-1) + (undated ? '\n' + undated + ' سطر من غير تاريخ هيتسابوا' : '') +
-        '\n\nآخر سطر:\nالشكوى: ' + String(x.complaint).slice(0, 80) + '\nالحل: ' + String(x.action ?? '—').slice(0, 80) + '\nالعميل: ' + (x.customer || '—') + ' · ' + (x.platform || '—') + ' · ' + (x.branch || '—') + '\n\nأنقلهم؟')) return msg('');
-      const r = await sendAll('/api/cs/import', list, 250, msg);
-      msg('اتنقل ' + r.added + ' شكوى' + (r.skipped ? ' (' + r.skipped + ' كانوا متنقلين قبل كده)' : '') + (r.cancellations ? ' · ' + r.cancellations + ' إلغاء اتسابوا (الإلغاءات من البورتال)' : '') + (r.bad ? ' · ' + r.bad + ' سطر مش مفهوم اتسابوا' : ''));
+      const { name, list, undated, feedback, feedbackName, feedbackUndated } = window.MarsadComplaintsSheet.read(await window.MarsadXlsxRead.all(file));
+      const all = [...list, ...feedback], noDate = undated + feedbackUndated;
+      if (!all.length) return msg(noDate ? 'لقيت ' + noDate + ' سطر من غير تاريخ' : 'مالقيتش في الملف شكاوى أو نتائج استبيان خدمة العملاء');
+      const days = all.map(x => x.day).sort(), rated = feedback.filter(x => x.rating != null).length;
+      const fromSheets = feedbackName && feedbackName !== name ? ' + «' + feedbackName + '»' : '';
+      if (!confirm('صفحة «' + name + '»' + fromSheets + ': ' + list.length + ' شكوى و' + feedback.length + ' نتيجة استبيان، من ' + days[0] + ' لـ ' + days.at(-1) +
+        (feedback.length ? '\n' + rated + ' تقييم بنجوم، و' + (feedback.length - rated) + ' من غير درجة مسجلة' : '') + (noDate ? '\n' + noDate + ' سطر من غير تاريخ هيتسابوا' : '') + '\n\nأنقلهم؟')) return msg('');
+      const r = await sendAll('/api/cs/import', all, 250, msg);
+      msg('اتنقل ' + (r.complaintsAdded ?? r.added) + ' شكوى و' + (r.surveysAdded || 0) + ' نتيجة استبيان' +
+        (r.complaintsSkipped || r.surveysSkipped ? ' (' + (r.complaintsSkipped || 0) + ' شكوى و' + (r.surveysSkipped || 0) + ' استبيان كانوا متسجلين قبل كده)' : '') +
+        (r.cancellations ? ' · ' + r.cancellations + ' إلغاء اتسابوا (الإلغاءات من البورتال)' : '') + (r.bad ? ' · ' + r.bad + ' سطر مش مفهوم اتسابوا' : ''));
+      if (r.added && state.view === 'cs') await ctx.refreshCs?.();
     } catch (x) { msg(''); showError(x); }
   }
   $('reasonsFile').onchange = e => { const f = e.target.files?.[0]; if (f) importCalls(f); e.target.value = ''; };

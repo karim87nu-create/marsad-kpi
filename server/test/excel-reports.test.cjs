@@ -191,3 +191,12 @@ test('a review and a complaint take the customer\'s name, phone and area from th
     assert.equal(e('تأخير').phone, null, 'a name alone is not tied to an order');
   } finally { await t.close(); }
 });
+
+test('customer-service export retains survey comments without making up ratings or changing old platform totals', async () => {
+  const e = { day: '2026-12-23', platform: 'طلبات', branch: 'التجمع', by: 'شيت الاستبيان' };
+  const { sheets, note } = await run('customerService', () => ({ entries: [{ id: 1, ...e, comment: 'تم عمل الريفيو بدون كومنت', rating: null }, { id: 2, ...e, comment: 'كويس', rating: null }, { id: 3, ...e, rating: 5 }], platformFeedback: [] }));
+  const rows = sheets[3].rows.slice(1);
+  assert.equal(rows.length, 3); assert.deepEqual(Array.from(rows, r => r[6]), [null, null, 5]);
+  assert.ok(rows.every(r => r[10] === 'شيت الاستبيان')); assert.match(note, /التقييمات: 1 · استبيان من غير درجة: 2/);
+  assert.equal(sheets[0].rows[2][6].v, 0, 'the old automatic-platform rating summary remains unchanged');
+});

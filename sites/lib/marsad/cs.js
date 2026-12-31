@@ -167,34 +167,46 @@ function setup(app) {
   app.route('POST', '/api/cs/import', async ctx => {
     const who = await app.requireAdmin(ctx, 'admin');
     const list = Array.isArray(ctx.body?.rows) ? ctx.body.rows.slice(0, 300) : [];
-    const writes = [], keys = [], out = { added: 0, skipped: 0, cancellations: 0, bad: 0 };
-    const seen = new Set();
+    const writes = [], out = { added: 0, skipped: 0, cancellations: 0, bad: 0, complaintsAdded: 0, complaintsSkipped: 0, surveysAdded: 0, surveysSkipped: 0 };
+    const seen = new Set(), counted = (survey, added) => { out[added ? 'added' : 'skipped']++; out[(survey ? 'surveys' : 'complaints') + (added ? 'Added' : 'Skipped')]++; };
     for (const x of list) {
-      const day = String(x.day || '').slice(0, 10), norm = t => String(t || '').normalize('NFKC').replace(/[\p{M}ـ\\]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+      const day = String(x.day || '').slice(0, 10), norm = t => String(t ?? '').normalize('NFKC').replace(/[\p{M}ـ\\]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
       if (!validDate(day) || day > businessDay(ctx.now)) { out.bad++; continue; }
-      const t = norm(x.type), hit = TYPE_MAP.find(([re]) => re.test(t));
-      if (hit?.[1] === 'cancel') { out.cancellations++; continue; }
+      const survey = x.kind === 'survey', t = norm(x.type), hit = TYPE_MAP.find(([re]) => re.test(t));
+      if (!survey && hit?.[1] === 'cancel') { out.cancellations++; continue; }
       const cells = [x.platform, x.branch].map(norm), platform = cells.map(platformOf).find(Boolean), branch = cells.map(branchOfText).find(Boolean) || 'غير محدد';
-      const text = clean(x.complaint, 500), action = clean(x.action, 500);
-      if (!platform || !text || text.length < 3) { out.bad++; continue; }
-      const [type, dept] = hit?.[1] || ['أخرى', null];
-      const key = ['cs', day, platform, branch, norm(x.customer), norm(text).slice(0, 120)].join('|');
-      if (seen.has(key)) { out.skipped++; continue; }
-      seen.add(key); keys.push(key);
-      writes.push({ key, day, platform, branch, customer: clean(x.customer, 80), text, type, dept, action, area: clean(x.area, 80), notes: clean(x.notes, 1000), phone: clean(String(x.phone ?? '').replace(/[^\d+]/g, ''), 20), orderNo: clean(x.orderNo, 30) });
-    }
-    if (writes.length) {
-      const have = new Set();
-      for (let i = 0; i < keys.length; i += 90) for (const r of await db.prepare('SELECT key FROM cs_import_keys WHERE key IN (' + keys.slice(i, i + 90).map(() => '?').join(',') + ')').all(...keys.slice(i, i + 90))) have.add(r.key);
-      for (const w of writes) {
-        if (have.has(w.key)) { out.skipped++; continue; }
-        const r = await db.prepare('INSERT INTO cs_entries (day, platform, branch, customer, phone, order_no, rating, comment, complaint, complaint_type, department, reached, action, by_name, created_at, updated_at, area) VALUES (?,?,?,?,?,?,NULL,?,?,?,?,NULL,?,?,?,?,?)')
-          .run(w.day, w.platform, w.branch, w.customer, w.phone, w.orderNo, w.notes, w.text, w.type, w.dept, w.action, 'الشيت', ctx.now, ctx.now, w.area);
-        await db.prepare('INSERT OR IGNORE INTO cs_import_keys (key, entry_id) VALUES (?, ?)').run(w.key, r.lastInsertRowid);
-        out.added++;
+      const common = { survey, day, platform, branch, customer: clean(x.customer, 80), area: clean(x.area, 80), notes: clean(x.notes, 1000), phone: clean(String(x.phone ?? '').replace(/[^\d+]/g, ''), 20), orderNo: clean(x.orderNo, 30) };
+      let w;
+      if (survey) {
+        const rating = x.rating == null || x.rating === '' ? null : Number(x.rating), occurrence = Number(x.occurrence);
+        if (!platform || (!common.notes && rating == null) || (rating != null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5)) || !Number.isInteger(occurrence) || occurrence < 1 || occurrence > 5000) { out.bad++; continue; }
+        // A survey can legitimately repeat identical answers (same name/branch/text). Its occurrence
+        // number in that day's report preserves each while removing repeats of the same upload.
+        const key = ['cs-survey', day, platform, branch, norm(common.area), norm(common.customer), norm(common.notes), rating ?? '', norm(common.orderNo), norm(common.phone), occurrence].join('|');
+        w = { ...common, key, rating, text: null, type: null, dept: null, action: null };
+      } else {
+        const text = clean(x.complaint, 500), action = clean(x.action, 500);
+        if (!platform || !text || text.length < 3) { out.bad++; continue; }
+        const [type, dept] = hit?.[1] || ['أخرى', null];
+        // Unchanged historical key: existing imported complaints are still recognized, even when a
+        // neighbouring survey was previously (incorrectly) read as their notes/area.
+        const key = ['cs', day, platform, branch, norm(x.customer), norm(text).slice(0, 120)].join('|');
+        w = { ...common, key, rating: null, text, type, dept, action };
       }
+      if (seen.has(w.key)) { counted(survey, false); continue; }
+      seen.add(w.key); writes.push(w);
     }
-    if (out.added) await app.audit('cs_import', null, { actor: who.name, added: out.added });
+    // Keep a record and its import key together in a short atomic batch, including competing re-uploads.
+    // The guarded insert has no effect when its key exists; the key for a new insert points to the
+    // highest AUTOINCREMENT id in this same transaction. No extra schema or live migration is needed.
+    const insert = db.prepare('INSERT INTO cs_entries (day, platform, branch, customer, phone, order_no, rating, comment, complaint, complaint_type, department, reached, action, by_name, created_at, updated_at, area) SELECT ?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cs_import_keys WHERE key = ?)');
+    const keyInsert = db.prepare('INSERT OR IGNORE INTO cs_import_keys (key, entry_id) SELECT ?, MAX(id) FROM cs_entries');
+    for (let i = 0; i < writes.length; i += 30) {
+      const chunk = writes.slice(i, i + 30);
+      const result = await db.batch(chunk.flatMap(w => [insert.bind(w.day, w.platform, w.branch, w.customer, w.phone, w.orderNo, w.rating, w.notes, w.text, w.type, w.dept, w.action, w.survey ? 'شيت الاستبيان' : 'الشيت', ctx.now, ctx.now, w.area, w.key), keyInsert.bind(w.key)]));
+      chunk.forEach((w, j) => counted(w.survey, !!result[j * 2].changes));
+    }
+    if (out.added) await app.audit('cs_import', null, { actor: who.name, added: out.added, complaints: out.complaintsAdded, surveys: out.surveysAdded });
     return { ok: true, ...out };
   });
   // The branch's rating of the day on Talabat and the competitor's (empty removes it).

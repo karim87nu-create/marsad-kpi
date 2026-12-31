@@ -200,7 +200,7 @@
   const IVR = window.MarsadIvr({ api, h, $, table, kpi, state, pill });
   const AGENTS = window.MarsadAgents({ api, dayData: () => dayData(), stateLabel: s => stateLabel(s), $, table, kpi, state, pill, openProfile: id => { state.profile = id; show('profile'); } });
   const FOLLOW = window.MarsadFollow({ api, $, table, kpi, state, pill });
-  const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x) });
+  const REASONS = window.MarsadReasons({ api, h, $, table, kpi, state, isAdmin: () => isAdmin(), showError: x => showError(x), refreshCs: () => CS.render() });
   const CS = window.MarsadCs({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi, state, canWrite: () => canCs(), csOnly: () => csOnly(), me: () => who, isAdmin: () => isAdmin(), showError: x => showError(x), cairoToday: () => cairoToday() });
   const PERFORMANCE = window.MarsadPerformance({ api, h, $, table, kpi, state, exportSheets, showError });
   const EXP = window.MarsadExports({ api, h, $, state, showError: x => showError(x) });
