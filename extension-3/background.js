@@ -247,10 +247,10 @@ browser.tabs.onRemoved.addListener(id => {
 // period and the «cancelled» filter are chosen there, the list and the reasons are read, and the tab closes. One at a time, 14 minutes at most.
 let historyJob = null;
 function openHistoryJob(job, windowId) {
-  if (historyJob || !['last_7_days', 'last_30_days'].includes(job?.range)) return;
+  if (historyJob || !['last_7_days', 'last_30_days', 'today'].includes(job?.range)) return;
   const mine = historyJob = { range: job.range, tabId: null };
   mine.ready = browser.tabs.create({ url: 'https://partner-app.talabat.com/orders', active: false, windowId })
-    .then(tab => { mine.tabId = tab.id; mine.timer = setTimeout(() => closeHistoryJob(mine), 14 * 60000); }, () => { if (historyJob === mine) historyJob = null; });
+    .then(tab => { mine.tabId = tab.id; mine.timer = setTimeout(() => closeHistoryJob(mine), (mine.range === 'today' ? 4 : 14) * 60000); }, () => { if (historyJob === mine) historyJob = null; });
 }
 function closeHistoryJob(job) {
   if (!job) return;

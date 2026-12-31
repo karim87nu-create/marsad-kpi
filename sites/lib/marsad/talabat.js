@@ -108,6 +108,7 @@ function setup(app) {
     const now = ctx.now, list = (Array.isArray(ctx.body?.orders) ? ctx.body.orders : []).slice(0, 800), writes = [];
     // Each Talabat screen says it is alive every minute: its version, how many live orders it sees, the last detail read.
     const sc = ctx.body?.screen;
+    let screenNow = null;
     if (sc && /^[a-z0-9]{4,12}$/.test(String(sc.id || ''))) {
       const all = parseJson(await setting('talabat_screens'), {});
       const before = all[sc.id];
@@ -120,6 +121,10 @@ function setup(app) {
       const stores = [...new Set((Array.isArray(ctx.body?.codes) ? ctx.body.codes : []).map(c => c?.store && storeName(storeSpelling(c.store))).filter(Boolean))];
       const shown = stores.length ? stores : outlets.length === 1 && OUTLET_BRANCH[outlets[0]] ? [storeName(OUTLET_BRANCH[outlets[0]].replace(/ى$/, 'ي'))] : null;
       if (shown || before?.branches) all[sc.id].branches = shown ? shown.slice(0, 5) : before.branches;
+      // Karim 12-31 (#2045): when this screen came back after being away, and its first push of the operating day.
+      all[sc.id].backAt = !before || now - before.at > 4 * 60000 ? now : before.backAt ?? null;
+      all[sc.id].dayAt = before && isOperating(now) && businessDay(before.at) !== businessDay(now) ? now : before?.dayAt ?? null;
+      screenNow = all[sc.id];
       const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
       await put('talabat_screens', JSON.stringify(Object.fromEntries(keep)));
     }
@@ -308,6 +313,7 @@ function setup(app) {
     const past = ctx.body?.history;
     if (past) {
       if (past.done) await historyDone(past, now);
+      else if (past.range === 'today') need = list.length && !list.some(o => o?.detail) ? await emptyToOpen(ids) : [];
       else if (list.length > 1) need = await cancelsToOpen(ids);
     }
     // This screen's live page shows a branch whose new orders it does not receive: the extension opens the page again (3.1.99).
@@ -322,7 +328,9 @@ function setup(app) {
       const shown = [...new Set(ctx.body.codes.map(c => String(c?.id || '').replace(/\D/g, '').slice(0, 20)).filter(id => id.length >= 6))].slice(0, 50);
       if (shown.length) reload = !!await db.prepare(`SELECT 1 AS x FROM talabat_orders WHERE id IN (${shown.map(() => '?').join(',')}) AND (items IS NULL OR items = '[]') AND first_seen BETWEEN ? AND ? LIMIT 1`).get(...shown, now - 30 * 60000, now - 90000);
     }
-    const job = sc && !past ? await nextHistory(sc, now).catch(() => null) : null;
+    // Karim 12-31: a page left open overnight may hold yesterday's connection and receive nothing: opened again once at the start of the day.
+    if (sc && !reload && screenNow?.dayAt && now - screenNow.dayAt < 150000) reload = true;
+    const job = sc && !past ? await nextHistory(sc, now, screenNow).catch(() => null) : null;
     return { ok: true, ...(reload ? { reload } : {}), ...(job ? { historyJob: job } : {}), ...(past ? { need } : {}), want: want.map(r => r.id), phones: main && !!await app.whatsapp?.wantPhones(), serverNow: iso(now) };
   }, { limit: 1024 * 1024 });
 
@@ -331,27 +339,42 @@ function setup(app) {
   // every two hours. What is covered is kept per branch, so a report can say which days are not known yet.
   const versionOf = v => String(v || '').split('.').reduce((n, x) => n * 1000 + (Number(x) || 0), 0), READS_HISTORY = versionOf('3.1.100'), EVERY = 2 * 3600000;
   const historyState = async () => { const s = parseJson(await setting('talabat_cancels_read'), null); return { branches: {}, screens: {}, lease: {}, ...(s && typeof s === 'object' ? s : {}) }; };
-  async function nextHistory(sc, now) {
+  const READS_TODAY = versionOf('3.1.105');
+  async function nextHistory(sc, now, screen) {
     if (versionOf(sc.version) < READS_HISTORY) return null;
     const branches = parseJson(await setting('talabat_screens'), {})[sc.id]?.branches || [];
     if (!branches.length) return null;
     const s = await historyState(), mine = s.screens[sc.id];
     if (Object.values(s.lease).some(l => l.until > now && (l.screen === sc.id || l.branches.some(b => branches.includes(b))))) return null;
+    // An order of today that never came is read first: only this branch's screen can see it.
+    const due = versionOf(sc.version) >= READS_TODAY && app.talabatTodayDue ? await app.talabatTodayDue(branches, screen, s, now) : null;
+    if (due) {
+      const was = s.today?.[due.branch] || {}, tries = Object.fromEntries(Object.entries(was.tries || {}).filter(([k]) => k.startsWith(businessDay(now))));
+      for (const k of due.keys) tries[k] = (tries[k] || 0) + 1;
+      s.today = { ...s.today, [due.branch]: { at: now, tries } };
+      s.lease[sc.id] = { screen: sc.id, branches, until: now + 5 * 60000 };
+      await put('talabat_cancels_read', JSON.stringify(s));
+      return { range: 'today' };
+    }
     // The same screen again: after two hours; after three minutes while reasons are left to read; after 20 when it failed.
     if (mine && now - mine.at < (mine.left ? 3 * 60000 : mine.ok ? EVERY : 20 * 60000)) return null;
-    const due = branches.filter(b => { const x = s.branches[b]; return !x || x.left || now - x.at >= EVERY; });
-    if (!due.length) return null;
-    const recent = due.every(b => s.branches[b]?.ok && now - s.branches[b].at < 4 * 86400000);
+    const late = branches.filter(b => { const x = s.branches[b]; return !x || x.left || now - x.at >= EVERY; });
+    if (!late.length) return null;
+    const recent = late.every(b => s.branches[b]?.ok && now - s.branches[b].at < 4 * 86400000);
     for (const [k, l] of Object.entries(s.lease)) if (l.until <= now) delete s.lease[k];
     // Reasons still missing may belong to the older weeks: the long period stays until none is left.
     s.lease[sc.id] = { screen: sc.id, branches, until: now + 15 * 60000 };
     await put('talabat_cancels_read', JSON.stringify(s));
-    return { range: recent && due.every(b => !s.branches[b].left) ? 'last_7_days' : 'last_30_days' };
+    return { range: recent && late.every(b => !s.branches[b].left) ? 'last_7_days' : 'last_30_days' };
   }
   async function historyDone(m, now) {
     const s = await historyState(), id = String(m.screen || ''), lease = s.lease[id];
     if (!lease) return;
     delete s.lease[id];
+    if (m.range === 'today') {   // today's orders, not a reading of the cancellations
+      for (const b of lease.branches) if (s.today?.[b]) s.today[b] = { ...s.today[b], done: now, ok: m.ok === true, rows: Number(m.rows) || 0, read: Number(m.read) || 0, ...(m.note ? { note: String(m.note).slice(0, 160) } : {}) };
+      await put('talabat_cancels_read', JSON.stringify(s)); return;
+    }
     const ok = m.ok === true && validDate(String(m.from || '')), left = Math.max(0, Number(m.left) || 0), note = m.note ? { note: String(m.note).slice(0, 160) } : {};
     s.screens[id] = { at: now, ok, left, rows: Number(m.rows) || 0, ...note };
     for (const [k, x] of Object.entries(s.screens)) if (now - x.at > 7 * 86400000) delete s.screens[k];
@@ -361,6 +384,15 @@ function setup(app) {
       s.branches[b] = { at: now, ok: true, left, from: joined && was.from < m.from ? was.from : m.from, to: businessDay(now) };
     }
     await put('talabat_cancels_read', JSON.stringify(s));
+  }
+  // Today's list: the orders the Marsad has no dishes of (never seen on a live screen).
+  async function emptyToOpen(ids) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      out.push(...await db.prepare(`SELECT id FROM talabat_orders WHERE id IN (${part.map(() => '?').join(',')}) AND (items IS NULL OR items = '[]') AND COALESCE(status,'') NOT IN ('CANCELLED','REJECTED')`).all(...part));
+    }
+    return out.map(r => r.id).slice(0, 8);
   }
   // Asked for in detail: the restaurant's own first, newest first; each order's reason is read once.
   async function cancelsToOpen(ids) {
@@ -459,7 +491,7 @@ function setup(app) {
     if (teach && app.learn) await app.learn.replaceMany('talabat',evidence);
     const shape = (a, h, id) => a && { no: a.no, sn: a.sn ?? null, at: iso(a.t), user: names[a.user] || a.user || null, branch: a.branch, amount: a.amount ?? null, manual: h === 'manual', how: h || null, cancelled: !!a.cancelled,
       items: id && itemsOf.get(id) || null };
-    return { rows, matches: new Map([...matches].map(([k, a]) => [k, shape(a, how.get(k), k)])), states: decision.states, hasApex: Array.isArray(d?.online), unmatchedApex: apex.filter(a => !usedA.has(String(a.no))).map(a => shape(a)) };
+    return { rows, matches: new Map([...matches].map(([k, a]) => [k, shape(a, how.get(k), k)])), states: decision.states, hasApex: Array.isArray(d?.online), apexTags: apex.filter(a => a.tag).map(a => ({ tag: a.tag, branch: a.branch })), unmatchedApex: apex.filter(a => !usedA.has(String(a.no))).map(a => shape(a)) };
   }
 
   function talabatGaps(rows, now) {
@@ -653,7 +685,7 @@ function setup(app) {
       if (!out.some(x => x.branch === f.branch)) out.push({ id: 'frozen-' + f.branch, branch: f.branch, frozen: true, minutes: Math.floor((now - f.since) / 60000), since: f.since });
     return out;
   };
-  app.talabat = { matchDay, alerts, invalidate: day => { matchRevision++; matchCache.delete(day); } };
+  app.talabat = { matchDay, alerts, storeName, invalidate: day => { matchRevision++; matchCache.delete(day); } };
   app.route('GET', '/api/talabat/day', async ctx => {
     await app.requireAdmin(ctx);
     const day = validDate(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);

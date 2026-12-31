@@ -28,8 +28,25 @@ window.MarsadTransferLive = function MarsadTransferLive(ctx) {
       h('span', { textContent: 'شاشة طلبات:' }), p.talabatScreen ? pill('شغالة', 'ok') : pill('مش شغالة', 'bad'),
       data.stale ? pill('القائمة متأخرة شوية', 'warn') : null, h('span', { className: 'muted', textContent: ' آخر تحديث ' + clock(new Date(fetchedAt + offset).toISOString()) }));
   }
+  // What never reached the Marsad (Karim 12-31, #2045): a number missing from a branch's sequence, and a branch with no live screen.
+  let watchKey = '';
+  function drawWatch() {
+    const w = data.watch || {}, gaps = w.gaps || [], screens = w.screens || [], key = JSON.stringify([gaps, screens]);
+    if (key === watchKey) return; watchKey = key;
+    if (!gaps.length && !screens.length) { $('tlWatch').replaceChildren(); return; }
+    const row = (...x) => h('div', { className: 'inline', style: 'flex-wrap:wrap;gap:8px;margin:6px 0' }, ...x);
+    $('tlWatch').replaceChildren(h('article', { className: 'panel' }, h('h2', { textContent: 'أوردرات طلبات اللي ماوصلتش المرصد' }),
+      ...screens.map(s => row(pill('شاشة ' + s.branch + ' مش شغالة', 'bad'), h('span', { textContent: (s.last ? 'آخر مرة بعتت ' + clock(s.last) + '. ' : '') + 'افتحوا صفحة Live Orders بتاعة الفرع، وتابعوا أوردراته على طلبات لحد ما ترجع.' }))),
+      ...gaps.map(g => {
+        const done = h('button', { className: 'ghost small', textContent: 'راجعته' });
+        done.onclick = async () => { done.disabled = true; try { await api('/api/talabat/gap-seen', { method: 'POST', body: { key: g.key } }); await refresh(); } catch (e) { done.disabled = false; ctx.showError(e); } };
+        return row(pill('#' + g.code + ' — ' + g.branch, 'bad'), h('span', { textContent: 'جه #' + g.before + ' (' + clock(g.prevAt) + ') وبعده #' + g.after + ' (' + clock(g.nextAt) + ')، والرقم ده مش عندنا. دوّروا عليه على طلبات واتأكدوا إنه على Apex.'
+          + ((g.apex || []).length ? ' متسجل بإيد على Apex لنفس الفرع من غير رقم طلبات: ' + g.apex.map(a => '#' + (a.sn ?? a.no) + ' الساعة ' + clock(a.at) + (a.amount != null ? ' بـ' + Math.round(a.amount) + ' ج' : '') + (a.user ? ' (' + a.user + ')' : '')).join('، ') + '.' : '') }), ...(ctx.canWrite() ? [done] : []));
+      })));
+  }
   function draw() {
     if (!data) return;
+    drawWatch();
     const L = data.list || [], by = st => L.filter(x => x.state === st);
     const waiting = [...by('waiting'), ...by('claimed')].filter(x => !x.scheduled || mins(ms(x.at)) != null), writing = by('writing'), failed = by('failed'), onApex = by('apex');
     const auto = onApex.filter(x => x.how === 'auto'), took = onApex.map(x => mins(ms(x.at), ms(x.enteredAt))).filter(v => v != null && v < 180);

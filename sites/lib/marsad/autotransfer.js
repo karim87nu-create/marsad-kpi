@@ -525,8 +525,8 @@ function setup(app) {
       else Object.assign(x, { state: 'waiting', why: n ? (n.decision === 'wait' ? activeReasons(n.reasons).join(' · ') : n.decision === 'would' ? 'كان هيتحوّل (تجربة)' : '') : 'لسه ما اتراجعش' });
       list.push(x);
     }
-    const writerSeen = Number(await setting('apex_writer_seen')) || null;
-    return { serverNow: iso(now), day, stale: q?.stale === true, autoMode: await mode(), writerMode: await setting('apex_bridge_mode') || 'shadow',
+    const writerSeen = Number(await setting('apex_writer_seen')) || null, watch = await app.talabatWatch?.(now).catch(() => null);
+    return { serverNow: iso(now), day, watch: watch ? { gaps: watch.gaps.map(g => ({ ...g, prevAt: iso(g.prevAt), nextAt: iso(g.nextAt) })), screens: watch.screens } : null, stale: q?.stale === true, autoMode: await mode(), writerMode: await setting('apex_bridge_mode') || 'shadow',
       parts: { writerSeen: iso(writerSeen), apexPush: iso(apex.pushedAt), talabatScreen: q?.liveScreen === true }, list };
   };
   // One day's transfer to Apex (Karim 11-14, the KPIs): orders, on Apex, automatic, the minutes from arrival to Apex

@@ -34,7 +34,7 @@ function setup(app) {
 
   // What needs a person now, most urgent first. Each item has a stable key (for Telegram: told once).
   app.homeAttention = async (now, t, b) => {
-    const out = [], add = (key, level, text, view) => out.push({ key, level, text, view });
+    const out = [], add = (key, level, text, view, liveOnly) => out.push({ key, level, text, view, ...(liveOnly ? { liveOnly: true } : {}) });
     const open = isOperating(now);
     for (const x of t.list) {
       const tag = (x.source === 'talabat' ? 'طلبات #' : 'الموقع #') + (x.code || x.ref) + (x.branch ? ' — ' + x.branch : '');
@@ -62,8 +62,15 @@ function setup(app) {
       if (w == null || w >= 5) add('part:writer', 'bad', 'كاتب Apex مش شغال' + (w != null ? ' من ' + w + ' دقيقة' : ''), 'system');
       if (a == null || a >= 5) add('part:apex', 'bad', 'المرصد مش بيقرا من Apex' + (a != null ? ' من ' + a + ' دقيقة' : ''), 'system');
       if (!t.parts.talabatScreen) add('part:talabat', 'warn', 'شاشة لايف طلبات مش مفتوحة — أوردرات طلبات مش بتوصل', 'transferLive');
-      for (const x of app.talabatScreensStalled ? await app.talabatScreensStalled(now).catch(() => []) : [])
+      const stalled = app.talabatScreensStalled ? await app.talabatScreensStalled(now).catch(() => []) : [];
+      for (const x of stalled)
         add('part:talabatScreen:' + x.id, 'bad', 'شاشة لايف طلبات' + (x.branch ? ' بتاعة ' + x.branch : '') + ' وقفت من ' + x.minutes + ' دقيقة — أوردراتها الجديدة مش بتظهر في التحويل؛ شوف الجهاز ده (نايم؟ التاب اتقفل؟ طلبات خرّجه؟)', 'transferLive');
+      // Karim 12-31 «والتنبيهات دي تبقي في صفحه اللايف»: on the live pages only, not in the manager's Telegram group.
+      const lost = await app.talabatWatch?.(now).catch(() => null);
+      for (const x of lost?.screens || []) if (!stalled.some(y => y.branch === x.branch))
+        add('live:screen:' + x.branch, 'bad', 'شاشة لايف طلبات بتاعة ' + x.branch + ' مش شغالة — أوردرات الفرع مش بتوصل؛ افتحوا صفحة Live Orders بتاعته', 'transferLive', true);
+      for (const g of lost?.gaps || [])
+        add('live:gap:' + g.key, now - g.nextAt < 3 * HOUR ? 'bad' : 'warn', 'أوردر طلبات #' + g.code + ' — ' + g.branch + ' ماوصلش المرصد (جه #' + g.before + ' وبعده #' + g.after + ')', 'transferLive', true);
     }
     const rank = { bad: 0, warn: 1 };
     return out.sort((x, y) => rank[x.level] - rank[y.level]);
@@ -114,7 +121,7 @@ function setup(app) {
       if (!await db.prepare('SELECT 1 FROM telegram_log WHERE key = ?').get(key)) await tell(key, 'managerWeekly', await weekText(day, now), now);
     }
     if (rules.managerAttention === false || !isOperating(now)) return;
-    const h = await app.homeNow(now);
+    const h = await app.homeNow(now); h.attention = h.attention.filter(a => !a.liveOnly);
     const slot = Math.floor(now / HOUR);
     // Karim 11-14 «لي علي الجروب بتاعي مفيش ردود تغيير حاله»: what was told and is no longer so gets a reply under it.
     const open = new Set(h.attention.map(a => a.key));

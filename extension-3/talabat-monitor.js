@@ -1119,9 +1119,28 @@
     }
     return { ok: whole, from, rows: rows.length, read, left: ids.length - read, stores: [...new Set(rows.map(o => o.store).filter(Boolean))].slice(0, 6), ...(whole ? {} : { note: 'القايمة وقفت قبل أول الفترة' }) };
   }
+  // Karim 12-31 (#2045): an order that came while the branch's live page was closed or received nothing never reached the Marsad. The branch's own
+  // Order History opens in the background, today's orders are sent, and those the server has no dishes of are opened and read.
+  async function readToday() {
+    const limit = Date.now() + 3 * 60000, start = dayStart();
+    if (!await until(gridRows, 40000)) return { ok: false, rows: 0, note: 'السجل ماحملش' };
+    const more = () => [...document.querySelectorAll('button,div,span,p')].find(e => e.childElementCount === 0 && /^(Load more|عرض المزيد|تحميل المزيد)$/i.test(e.textContent.trim()));
+    let rows = await scan();
+    for (let i = 0; i < 12 && more() && Date.now() < limit && !rows.some(o => o.at != null && o.at < start); i++) { const n = gridRows(); more().click(); await until(() => gridRows() > n, 6000); await sleep(400); rows = await scan(); }
+    const list = rows.filter(o => o.at != null && o.at >= start - 60000 && o.at < start + 864e5);
+    if (!list.length) return { ok: rows.some(o => o.at != null), rows: 0, ...(rows.some(o => o.at != null) ? {} : { note: 'وقت الصفوف مااتقراش' }) };
+    if (!await push(list, {})) return { ok: false, rows: list.length, note: 'الإرسال فشل' };
+    let read = 0; const ids = need.slice(0, 8), byId = new Map(list.map(o => [o.id, o]));
+    for (const id of ids) {
+      if (Date.now() > limit) break;
+      const d = await openDetail(id); await closeDetail();
+      if (d && await push([{ ...d, store: byId.get(id)?.store, total: byId.get(id)?.total }], {})) read++;
+    }
+    return { ok: read === ids.length, rows: list.length, read, left: ids.length - read, stores: [...new Set(list.map(o => o.store).filter(Boolean))].slice(0, 6) };
+  }
   await sleep(4000);
   if (typeof state !== 'undefined' && state.role === 'historyJob') {
-    const done = await readCancels(state.job.range).catch(e => ({ ok: false, rows: 0, note: String(e?.message || e).slice(0, 160) }));
+    const done = await (state.job.range === 'today' ? readToday() : readCancels(state.job.range)).catch(e => ({ ok: false, rows: 0, note: String(e?.message || e).slice(0, 160) }));
     await push([], { ...done, done: true });
     return;
   }

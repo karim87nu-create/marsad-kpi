@@ -187,7 +187,7 @@
   const OR = window.MarsadOrders({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, C, exportRows, serverNow, cairoToday, state, hm: v => hm(v), showError, review: () => INS, cancelList: () => INS.owners() });
   const SITE = window.MarsadSite({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, kpi, pill, serverNow, state, showError, exportRows, canWrite: () => canWrite(), extensionCall: (...a) => extensionCall(...a), review: () => INS });
   const setRange = (from, to) => { $('day').value = from; $('dayTo').value = to; $('applyRange').click(); };
-  const TL = window.MarsadTransferLive({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi });
+  const TL = window.MarsadTransferLive({ orderColumn: of => orderColumn(of), showOrder: q => showOrder(q), api, h, $, table, pill, kpi, canWrite: () => canWrite(), showError: x => showError(x) });
   const HOME = window.MarsadHome({ api, h, $, pill, kpi, dur, show: v => show(v) });
   const TREND = window.MarsadTrend({ api, h, $, exportRows: (...a) => exportRows(...a) });
   const DAILY = window.MarsadDaily({ api, h, $, table, kpi, dur, exportRows: (...a) => exportRows(...a) });
