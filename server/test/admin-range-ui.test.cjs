@@ -46,6 +46,19 @@ test('admin from/to selection loads the selected period in summary and followup'
     w.document.querySelector('#view-kpi .pghead-tools button').click();w.MarsadXlsx.download=old;tb.remove();
     const sh=got[0][1].find(x=>x.rows.length===2&&x.columns[0].type==='percent');
     assert.ok(sh,'percent column typed');assert.equal(JSON.stringify(sh.rows.map(r=>r[0])),"[35,40]");assert.match(got[0][0],/2026-10-20 إلى 2026-10-21/); }
+  // The customer-service page header must use the full workbook, not the generic paginated table export.
+  await admin('POST', '/api/cs', { day: '2026-10-20', platform: 'الكول سنتر', branch: 'التجمع', complaint: 'تأخير' });
+  await admin('POST', '/api/cs', { day: '2026-10-21', platform: 'وفرها', branch: 'التجمع', rating: 5 });
+  w.document.querySelector('[data-view="cs"]').click();
+  await until(()=>!w.document.getElementById('view-cs').hidden && w.document.querySelector('#csTable table'));
+  const csFiles=[]; const grid=w.MarsadXlsx.grid; w.MarsadXlsx.grid=(name,sheets)=>csFiles.push({name,sheets});
+  const csButton=w.document.querySelector('#view-cs .pghead-tools button');
+  assert.match(csButton.textContent,/الشكاوى والتقييمات/);
+  csButton.click(); await until(()=>csFiles.length===1 && !csButton.disabled);w.MarsadXlsx.grid=grid;
+  assert.match(csFiles[0].name,/2026-10-20_2026-10-21/);
+  assert.equal(csFiles[0].sheets.find(s=>s.name==='الشكاوى').rows[1][6], 'تأخير');
+  assert.equal(csFiles[0].sheets.find(s=>s.name==='التقييمات').rows[1][6], 5);
+  w.document.querySelector('[data-view="kpi"]').click();
   w.document.querySelector('[data-range="week"]').click();
   await until(()=>/آخر|الفترة/.test(w.document.getElementById('kpiPeriod').textContent) && w.document.getElementById('day').value!==w.document.getElementById('dayTo').value);
   // التشغيل الآلي: the Talabat screens, the Apex writer and the stops moved out of «الإدارة».

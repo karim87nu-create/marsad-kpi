@@ -45,7 +45,11 @@
       det.append(sum, body);
       const tools = document.createElement('div'); tools.className = 'pghead-tools';
       const bx = document.createElement('button'); bx.type = 'button'; bx.textContent = 'تصدير Excel';
-      bx.onclick = () => exportView(view, title);
+      // The CS tables are paginated and combine several rating sources. Export the full selected period, not the visible page of rows.
+      if (id === 'cs') {
+        bx.textContent = 'تصدير الشكاوى والتقييمات Excel';
+        bx.onclick = () => window.MarsadCsExport?.(bx);
+      } else bx.onclick = () => exportView(view, title);
       const bp = document.createElement('button'); bp.type = 'button'; bp.textContent = 'طباعة';
       bp.onclick = () => window.print();
       tools.append(bx, bp);

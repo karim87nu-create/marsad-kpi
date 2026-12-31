@@ -131,6 +131,43 @@ test('the comments workbook holds the reviews the extension read, not what was t
   assert.equal(sheets[0].rows.slice(6).length, 1); assert.equal(sheets[0].rows.at(-1)[1], 'وحش');
 });
 
+test('customer-service export adds every complaint and all ratings, including quiet and positive, without repeating matched follow-ups', async () => {
+  const entry = (id, platform, fields) => ({ id, day: '2026-12-23', platform, branch: 'التجمع', orderNo: String(id), ...fields });
+  const data = { entries: [entry(1, 'طلبات', { complaint: 'ناقص', rating: 1, phone: '01001234567', by: 'سارة' }),
+    entry(2, 'الكول سنتر', { complaint: 'تأخير', department: 'التوصيل' }), entry(3, 'وفرها', { rating: 4 }),
+    entry(4, 'الموقع', { rating: 5 }), entry(5, 'طلبات', { rating: 3, comment: 'يدوي' }), entry(6, 'الموقع', { rating: 2 }),
+    entry(7, 'الكول سنتر', { comment: 'استفسار' })],
+    platformFeedback: [entry(10, 'طلبات', { rating: 2, comment: 'تقييم أصلي', complaint: 'ناقص', followupId: 1, orderNo: '1' }),
+      entry(11, 'طلبات', { rating: 5, comment: 'ممتاز' }), entry(12, 'طلبات', { rating: 1 }),
+      entry(13, 'الموقع', { rating: null, comment: 'تعليق فقط', followupId: 6, orderNo: '6' }), entry(14, 'الموقع', { rating: 5, comment: null })] };
+  const { sheets, note, asked } = await run('customerService', () => data);
+  assert.equal(asked.join(), '/api/cs?from=2026-12-23&to=2026-12-23');
+  assert.equal(sheets.map(s => s.name).join(), 'طلبات,الموقع,الشكاوى,التقييمات');
+  assert.match(note, /الشكاوى: 2 · التقييمات: 8/);
+  const complaints = sheets[2].rows.slice(1), ratings = sheets[3].rows.slice(1);
+  assert.equal(complaints.map(r => r[6]).join(), 'ناقص,تأخير'); assert.equal(complaints[0][4], '01001234567');
+  assert.equal(complaints[1][8], 'التوصيل');
+  assert.equal(ratings.map(r => r[5]).join(), '1,11,12,6,14,3,4,5');
+  assert.equal(ratings.map(r => r[6]).join(), '2,5,1,2,5,4,5,3');
+  assert.equal(ratings[0][4], '01001234567'); assert.equal(ratings[0][10], 'تلقائي');
+  assert.equal(ratings[3][10], 'يدوي'); assert.equal(ratings[5][1], 'وفرها');
+  // Read the actual XLSX writer output: detail sheets are consumable and identifier/score types stay correct.
+  const xlsx = fs.readFileSync(path.join(__dirname, '../../sites/public/admin/xlsx.js'), 'utf8'), page = { window: {}, TextEncoder, Blob };
+  vm.runInNewContext(xlsx, page);
+  const file = page.window.MarsadXlsx.grid(null, sheets), ExcelJS = require('exceljs'), workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(await file.arrayBuffer()));
+  const cs = workbook.getWorksheet('الشكاوى'), rs = workbook.getWorksheet('التقييمات');
+  assert.equal(cs.rowCount, 3); assert.equal(rs.rowCount, 9);
+  assert.equal(cs.getCell('E2').value, '01001234567'); assert.equal(rs.getCell('G2').value, 2);
+  assert.equal(rs.getCell('H4').value, null); assert.equal(rs.getCell('F2').value, '1');
+  assert.equal(cs.views[0].rightToLeft, true); assert.equal(rs.views[0].state, 'frozen');
+});
+test('customer-service export has both detail headers when the requested dates have no records', async () => {
+  const { sheets, note } = await run('customerService', () => ({ entries: [], platformFeedback: [] }));
+  assert.equal(sheets[2].rows.length, 1); assert.equal(sheets[3].rows.length, 1);
+  assert.match(note, /الشكاوى: 0 · التقييمات: 0/);
+});
+
 // Karim 12-25: «بيانات العملاء ناقصه مع أن ممكن ناخدها من ابيكس».
 test('a review and a complaint take the customer\'s name, phone and area from the order on Apex, only by the order\'s number', async () => {
   const { cairoToUtc } = await import('../src/time.js');

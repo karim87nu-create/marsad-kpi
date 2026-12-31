@@ -355,6 +355,7 @@
         <div class="inline"><button type="button" class="ghost" id="qaReviewBtn">راجع المكرر والأسامي</button></div><div id="qaReview"></div></details>
     </section>
     <section id="view-cs" class="view page" hidden>
+      <p id="csExportMsg" class="muted" aria-live="polite"></p>
       <div id="csCards" class="cards"></div>
       <article class="panel"><h2>العملاء: تكرار الاتصال والأوردرات والشكاوى</h2><p id="linkNote" class="muted"></p><div id="linkAlerts"></div><div id="linkCards" class="cards"></div><div id="linkTable"></div></article>
       <article class="panel"><h2>مكالمات سببها تأخير أو إلغاء الأوردر</h2><p id="causeNote" class="muted"></p><div id="causeCards" class="cards"></div><div id="causeTable"></div></article>
@@ -381,7 +382,7 @@
           <button type="button" data-exp="bySource">الأوردرات اليومية حسب المنطقة والمصدر (الشهر)</button>
           <button type="button" data-exp="cancels">الالغاءات</button>
           <button type="button" data-exp="cancelMatch">مطابقة إلغاءات طلبات مع Apex</button>
-          <button type="button" data-exp="customerService">خدمة العملاء (طلبات والموقع)</button>
+          <button type="button" data-exp="customerService">خدمة العملاء (الشكاوى والتقييمات)</button>
           <button type="button" data-exp="quality">شيت تقييم QA</button>
         </div>
         <p id="expMsg" class="note"></p></article>
@@ -688,7 +689,7 @@
 <script src="ivr.js?v=2"></script>
   <script src="agents.js?v=35"></script>
   <script src="follow.js?v=2"></script>
-<script src="exports.js?v=20"></script>
+<script src="exports.js?v=21"></script>
 <script src="forecast.js?v=2"></script>
 <script src="arabicss-data.js?v=3"></script>
 <script src="transfer-live.js?v=4"></script>
@@ -696,8 +697,8 @@
 <script src="daily.js?v=7"></script>
 <script src="trend.js?v=3"></script>
 <script src="performance.js?v=5"></script>
-<script src="page-head.js?v=6"></script>
-<script src="app.js?v=117"></script>
+<script src="page-head.js?v=7"></script>
+<script src="app.js?v=118"></script>
 </body>
 </html>
 

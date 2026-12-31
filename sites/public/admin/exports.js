@@ -328,9 +328,10 @@ window.MarsadExports = function MarsadExports(ctx) {
     return ['إجمالي ' + rows.length, 'على المطعم: ' + mine.length, ...kinds.filter(k => k !== 'both').map(k => [MATCH[k], rows.filter(x => x.result === k).length]).filter(x => x[1]).map(x => x[0] + ': ' + x[1]), unreadNote(d.unread)].filter(Boolean).join(' · ');
   }
 
-  // ---------- 5. خدمة العملاء (شيتين: طلبات والموقع) ----------
+  // ---------- 5. خدمة العملاء (طلبات والموقع + الشكاوى والتقييمات) ----------
   async function customerService() {
-    const cs = await api('/api/cs?from=' + state.day + '&to=' + state.to);
+    const from = state.day, to = state.to, filename = 'خدمة العملاء ' + fileLabel();
+    const cs = await api('/api/cs?from=' + from + '&to=' + to);
     const H = v => ({ v, s: 'head', b: true });
     // The stars per branch are counted from the list below (change a rating and the counts follow).
     // Karim 11-16 «التقييمات السلبيه الي من غير تعليق تدخل في العدد بس… الي يتكتب يبقي التعليقات السلبيه فقط»: the list holds
@@ -355,8 +356,33 @@ window.MarsadExports = function MarsadExports(ctx) {
     // The website's ratings have no automatic reading since its key was cancelled (12-05): one typed on the page is listed until there is.
     const linked = new Set(sourced.map(e => e.followupId).filter(Boolean));
     const by = p => [...sourced.filter(e => e.platform === p), ...(p === 'الموقع' ? (cs.entries || []).filter(e => e.platform === p && !linked.has(e.id) && !e.complaint && (e.rating != null || e.comment)) : [])];
-    X().grid('خدمة العملاء ' + fileLabel(), [sheetOf('طلبات', by('طلبات')), sheetOf('الموقع', by('الموقع'))]);
-    return by('طلبات').length + by('الموقع').length ? '' : 'مفيش تقييمات للفترة دي';
+    // Keep the traditional platform sheets' definitions and summaries intact. Add the complete
+    // customer-service complaints and ratings as independent detail sheets for all channels.
+    // A manual follow-up matched by /api/cs belongs to its automatic review, not a second rating.
+    const manual = cs.entries || [], manualById = new Map(manual.filter(e => e.id != null).map(e => [e.id, e]));
+    const date = e => ({ v: e.day, t: 'date' });
+    const order = e => e.orderNo == null ? null : String(e.orderNo);
+    const phone = e => e.phone == null ? null : String(e.phone);
+    const sorted = rows => [...rows].sort((a, b) => String(a.day || '').localeCompare(String(b.day || '')));
+    const hasRating = e => e.rating != null && Number.isFinite(Number(e.rating)) && Number(e.rating) >= 1 && Number(e.rating) <= 5;
+    const complaints = sorted(manual.filter(e => String(e.complaint || '').trim()));
+    const reviews = sorted([
+      ...sourced.map(e => {
+        const m = manualById.get(e.followupId);
+        return { ...e, rating: hasRating(e) ? e.rating : m?.rating, customer: e.customer || m?.customer, phone: e.phone || m?.phone,
+          branch: e.branch || m?.branch, orderNo: e.orderNo ?? m?.orderNo, comment: e.comment || m?.comment,
+          reached: e.reached || m?.reached, action: e.action || m?.action, by: m?.by, source: hasRating(e) ? 'تلقائي' : 'يدوي' };
+      }),
+      ...manual.filter(e => !linked.has(e.id)).map(e => ({ ...e, source: 'يدوي' }))
+    ].filter(hasRating));
+    const complaintSheet = { name: 'الشكاوى', widths: [13, 15, 17, 25, 17, 21, 42, 22, 22, 42, 18, 42, 25], freeze: 1,
+      rows: [['التاريخ', 'المنصة', 'الفرع', 'اسم العميل', 'رقم العميل', 'رقم الطلب', 'الشكوى', 'نوع الشكوى', 'القسم المعني', 'الإجراء', 'تم التواصل؟', 'تعليق العميل', 'سجّله'].map(H),
+        ...complaints.map(e => [date(e), e.platform, e.branch, e.customer, phone(e), order(e), e.complaint, e.complaintType, e.department, e.action, e.reached, e.comment, e.by])] };
+    const ratingsSheet = { name: 'التقييمات', widths: [13, 15, 17, 25, 17, 21, 11, 42, 18, 42, 13], freeze: 1,
+      rows: [['التاريخ', 'المنصة', 'الفرع', 'اسم العميل', 'رقم العميل', 'رقم الطلب', 'التقييم', 'تعليق العميل', 'تم التواصل؟', 'الإجراء', 'المصدر'].map(H),
+        ...reviews.map(e => [date(e), e.platform, e.branch, e.customer, phone(e), order(e), Number(e.rating), e.comment, e.reached, e.action, e.source])] };
+    X().grid(filename, [sheetOf('طلبات', by('طلبات')), sheetOf('الموقع', by('الموقع')), complaintSheet, ratingsSheet]);
+    return 'الشكاوى: ' + complaints.length + ' · التقييمات: ' + reviews.length;
   }
 
   // ---------- 6. الجودة: شيت QA (تقييم QA، المعايير، النسبه، Dashboard) و«النسبه» لوحدها (الصورة) ----------

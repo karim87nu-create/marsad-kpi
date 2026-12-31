@@ -205,6 +205,12 @@
   const PERFORMANCE = window.MarsadPerformance({ api, h, $, table, kpi, state, exportSheets, showError });
   const EXP = window.MarsadExports({ api, h, $, state, showError: x => showError(x) });
   for (const b of document.querySelectorAll('[data-qa-export]')) b.onclick = () => EXP.RUN.quality().catch(x => showError(x));
+  window.MarsadCsExport = async b => {
+    b.disabled = true; $('csExportMsg').textContent = 'جاري تجهيز الشيت…';
+    try { $('csExportMsg').textContent = await EXP.RUN.customerService(); }
+    catch (x) { $('csExportMsg').textContent = ''; showError(x); }
+    finally { b.disabled = false; }
+  };
   const ARB = window.MarsadArabicssData({ api, h, $, table, state });
   const FC = window.MarsadForecast({ api, h, $, table, pill, kpi, showError: x => showError(x), cairoToday: () => cairoToday() });
   const KPI = window.MarsadKpi({ api, h, $, table, kpi, pill, state, exportSheets: (...a) => exportSheets(...a), setRange, cairoToday });
