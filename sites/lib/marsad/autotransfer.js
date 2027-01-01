@@ -166,6 +166,11 @@ export function decide(o, x) {
   if (mode === 2) return fixed;
   return fixed && fixed.ok ? { ...base, why: base.why.map(w => w === BRANCH_MISMATCH ? BRANCH_MISMATCH + ' (كان هيتحوّل آلي لو التصحيح شغّال)' : w) } : base;
 }
+// The last part of a website address is the zone the customer picked; taken off only when it is exactly that zone.
+function withoutZone(address, zone) {
+  const parts = String(address).split(/\s*[،,]\s*/), last = parts[parts.length - 1];
+  return parts.length > 1 && normArabic(last) === normArabic(zone) ? parts.slice(0, -1).join('، ') : address;
+}
 function decideCore(o, x, fixBranch) {
   if (!o || o.done || o.apex || o.out) return null;
   if (o.job && o.job.state !== 'released') return null;
@@ -207,7 +212,12 @@ function decideCore(o, x, fixBranch) {
   // previously cached queue row still carries the old address-based branch rule.
   const gardeniaAssigned = !!branch && forcedCompound?.addAddress === 'جاردينيا سيتي';
   if (o.source === 'site' && o.branchRule && o.branchRule !== branch && !gardeniaAssigned) {
-    if (fixBranch) { warnings.push('الموقع كان على فرع ' + branch + ' والعنوان تابع لفرع ' + o.branchRule + ': اتسجل على فرع العنوان زي ما Apex هيوزّعه'); branch = Number(o.branchRule); }
+    if (fixBranch) {
+      const named = n => ({ 1: 'التجمع', 2: 'مدينة نصر', 3: 'مدينتي' })[n] || 'فرع ' + n;
+      warnings.push(o.zoneOverruled ? 'العميل اختار منطقة «' + o.zoneOverruled + '» والعنوان فيه مكان من قواعدك تابع لفرع ' + named(o.branchRule) + ': اتسجل على فرع العنوان'
+        : (branch ? 'الموقع كان على فرع ' + named(branch) : 'الموقع لسه ماحددش فرع') + ' والعنوان تابع لفرع ' + named(o.branchRule) + ': اتسجل على فرع العنوان زي ما Apex هيوزّعه');
+      branch = Number(o.branchRule);
+    }
     else why.push(BRANCH_MISMATCH);
   }
   let loc = null, locHow = null;
@@ -310,6 +320,8 @@ function decideCore(o, x, fixBranch) {
   if (why.length) return { ok: false, why, warnings, quiet: why.every(w => QUIET.has(w)) };
   // The customer as the page shows it, without the English (the page's «what staff wrote over the Arabic» is not learned from this).
   const { nameEn, addressEn, original, talabatArea, siteArea, ...customer } = o.customer || {};
+  // #35832: the zone the address overruled is not printed beside the right area (the driver reads the receipt).
+  if (o.zoneOverruled && customer.address) customer.address = withoutZone(customer.address, o.zoneOverruled);
   // «المستقبل اربطها بالشروق بس لازم يكون مكتوب المستقبل في العنوان الي هيتسجل».
   const addArea = o.areaGuess?.how === 'rule' && locHow === 'rule' ? o.areaGuess.addAddress : null;
   if (forcedCompound) customer.address = withDeliveryPlaces(customer.address, { compound: forcedCompound.addAddress });

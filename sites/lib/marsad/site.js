@@ -501,7 +501,13 @@ function setup(app) {
     if (board === 'central') {
       const cand = list.filter(o => Number.isInteger(Number(o?.id)) && Object.hasOwn(APEX_BRANCH_LABELS, o.branchId) && (Number(o.stage) || 0) <= 1 && !textOf(o.driver).trim() &&
         /^delivery$/i.test(String(o.fulfillment || '').trim()) && !siteCancelled(o.status, o.statusLabel) && !siteDelivered(Number(o.stage), o.status, o.statusLabel));
-      const want = cand.map(o => [o, branchByAddress(panelAddress(o), o.branchId, panelArea(o))]).filter(([o, b]) => b && b !== o.branchId);
+      // 2027-01-01 (#35832): a place from Karim's address rules comes before the district the delivery zone names; a failed read moves nothing.
+      const places = [];
+      for (const o of cand) {
+        const ruled = app.ruledSiteBranch ? await app.ruledSiteBranch(panelAddress(o), businessDay(now)).catch(() => null) : undefined;
+        places.push([o, ruled === undefined ? branchByAddress(panelAddress(o), o.branchId, panelArea(o)) : ruled]);
+      }
+      const want = places.filter(([o, b]) => b && b !== o.branchId);
       if (want.length) {
         const ids = want.map(([o]) => String(Number(o.id)));
         const done = new Set();

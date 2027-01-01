@@ -9,7 +9,7 @@
 // the bridge is proven (numbering under live work and the branch delivery); this page never writes to Apex.
 import { TUNE, TUNE_PAIRS } from './tune.js';
 import { branchByAddress } from './site-branch-rule.js';
-import { addressRule, areaRule, compoundArea, itemRule, norm } from './transfer-rules.js';
+import { addressRule, areaRule, compoundArea, itemRule, norm, ruledPlace } from './transfer-rules.js';
 import { businessDay, dayWindow, iso, validDate, addDays } from './time.js';
 import { takeTransferBuildLease, waitForTransferBuild } from './transfer-build-lease.js';
 import { CANCELLED_SQL, isCancelled, sourceCanTransfer, handoffPending } from './transfer-cancellation.js';
@@ -518,6 +518,21 @@ function setup(app) {
         list[i] = { ...order, compound: { name: forced.addAddress, areas }, ...(forced.no ? { areaGuess: { ...forced, seen: 0, how: 'rule' } } : {}) };
         continue;
       }
+      // Karim 2027-01-01 (#35832 «ش عبدالحميد مساكن صقر قريش، … التجمع الخامس» went to Tagamoa): the place Karim wrote in the
+      // address rules decides the area and the branch, over the delivery zone the customer picked on the website.
+      if (!order.done && order.source === 'site') {
+        const ruled = ruledPlace(addressOf(c?.address), base.locations);
+        if (ruled) {
+          const zone = sourceArea ? byName.get(normArabic(sourceArea).slice(0, 120)) || byName.get(areaKey(sourceArea)) : null;
+          const zoneBranches = new Set((base.locations || []).filter(l => zone?.has(l.no) && l.branch != null).map(l => Number(l.branch)));
+          const district = SITE_APEX_BRANCH.get(branchByAddress(c?.address, order.apexBranch, c?.siteArea));
+          if ((district && district !== ruled.branch) || (zoneBranches.size && !zoneBranches.has(ruled.branch))) {
+            const { branchRule, ...rest } = order;
+            list[i] = { ...rest, ...(order.apexBranch === ruled.branch ? {} : { branchRule: ruled.branch }), areaGuess: { no: ruled.no, seen: 0, how: 'rule', ...(ruled.addAddress ? { addAddress: ruled.addAddress } : {}) }, zoneOverruled: sourceArea || null };
+            continue;
+          }
+        }
+      }
       if (!list[i].done && !list[i].areaGuess && (list[i].source === 'site' || !list[i].customer?.talabatArea) && list[i].customer?.address) {
         const no = areaInAddress(addressOf(list[i].customer.address), base.locations, list[i].apexBranch, groups);
         if (no) { list[i] = { ...list[i], areaGuess: { no, seen: 0, how: 'address' } }; continue; }
@@ -760,6 +775,16 @@ function setup(app) {
     }
     return lastAreas.list;
   }
+  // The website's branch key for an order whose address has a place from Karim's rules; undefined when none is named (site.js).
+  // The areas are read at most once in 10 minutes: this runs on every push of the panel.
+  let ruledAreas = { at: 0, day: null, list: [] };
+  app.ruledSiteBranch = async (address, day) => {
+    if (!addressRule(address, 'site')) return undefined;
+    const now = app.now();
+    if (ruledAreas.day !== day || now - ruledAreas.at > 600000) ruledAreas = { at: now, day, list: await locationsFor(day) };
+    const ruled = ruledPlace(address, ruledAreas.list);
+    return [...SITE_APEX_BRANCH].find(([, no]) => no === ruled?.branch)?.[0] || null;
+  };
   async function buildBase(day, now) {
     {
       const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {});

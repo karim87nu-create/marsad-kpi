@@ -93,9 +93,17 @@ export function compoundArea(address, area, source, branch, locations = []) {
 // Karim 12-03 (site orders whose area says only «مدينة نصر» / «مصر الجديدة» waited, 14 of 219 in a day): the rules he writes on the
 // admin page also apply to the words of the address («أبو داوود الظاهري» → مكرم عبيد). Only his own rules: nothing built in guesses a street.
 export function addressRule(address, source) {
-  const t = norm(address); if (!t) return null;
-  for (const r of extra.areas) if (r.no && (!r.source || r.source === source) && has(t, r.words)) return { no: r.no, ...(r.addAddress ? { addAddress: r.addAddress } : {}) };
+  // Without punctuation on both sides: «مساكن صقر قريش، عمارة 115» was not read as «مساكن صقر قريش» (#35832).
+  const plain = v => norm(norm(v).replace(/[\p{P}\p{S}]/gu, ' ')), t = plain(address); if (!t) return null;
+  for (const r of extra.areas) if (r.no && (!r.source || r.source === source) && has(t, plain(r.words))) return { no: r.no, ...(r.addAddress ? { addAddress: r.addAddress } : {}) };
   return null;
+}
+
+// The place a rule Karim wrote names in a website order's address, when that Apex area belongs to exactly one branch.
+export function ruledPlace(address, locations, source = 'site') {
+  const said = addressRule(address, source); if (!said) return null;
+  const owners = [...new Set((locations || []).filter(l => Number(l?.no) === said.no && l.branch != null).map(l => Number(l.branch)))];
+  return owners.length === 1 ? { ...said, branch: owners[0] } : null;
 }
 
 export function areaRule(words, source) {
