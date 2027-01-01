@@ -252,6 +252,7 @@
       <div class="filters"><select id="siteTPick" aria-label="الفرع"><option value="">كل الفروع</option></select><label class="inline"><input type="checkbox" id="siteTOnly" checked> الاستثناءات بس (أكتر من 5 دقايق)</label><button class="ghost small" data-export="siteTransfer">Excel للفروع</button></div>
       <div id="siteTCards" class="cards"></div>
       <article class="panel"><h2>من استلام الأوردر لحد تحويله للفرع</h2><p class="muted">كل أوردرات الموقع من غير المجدولة والملغية. ملف Excel فيه شيت لكل فرع بنفس شكل تقرير الكول سنتر.</p><div id="siteTTable"></div></article>
+      <article class="panel" id="siteTVoidBox" hidden><h2>اتقفلت على الموقع وهي على «لاغي» على Apex</h2><p class="muted">الأوردر خرج مع طيار واختفى من شاشة الموقع، يعني يا اتسلّم يا اتلغى هناك. افتح الأوردر على الموقع واتأكد: لو اتسلّم، يبقى مبلغه ناقص من التقفيل.</p><div id="siteTVoid"></div></article>
       <article class="panel"><h2>على Apex «الموقع» ومالهاش أوردر على الموقع</h2><div id="siteTApex"></div></article>
       <div class="blockh"><h2>ضرب الأوردرات على Apex (كل المصادر)</h2></div>
       <p id="entryNote" class="note"></p>
@@ -685,7 +686,7 @@
 <script src="charts.js?v=5"></script>
 <script src="now-arc.js?v=11"></script>
 <script src="orders.js?v=9"></script>
-<script src="site.js?v=23"></script>
+<script src="site.js?v=24"></script>
 <script src="insights.js?v=9"></script>
 <script src="kpi.js?v=10"></script>
 <script src="bot.js?v=3"></script>

@@ -96,11 +96,18 @@ window.MarsadSite = function MarsadSite(ctx) {
         kpi('على Apex من غير أوردر موقع', (d.apex.unmatched || []).length, (d.apex.unmatched || []).length ? 'warn' : '', 'متسجلة «الموقع» على Apex ومالقيناش لها أوردر')] : []));
     table('siteTApex', [{ title: 'أوردر Apex', get: x => x.sn ?? null, show: x => x.sn ?? 'غير متاح', type: 'number' }, { title: 'الفرع', get: x => x.branch }, { title: 'اتضرب', get: x => x.at, show: x => t12(x.at), type: 'datetime' }, { title: 'ضربه', get: x => x.user || '—' }, { title: 'المبلغ', get: x => x.amount, type: 'number' }, ctx.orderColumn(x => ({ source: 'apex', ref: x.no, day: d.day }))],
       (d.apex?.unmatched || []).filter(x => !pick || x.branch === pick), { empty: d.apex?.linked ? 'كل أوردرات الموقع على Apex ليها أوردر على الموقع' : 'بيظهر مع نسخة سكريبت الكاشير الجديدة' });
+    // 01-01: gone from the website's board after it went out, while its only Apex order is on the «لاغي» pilot or cancelled. The set-time orders too.
+    const voided = d.orders.filter(x => x.apexVoid && (!pick || branchOf(x) === pick));
+    $('siteTVoidBox').hidden = !voided.length;
+    if (voided.length) table('siteTVoid', [{ title: 'الأوردر', get: x => x.id, show: x => '#' + x.id, type: 'number' }, { title: 'الفرع', get: x => branchOf(x) }, { title: 'المبلغ', get: x => x.total, type: 'number' },
+      { title: 'الطيار على الموقع', get: x => x.driver || '—' }, { title: 'خرج من شاشة الموقع', get: x => x.deliveredAt, show: x => t12(x.deliveredAt), type: 'datetime' },
+      { title: 'أوردر Apex', get: x => x.apexVoid.sn ?? null, show: x => x.apexVoid.sn == null ? 'غير متاح' : '#' + x.apexVoid.sn, type: 'number' }, { title: 'متحمّل على', get: x => x.apexVoid.pilot || '—' },
+      ctx.orderColumn(x => ({ source: 'site', ref: x.id, day: d.day }))], voided);
     table('siteTTable', [{ title: 'الأوردر', get: x => x.id, show: x => '#' + x.id, type: 'number' }, { title: 'وقت الاستلام', get: x => x.receivedAt, show: x => t12(x.receivedAt), type: 'datetime' },
       { title: 'وقت التحويل للفرع', get: x => x.transferAt, show: x => x.transferAt ? t12(x.transferAt) : 'لسه ماتحوّلش', type: 'datetime' },
       { title: 'مدة التحويل', get: x => x.wait, show: waitText, cls: x => x.late ? 'bad' : '' }, { title: 'الفرع', get: x => branchOf(x) },
       { title: 'اتضرب على Apex', get: x => x.apex?.at, show: x => siteLinkCell(x, d), type: 'datetime' }, { title: 'ضربه', get: x => x.apex?.user || '—' },
-      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteTransfer(x, d.day)).status : '', show: x => h('span', { className: 'inline' }, x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '', x.late ? R().cell(R().items.siteTransfer(x, d.day)) : '') }, ctx.orderColumn(x => ({ source: 'site', ref: x.id, day: d.day }))], list.sort((a, b) => b.wait - a.wait), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات') : 'الموقع مش متربط لسه' });
+      { title: 'المراجعة', get: x => x.late ? R().judge(R().items.siteTransfer(x, d.day)).status : '', show: x => h('span', { className: 'inline' }, x.apex?.moved ? pill('اتنقل من ' + branchOf(x) + ' لـ ' + x.apex.branch + ' على Apex', 'info') : '', x.apexVoid ? pill('على «لاغي» على Apex', 'bad') : '', x.transfers > 1 ? pill('اتحوّل بين ' + x.transfers + ' فروع', 'info') : '', x.late ? R().cell(R().items.siteTransfer(x, d.day)) : '') }, ctx.orderColumn(x => ({ source: 'site', ref: x.id, day: d.day }))], list.sort((a, b) => b.wait - a.wait), { empty: d.linked ? (only ? 'مفيش استثناءات' : 'مفيش أوردرات') : 'الموقع مش متربط لسه' });
   }
   function fillPick(id, rows) {
     const sel = $(id), v = sel.value, names = [...new Set(rows.map(branchOf))].sort((a, b) => a.localeCompare(b, 'ar'));
@@ -153,7 +160,7 @@ window.MarsadSite = function MarsadSite(ctx) {
     return 'لم تتأكد مطابقته';
   }
   function siteLinkCell(x, d) {
-    const label = x.apex ? t12(x.apex.at) + ' · #' + (x.apex.sn ?? 'إيصال غير متاح') + (x.apex.how === 'manual' ? ' (يدوي)' : ' ✓') : matchingLabel(x);
+    const label = x.apex ? t12(x.apex.at) + ' · #' + (x.apex.sn ?? 'إيصال غير متاح') + (x.apex.how === 'manual' ? ' (يدوي)' : ' ✓') + (x.apex.moved ? ' · ' + x.apex.branch : '') : matchingLabel(x);
     if (!ctx.canWrite() || !d.apex?.linked) return label;
     const options = [...new Map([...(d.apex.unmatched || []), ...d.orders.filter(z => z.apex && !z.apex.manual).map(z => z.apex)].map(a => [String(a.no), a])).values()];
     const sel = h('select', { ariaLabel: 'ربط أوردر الموقع بـ Apex' }, h('option', { value: '', textContent: label }),

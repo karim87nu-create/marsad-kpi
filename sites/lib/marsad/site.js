@@ -627,11 +627,15 @@ function setup(app) {
   // the branch transfer wins, with the branch and the amount as tie-breakers. One Apex order per site order.
   const norm = x => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/^(فرع|الدهان)\s*/g, '').trim();
   const sameBranch = (a, b) => { const x = norm(a), y = norm(b); if (!x || !y) return null; const fx = x.split(/[\s،,-]+/)[0], fy = y.split(/[\s،,-]+/)[0]; return x.includes(fy) || y.includes(fx); };
+  const onVoid = a => /لاغ/.test(String(a?.pilot || ''));
   async function apexMatch(day, rows, { teach = false } = {}) {
     const r = await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day);
     let d = null; try { d = r ? JSON.parse(r.data) : null; } catch {}
     const candidates = new Map([...(d?.cancels || []).filter(a => a.entry).map(a => ({ ...a, at: a.entry })), ...(d?.online || [])].map(a => [String(a.no), a]));
-    const apex = [...candidates.values()].filter(a => a.kind === 'الموقع' && a.at).map(a => ({ ...a, t: Date.parse(a.at) }));
+    const all = [...candidates.values()].filter(a => a.kind === 'الموقع' && a.at).map(a => ({ ...a, t: Date.parse(a.at) }));
+    // Loaded on the «لاغي» pilot and entered again with the same number: the second one is the order.
+    const live = new Set(all.filter(a => a.tag && !onVoid(a)).map(a => String(a.tag)));
+    const apex = all.filter(a => !(onVoid(a) && a.tag && live.has(String(a.tag))));
     const names = app.apexNameMap ? await app.apexNameMap() : {};
     const profiles = new Map(), ids = rows.map(o => Number(o.id)).filter(n => Number.isInteger(n) && n > 0);
     for (let i = 0; i < ids.length; i += 90) {
@@ -651,16 +655,30 @@ function setup(app) {
     for (const [id, a] of decision.matches) {
       const how = decision.how.get(id), o = rows.find(o => o.id === id);
 
-      matches.set(id, { no: a.no, sn: a.sn ?? null, at: iso(a.t), user: names[a.user] || a.user || null, amount: a.amount ?? null, branch: a.branch || null, how });
+      matches.set(id, { no: a.no, sn: a.sn ?? null, at: iso(a.t), user: names[a.user] || a.user || null, amount: a.amount ?? null, branch: a.branch || null, how,
+        ...(branchOk(o?.branch, a.branch) === false ? { moved: true } : {}), ...(onVoid(a) ? { voided: true } : {}) });
     }
     const taught = [];
     if (teach && app.learn) for (const o of rows) {
       const a = decision.matches.get(o.id), h = decision.how.get(o.id);
-      const facts = a && h === 'code' && o.branch && a.branch ? [{ kind:'match-v2:branch:site',a:o.branch,b:a.branch,value:null }] : [];
+      const facts = a && h === 'code' && o.branch && a.branch && !matches.get(o.id)?.moved ? [{ kind:'match-v2:branch:site',a:o.branch,b:a.branch,value:null }] : [];
       taught.push([String(o.id),facts]);
     }
     if (taught.length) await app.learn.replaceMany('site',taught);
-    return { matches, states: decision.states, apexCount: apex.length, unmatched: apex.filter(a => !decision.used.has(String(a.no))).map(a => ({ no: a.no, sn: a.sn ?? null, at: iso(a.t), branch: a.branch, user: names[a.user] || a.user, amount: a.amount })), hasList: Array.isArray(d?.online) };
+    return { matches, states: decision.states, apexCount: apex.length, unmatched: apex.filter(a => !decision.used.has(String(a.no))).map(a => ({ no: a.no, sn: a.sn ?? null, at: iso(a.t), branch: a.branch, user: names[a.user] || a.user, amount: a.amount })), hasList: Array.isArray(d?.online),
+      voids: new Map([...(d?.online || []).filter(onVoid), ...(d?.cancels || [])].map(a => [String(a.no), { no: a.no, sn: a.sn ?? null, at: a.out || a.at || null, branch: a.branch || null, pilot: names[a.pilot] || a.pilot || null, tag: a.tag || null }])) };
+  }
+  // Karim 01-01: «delivered» on the website while its only order on Apex is on the «لاغي» pilot or cancelled: {siteId → that Apex order}.
+  async function deliveredButVoid(rows, m) {
+    const out = new Map(), want = rows.filter(o => (o.delivered_at || o.status === 'completed') && !EXCLUDED.has(o.status) && (!m.matches.has(o.id) || m.matches.get(o.id).voided));
+    if (!want.length || !m.voids?.size) return out;
+    const byTag = new Map([...m.voids.values()].filter(v => v.tag).map(v => [String(v.tag), v])), wrote = new Map();
+    for (let i = 0; i < want.length; i += 90) {
+      const part = want.slice(i, i + 90), qs = part.map(() => '?').join(',');
+      for (const j of await db.prepare(`SELECT ref, result FROM transfer_jobs WHERE source = 'site' AND ref IN (${qs})`).all(...part.map(o => String(o.id)))) wrote.set(j.ref, parseJson(j.result, {})?.orderNo);
+    }
+    for (const o of want) { const v = m.voids.get(String(wrote.get(String(o.id)))) || byTag.get(String(o.id)); if (v) { const { tag, ...x } = v; out.set(o.id, x); } }
+    return out;
   }
   app.site = { apexMatch };
   app.route('POST', '/api/site/link', async ctx => {
@@ -686,10 +704,10 @@ function setup(app) {
     await app.requireAdmin(ctx);
     const day = validDate(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);
     const rows = await db.prepare('SELECT s.*, d.actor AS dispatch_actor FROM site_orders s LEFT JOIN site_dispatch_actors d ON d.site_id = s.id WHERE s.day = ? ORDER BY s.id').all(day);
-    const m = await apexMatch(day, rows);
+    const m = await apexMatch(day, rows), voided = await deliveredButVoid(rows, m).catch(() => new Map());
     return { day, apex: { linked: m.hasList, count: m.apexCount, unmatched: m.unmatched || [] }, linked: (Number(await setting('site_panel_at')) || 0) > ctx.now - 6 * 3600000, lastSync: iso(Number(await setting('site_panel_at')) || null), error: null, live: day === businessDay(ctx.now),
       orders: rows.map(o => ({ id: o.id, status: o.status, fulfillment: o.fulfillment, excluded: EXCLUDED.has(o.status), scheduled: !!o.scheduled, branch: o.branch, driver: o.driver, dispatchActor: o.dispatch_actor || null,
-        total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), scheduledAt: o.scheduled_at ? iso(o.scheduled_at) : null, outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
+        total: o.total, transfers: o.transfers || 0, apex: m.matches.get(o.id) || null, apexVoid: voided.get(o.id) || null, matching: m.states?.get(o.id) || null, createdAt: iso(o.created_at), receivedAt: iso(o.received_at), transferAt: iso(o.transfer_at), scheduledAt: o.scheduled_at ? iso(o.scheduled_at) : null, outAt: iso(o.out_at), deliveredAt: iso(o.delivered_at), notesRead: !!o.notes_at })),
       rules: { prep: TUNE.sitePrepMin, delivery: DELIVERY_MIN, transfer: TUNE.siteTransferMin }, serverNow: iso(ctx.now) };
   });
   // Admin: today's website orders whose Apex pilot is a real name that differs from the website driver (nothing is changed).

@@ -83,7 +83,10 @@ export function resolveOrders(rows, apex, { manual = new Map(), branchOk = () =>
       const withinTime = Number.isFinite(time) && gap >= -120000 && gap <= windowFor(o);
       // 12-26: outside the order's time, a short code whose branch is not known needs something else to agree (phone, dishes or value).
       const looseCode = tagExact && !reference.exact && o.source === 'talabat' && branch !== true && branch !== false && !withinTime;
-      let identifier = !reference.conflict && (reference.exact || (tagExact && branch !== false));
+      // Karim 01-01: a website order moved to another branch is voided in the first and entered again in the second, while the
+      // website keeps the first. Its number has five digits and never repeats, so it is the order in any branch (a Talabat code is not).
+      const siteNumber = o.source === 'site' && tagExact && code.length >= 5;
+      let identifier = !reference.conflict && (reference.exact || siteNumber || (tagExact && branch !== false));
       if (!Number.isFinite(time) || (!identifier && !reference.conflict && !withinTime)) continue;
       const ac = customerOf(a.customer), ap = new Set([ac.phone, ac.mobile].filter(Boolean));
       const phone = cp.size && ap.size ? [...cp].some(p => ap.has(p)) : null;
@@ -100,10 +103,13 @@ export function resolveOrders(rows, apex, { manual = new Map(), branchOk = () =>
       const identity = phone === true || tagExact;
       const nameConflict = !identity && c.name && ac.name && name != null && name < .2;
       const addressConflict = false;
-      const conflict = reference.conflict || (!identifier && ((phone === false && !tagExact) || nameConflict || addressConflict || branch === false || (item && !item.ok && !tagExact) || (money != null && money > .3 && !tagExact) || !withinTime));
+      // Moved without its full number: the same phone, the same number of dishes and the same value (two zero values only with the cut number).
+      const sameValue = money != null ? money < .01 : tagPart && o.amount != null && a.amount != null && Number(o.amount) === 0 && Number(a.amount) === 0;
+      const moved = o.source === 'site' && branch === false && withinTime && !reference.conflict && phone === true && sameValue && item != null && item.countTalabat === item.countApex;
+      const conflict = reference.conflict || (!identifier && !moved && ((phone === false && !tagExact) || nameConflict || addressConflict || branch === false || (item && !item.ok && !tagExact) || (money != null && money > .3 && !tagExact) || !withinTime));
       // A full durable order identifier confirms the source order even if the cashier entered it late.
       // Otherwise: the #code in the right branch and time, or the same phone with matching basket and amount.
-      const fullEvidence = identifier || (withinTime && branch !== false && (tagExact || (identity && money != null && money < .15 && item?.ok !== false && (item?.ok === true || tagPart))));
+      const fullEvidence = identifier || moved || (withinTime && branch !== false && (tagExact || (identity && money != null && money < .15 && item?.ok !== false && (item?.ok === true || tagPart))));
       const strong = !conflict && fullEvidence;
       // Contradictory nearby orders are not duplicate candidates just because time/value are close.
       // Retain conflicts with positive identity/basket evidence for human review (never auto-link them).
