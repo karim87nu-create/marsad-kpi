@@ -17,7 +17,7 @@ import { businessDay, iso } from './time.js';
 import { parseJson } from './order-match.js';
 import { deliveryComment, formatDeliveryAddress, withDeliveryPlaces } from './delivery-fields.js';
 import { branchByAddress } from './site-branch-rule.js';
-import { knownAddress } from './site-address.js';
+import { knownAddress, generalArea, GENERAL_AREAS } from './site-address.js';
 import { normArabic } from './apex-customer-notes.js';
 import { areaGroups, areaForBranch, PICKUP_AREAS } from './apex-areas.js';
 import { compoundArea } from './transfer-rules.js';
@@ -230,7 +230,15 @@ function decideCore(o, x, fixBranch) {
   else if (o.areaGuess?.how === 'address') { loc = Number(o.areaGuess.no); locHow = 'address'; }
   else if (o.areaGuess?.how === 'areaName') { loc = Number(o.areaGuess.no); locHow = 'areaName'; }
   else if (o.areaGuess?.how === 'rule') { loc = Number(o.areaGuess.no); locHow = 'rule'; }   // confirmed by Karim (transfer-rules.js)
-  else { const c = x.customerArea?.(o); if (c) { loc = Number(c); locHow = 'customer'; } }
+  else { const c = x.customerArea?.(o); if (c) { loc = Number(c); locHow = 'customer'; }
+    else if (o.source === 'site' && Number(TUNE.autoGeneralArea) && (!branch || branch === 2)) {
+      const g = generalArea(o.customer?.address, o.customer?.siteArea);
+      if (g && (x.locations || []).some(l => Number(l.no) === g && Number(l.branch) === 2)) {
+        loc = g; locHow = 'general'; branch = 2;
+        warnings.push('الشارع مش معروف للمرصد: اتسجل على فرع مدينة نصر بمنطقة عامة، والعنوان كامل على الريسيت');
+      }
+    }
+  }
   // Karim 11-15 (Apex 703813 «ازاي استلام وفيه عنوان توصيل»): a delivery order never goes to a branch's «استلام» area,
   // whether it came from the customer's card on Apex or from what was chosen before — the employee picks.
   if (!pickup && loc && (x.locations || []).some(l => Number(l.no) === loc && /استلام/.test(String(l.name || '')))) { loc = null; locHow = null; why.push('المنطقة اللي على كارت العميل «استلام» والأوردر توصيل — اختار منطقة التوصيل'); }
@@ -350,6 +358,7 @@ function setup(app) {
     const m = new Map();
     for (const r of rows) {
       const p = parseJson(r.payload, {}); if (p.pickup || !p.customer?.phone || !p.locationNo) continue;
+      if (p.source === 'site' && Object.values(GENERAL_AREAS).includes(Number(p.locationNo))) continue;   // the general area says nothing about the street
       if (!p.customer.address) continue;
       const k = p.customer.phone, l = m.get(k) || []; if (l.length < 12) l.push({ address: p.customer.address, no: Number(p.locationNo) }); m.set(k, l);
     }

@@ -5,11 +5,12 @@ const assert = require('node:assert/strict');
 const { start } = require('./helpers.cjs');
 const { cairoToUtc } = require('../src/time.js');
 const { decide } = require('../src/autotransfer.js');
+const { TUNE } = require('../src/tune.js');
 const { pickupBranch, untimedPickup, gardeniaBranch, placeArea, knownAddress } = require('../src/site-address.js');
 
 const locations = [{ no: 353, name: 'استلام فرع التجمع', branch: 1, service: 0 }, { no: 268, name: 'استلام مدينة نصر', branch: 2, service: 0 }, { no: 372, name: 'استلام فرع مدينتي', branch: 3, service: 0 },
   { no: 332, name: 'التجمع الاول', branch: 1, service: 54.15 }, { no: 223, name: 'زهراء مدينة نصر', branch: 2, service: 28.95 }, { no: 213, name: 'الحى الثامن مدينة نصر', branch: 2, service: 34.5 },
-  { no: 24, name: 'المرغنــــــي', branch: 2, service: 34.5 }, { no: 19, name: 'مكرم عبيــد', branch: 2, service: 34.5 }, { no: 370, name: 'مدنتى', branch: 3, service: 39.47 }];
+  { no: 24, name: 'المرغنــــــي', branch: 2, service: 34.5 }, { no: 19, name: 'مكرم عبيــد', branch: 2, service: 34.5 }, { no: 9, name: 'شارع الطاقة', branch: 2, service: 34.5 }, { no: 136, name: 'الخليفة المامون', branch: 2, service: 34.5 }, { no: 370, name: 'مدنتى', branch: 3, service: 39.47 }];
 
 test('the words that name a branch or an area', () => {
   assert.equal(pickupBranch('فرع الاستلام: مدينة نصر مصدر الطلب: موقع الدهان الجديد'), 2);
@@ -50,7 +51,7 @@ test('website orders that waited for the branch or the area go by themselves', a
       order(36004, 'كومباوند تاج سيتي المدخل ع الدائري، عمارة 2، مدينة نصر', '', nasr),
       order(36005, 'كمبوند جاردينيا سيتي، عمارة ٤٤٣، مدينة نصر', '', mad),
       order(36006, 'شارع عاصم عبد الحميد، عمارة 16، مدينة نصر', '', nasr),
-      order(36007, 'شارع تالا، عمارة 1، مصر الجديدة', '', nasr)] } });
+      order(36007, 'شارع تالا، عمارة 1، مصر الجديدة', '', nasr), order(36008, 'شارع كابول، عمارة 5، مدينة نصر'), order(36009, 'كمبوند وان، برج 206، مدينة نصر', '', nasr), order(36010, 'عمارة 33، قطعه 152، مدينة نصر', '', nasr)] } });
     assert.equal(r.status, 200);
     const rows = (await t.call('GET', '/api/transfer/queue?day=' + day, { headers: { 'x-transfer-session': s } })).body.orders;
     const go = id => { const o = rows.find(x => x.ref === String(id));
@@ -63,7 +64,11 @@ test('website orders that waited for the branch or the area go by themselves', a
     assert.deepEqual(sent(36004), [1, 332]);
     assert.deepEqual(sent(36005), [2, 223]);
     assert.deepEqual(sent(36006), [2, 213]);
-    assert.match(go(36007).why.join(' '), /لسه ما اتعلمتش/, 'a street nobody taught stays with staff');
+    assert.deepEqual(sent(36007), [2, 136]); assert.deepEqual(sent(36008), [2, 9], 'the general area, also without a branch from the website');
+    assert.match(go(36007).body.customer.address, /شارع تالا.*مصر الجديدة/, 'the whole address and the district stay');
+    assert.match(go(36007).warnings.join(' '), /منطقة عامة/);
+    for (const id of [36009, 36010]) assert.match(go(id).why.join(' '), /لسه ما اتعلمتش/, id + ': staff');
+    TUNE.autoGeneralArea = 0; try { assert.match(go(36007).why.join(' '), /لسه ما اتعلمتش/, 'off: staff'); } finally { TUNE.autoGeneralArea = 1; }
     assert.deepEqual(r.body.assign.filter(a => a.change).map(a => [a.orderId, a.branchId]).sort(), [[36004, 'tagamoa-cloud'], [36005, 'nasr-city']], 'the website is moved too');
   } finally { await t.close(); }
 });

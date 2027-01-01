@@ -54,3 +54,15 @@ export function knownAddress(rows, address) {
   }
   return null;
 }
+
+// Karim 2027-01-01 «اه ماشي منطقة عامة»: an address in «مدينة نصر» / «مصر الجديدة» whose street nobody taught goes to Madinet Nasr with one
+// general area (202 of 204 such orders since November were Madinet Nasr's); the full address and the district stay on the receipt.
+// Not for a compound or business park (customers of other branches pick «مدينة نصر» for them), nor an address that names no place at all.
+export const GENERAL_AREAS = { 'مدينه نصر': 9, 'مصر الجديده': 136 };
+export function generalArea(address, area) {
+  const no = GENERAL_AREAS[plainAddress(area)]; if (!no) return null;
+  const t = plainAddress(address);
+  if (/كمبوند|كومباوند|كمباوند|كومبوند|compound|بيزنس|business|بارك|(?:^| )park(?: |$)|تجمع|settlement|مدينتي|madinaty|قطاميه|رحاب|شروق|مقطم|جاردينيا|gardenia|(?:^| )سيتي(?: |$)/.test(t)) return null;
+  const said = t.split(' ').filter(w => /\p{L}{3}/u.test(w) && !WEAK.has(w) && !/^(?:القطعه|قطعه|مدخل|شمال|يمين|ارضي|الارضي|الاول|الثاني|التاني|الثالث|التالت|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)$/.test(w));
+  return said.length ? no : null;
+}
