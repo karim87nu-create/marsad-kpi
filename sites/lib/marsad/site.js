@@ -3,6 +3,8 @@ import { TUNE, prepStart } from './tune.js';
 import { withDeliveryPlaces } from './delivery-fields.js';
 import { wheelPrizeLabel } from './site-items.js';
 import { branchByAddress } from './site-branch-rule.js';
+import { isGardeniaCity } from './transfer-rules.js';
+import { gardeniaBranch } from './site-address.js';
 import { apexOrderNumber, dispatchActorLabel, referenceEvidence, siteReference } from './order-identifiers.js';
 // الموقع (eldahan.com.eg): the server reads the WooCommerce orders and their notes with a read-only REST key, every
 // minute, and keeps per order only the times the reports need (received, sent to the branch, out with the driver,
@@ -505,7 +507,9 @@ function setup(app) {
       const places = [];
       for (const o of cand) {
         const ruled = app.ruledSiteBranch ? await app.ruledSiteBranch(panelAddress(o), businessDay(now)).catch(() => null) : undefined;
-        places.push([o, ruled === undefined ? branchByAddress(panelAddress(o), o.branchId, panelArea(o)) : ruled]);
+        // «جاردينيا سيتي» is not served by Madinaty: the address says which of the other two.
+        const side = ruled === undefined && o.branchId === 'madinaty-craft-zone' && isGardeniaCity(panelAddress(o), panelArea(o)) ? SITE_BRANCH_OF_APEX[gardeniaBranch(panelAddress(o), panelArea(o))] : null;
+        places.push([o, side || (ruled === undefined ? branchByAddress(panelAddress(o), o.branchId, panelArea(o)) : ruled)]);
       }
       const want = places.filter(([o, b]) => b && b !== o.branchId);
       if (want.length) {

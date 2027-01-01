@@ -96,6 +96,8 @@ export function addressRule(address, source) {
   // Without punctuation on both sides: «مساكن صقر قريش، عمارة 115» was not read as «مساكن صقر قريش» (#35832).
   const plain = v => norm(norm(v).replace(/[\p{P}\p{S}]/gu, ' ')), t = plain(address); if (!t) return null;
   for (const r of extra.areas) if (r.no && (!r.source || r.source === source) && has(t, plain(r.words))) return { no: r.no, ...(r.addAddress ? { addAddress: r.addAddress } : {}) };
+  // Karim 2027-01-01: customers of «تاج سيتي» (the ring road) pick the zone «مدينة نصر»; all of them were served by Tagamoa (#32430, #35211, #35314).
+  if (source === 'site' && /(?:^| )(?:تاج سيتي|taj city)(?: |$)/.test(t)) return { no: 332 };
   return null;
 }
 
@@ -118,6 +120,7 @@ export function areaRule(words, source) {
 const wrapped = item => { const t = norm([item.name, item.nameShown, item.sizeOption, item.note, ...(item.freeOptions || []), ...(item.modifiers || [])].filter(Boolean).join(' ')); return /ملفوف|رول|roll|wrap/.test(t) && !/بلدي|baladi/.test(t); };
 const ITEMS = [
   [/^بطاطس محمره$/, '0103005'], [/^محشي مشكل$/, '0103004'], [/^(?:سلطه )?[تث]وميه$/, '0101006'], [/^(?:سلطه )?طماطم متبله$/, '0101003'],
+  [/^(?:مي[اه]+ معدنيه|mineral water)$/, '0202005'],   // Talabat's one water, 25 = the small one (19 of 19 in December)
   [/^بيبسي( علب)?$/, '0202001'], [/^سفن ?اب( علب)?$/, '0202002'], [/^ميرندا( برتقال| تفاح)?( علب)?$/, '0202003'],
   [/^ارز بسمتي (مع |ب)ال?كبده$/, '0103013'], [/^ارز بالخلطه$/, '0103011'], [/^سلطه (شرقي|خضرا|خضراء)$/, '0101002'],
   [/^kofta roll sandwich$/, '0104002'], [/^kebab sandwich$/, i => wrapped(i) ? '0104011' : '0104010'],

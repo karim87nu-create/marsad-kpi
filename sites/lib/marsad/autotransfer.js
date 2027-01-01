@@ -17,6 +17,7 @@ import { businessDay, iso } from './time.js';
 import { parseJson } from './order-match.js';
 import { deliveryComment, formatDeliveryAddress, withDeliveryPlaces } from './delivery-fields.js';
 import { branchByAddress } from './site-branch-rule.js';
+import { knownAddress } from './site-address.js';
 import { normArabic } from './apex-customer-notes.js';
 import { areaGroups, areaForBranch, PICKUP_AREAS } from './apex-areas.js';
 import { compoundArea } from './transfer-rules.js';
@@ -349,7 +350,8 @@ function setup(app) {
     const m = new Map();
     for (const r of rows) {
       const p = parseJson(r.payload, {}); if (p.pickup || !p.customer?.phone || !p.locationNo) continue;
-      const k = p.customer.phone + '|' + normAddress(p.customer.address); if (!k.endsWith('|') && !m.has(k)) m.set(k, Number(p.locationNo));
+      if (!p.customer.address) continue;
+      const k = p.customer.phone, l = m.get(k) || []; if (l.length < 12) l.push({ address: p.customer.address, no: Number(p.locationNo) }); m.set(k, l);
     }
     return m;
   }
@@ -391,7 +393,7 @@ function setup(app) {
         if (r.alerted || !(Number(r.first_at) - Date.parse(o.at || 0) <= 5 * 60000)) return false;
         return reasons.every(w => SYSTEM_WAIT.has(w) || w === 'أوردر قديم — غالباً اتسجل بإيد' || /^(?:كاتب Apex مش بيسجل|D1_|.*server|.*timeout|.*fetch)/i.test(w));
       };
-      const x = { now, waitedOnSystem, locations: q.locations || [], groups: areaGroups(q.locations || [], (await app.apexAreaRules?.()) || {}), customerArea: o => areas.get(deliveryPhone(o.customer?.phone) + '|' + normAddress(o.customer?.address)) || null };
+      const x = { now, waitedOnSystem, locations: q.locations || [], groups: areaGroups(q.locations || [], (await app.apexAreaRules?.()) || {}), customerArea: o => { const l = areas.get(deliveryPhone(o.customer?.phone)); return l ? l.find(r => normAddress(r.address) === normAddress(o.customer?.address))?.no || knownAddress(l, o.customer?.address) : null; } };
       const jobRows = await db.prepare("SELECT source, ref, state, employee_name, result, at FROM transfer_jobs WHERE day = ?").all(day);
       const jobs = new Map(jobRows.map(j => [j.source + ':' + j.ref, j]));
       // Karim 11-14 (11-12 ليلاً the writer could not log in to Apex for two hours): while orders already handed to the

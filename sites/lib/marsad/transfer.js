@@ -9,7 +9,8 @@
 // the bridge is proven (numbering under live work and the branch delivery); this page never writes to Apex.
 import { TUNE, TUNE_PAIRS } from './tune.js';
 import { branchByAddress } from './site-branch-rule.js';
-import { addressRule, areaRule, compoundArea, itemRule, norm, ruledPlace } from './transfer-rules.js';
+import { pickupBranch, untimedPickup, gardeniaBranch, placeArea } from './site-address.js';
+import { addressRule, areaRule, compoundArea, itemRule, norm, ruledPlace, isGardeniaCity } from './transfer-rules.js';
 import { businessDay, dayWindow, iso, validDate, addDays } from './time.js';
 import { takeTransferBuildLease, waitForTransferBuild } from './transfer-build-lease.js';
 import { CANCELLED_SQL, isCancelled, sourceCanTransfer, handoffPending } from './transfer-cancellation.js';
@@ -510,8 +511,13 @@ function setup(app) {
     const oneArea = set => set?.size && new Set([...set].map(n => groups.get(n) ?? n)).size === 1;
     for (let i = 0; i < list.length; i++) {
       if (list[i].fulfillment === 'pickup') continue;
-      const order = list[i], c = order.customer;
-      const sourceArea = c?.talabatArea || c?.siteArea;
+      const c = list[i].customer, sourceArea = c?.talabatArea || c?.siteArea;
+      // «جاردينيا سيتي» that the website left without a branch or put on Madinaty: the address says Madinet Nasr or Tagamoa (site-address.js).
+      if (!list[i].done && list[i].source === 'site' && (list[i].apexBranch == null || list[i].apexBranch === 3) && isGardeniaCity(c?.address, sourceArea)) {
+        const side = gardeniaBranch(c?.address, sourceArea);
+        if (side) { const { branchRule, ...rest } = list[i]; list[i] = { ...rest, apexBranch: side }; }
+      }
+      const order = list[i];
       const forced = !order.done && compoundArea(c?.address, sourceArea, order.source, order.apexBranch, base.locations);
       if (forced) {
         const areas = Object.fromEntries(APEX_BRANCHES.map(b => [b.no, compoundArea(c?.address, sourceArea, order.source, b.no, base.locations)?.no]));
@@ -526,7 +532,7 @@ function setup(app) {
           const zone = sourceArea ? byName.get(normArabic(sourceArea).slice(0, 120)) || byName.get(areaKey(sourceArea)) : null;
           const zoneBranches = new Set((base.locations || []).filter(l => zone?.has(l.no) && l.branch != null).map(l => Number(l.branch)));
           const district = SITE_APEX_BRANCH.get(branchByAddress(c?.address, order.apexBranch, c?.siteArea));
-          if ((district && district !== ruled.branch) || (zoneBranches.size && !zoneBranches.has(ruled.branch))) {
+          if ((district && district !== ruled.branch) || (zoneBranches.size && !zoneBranches.has(ruled.branch)) || (!order.apexBranch && !zoneBranches.size)) {
             const { branchRule, ...rest } = order;
             list[i] = { ...rest, ...(order.apexBranch === ruled.branch ? {} : { branchRule: ruled.branch }), areaGuess: { no: ruled.no, seen: 0, how: 'rule', ...(ruled.addAddress ? { addAddress: ruled.addAddress } : {}) }, zoneOverruled: sourceArea || null };
             continue;
@@ -580,7 +586,9 @@ function setup(app) {
         const byRule = said && usable({ no: said.no, seen: 0, how: 'rule', ...(said.addAddress ? { addAddress: said.addAddress } : {}) });
         if (byRule) { list[i] = { ...o, areaGuess: byRule }; continue; }
         const no = o.customer?.address ? areaInAddress(addressOf(o.customer.address), base.locations, o.apexBranch, groups) : null;
+        const place = no ? null : usable({ no: placeArea(addressOf(o.customer?.address)) || placeArea(o.customer?.address), seen: 0, how: 'address' });
         if (no) list[i] = { ...o, areaGuess: { no, seen: 0, how: 'address' } };
+        else if (place?.no) list[i] = { ...o, areaGuess: place };
         continue;
       }
       const confirmed = rule?.no && usable({ no: rule.no, seen: 0, how: 'rule', ...(rule.addAddress ? { addAddress: rule.addAddress } : {}) });
@@ -951,12 +959,15 @@ function setup(app) {
       for (const o of sRows) {
         if (isCancelled(o.status)) continue;
         const p = sProfiles.get(String(o.id)) || {}, pay = p.payment || null, a = sm.matches.get(o.id);
-        const branchNo = siteBranchOf(o.branch, p.panel?.branchId), pickup = TALABAT_PICKUP.test(o.fulfillment || p.panel?.fulfillment || '');
+        const pickup = TALABAT_PICKUP.test(o.fulfillment || p.panel?.fulfillment || '');
+        // Karim 2027-01-01: every website pickup waited for «الفرع مش واضح» (87 of 87 since 20-12); the branch the customer chose is in the note.
+        const branchNo = siteBranchOf(o.branch, p.panel?.branchId) ?? (pickup ? pickupBranch(pay?.note) : null);
+        const untimed = pickup && !o.scheduled_at && untimedPickup(pay?.note);
         const pickupArea = pickup && PICKUP_AREAS[branchNo];
         // Mixed orders are recorded as cash for the amount the driver collects.
         const mixed = pay?.method === 'mixed' && Number(pay.onlinePaid) > 0.01 && Number(pay.due) > 0.01;
         const discounts = websiteDiscounts(pay, mixed);
-        list.push({ source: 'site', ref: String(o.id), code: String(p.panel?.number || o.id).replace(/\D/g, '') || String(o.id), at: iso(o.scheduled_at || o.created_at), status: o.status, out: !!o.out_at || !!o.delivered_at || o.status === 'completed', sentToBranch: !!o.transfer_at, branch: o.branch || null, apexBranch: branchNo, ...(pickup ? {} : (r => r && r !== branchNo ? { branchRule: r } : {})(SITE_APEX_BRANCH.get(branchByAddress(p.customer?.address, branchNo, p.customer?.area)))), scheduled: !!o.scheduled && (!o.scheduled_at || Number(o.scheduled_at) > now),
+        list.push({ source: 'site', ref: String(o.id), code: String(p.panel?.number || o.id).replace(/\D/g, '') || String(o.id), at: iso(o.scheduled_at || o.created_at), status: o.status, out: !!o.out_at || !!o.delivered_at || o.status === 'completed', sentToBranch: !!o.transfer_at, branch: o.branch || null, apexBranch: branchNo, ...(pickup ? {} : (r => r && r !== branchNo ? { branchRule: r } : {})(SITE_APEX_BRANCH.get(branchByAddress(p.customer?.address, branchNo, p.customer?.area)))), scheduled: untimed || !!o.scheduled && (!o.scheduled_at || Number(o.scheduled_at) > now),
           customer: { name: p.customer?.name || null, phone: phoneOut(p.customer?.phoneDisplay || p.customer?.phone || p.customer?.mobileDisplay || p.customer?.mobile), address: p.customer?.address || null, ...(p.customer?.area ? { siteArea: p.customer.area } : {}) },
           target: mixed ? Number(pay.due) : o.total ?? null, payment: mixed ? 'cash' : sitePayment(pay, o.total), paymentMethod: pay?.method || null, paymentTitle: pay?.title || null, note: pay?.note || null, scheduledAt: iso(o.scheduled_at), discounts, fees: pay?.fees || [], shipping: pay?.shipping ?? null, total: o.total ?? null,
           fulfillment: pickup ? 'pickup' : o.fulfillment || null, ...(pickupArea ? { areaGuess: { ...pickupArea, how: 'pickup' } } : {}), items: siteLines(p.items || []).map(x => itemOut(x, 'site')), detailRead: !!p.items?.length,
