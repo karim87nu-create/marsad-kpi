@@ -178,10 +178,10 @@ window.MarsadInsights = function MarsadInsights(ctx) {
     }
     if (site?.linked) {
       const rows = SITE.branchRows(site).filter(x => canon(x.branch, apexNames, 'branch:site') === b), tr = SITE.transferRows(site).filter(x => canon(x.branch, apexNames, 'branch:site') === b);
-      const lateS = rows.filter(x => x.late && counts(items.siteLate(x, site.day))), trLate = tr.filter(x => x.late && counts(items.siteTransfer(x, site.day)));
+      const lateS = rows.filter(x => x.late), trLate = tr.filter(x => x.late && !x.ongoing);
       const prep = rows.filter(x => x.prep != null && !x.prepOngoing).map(x => x.prep / 60000);
       parts.push(h('h3', { textContent: 'الموقع' }), h('div', { className: 'cards' }, kpi('أوردرات دليفري', rows.length, 'info'), kpi('متوسط التجهيز', prep.length ? (prep.reduce((a, c) => a + c, 0) / prep.length).toFixed(1) + ' د' : '—'),
-        kpi('تجهيز أو توصيل أكتر من 30 د', lateS.length, lateS.length ? 'bad' : 'good'), kpi('اتحوّلت للفرع بعد 5 د', trLate.length, trLate.length ? 'warn' : 'good'), kpi('اتحوّلت بين فروع', tr.filter(x => x.transfers > 1).length)));
+        SITE.lateKpi('تجهيز أو توصيل أكتر من 30 د', lateS, x => items.siteLate(x, site.day)), SITE.lateKpi('اتحوّلت للفرع بعد 5 د', trLate, x => items.siteTransfer(x, site.day)), kpi('اتحوّلت بين فروع', tr.filter(x => x.transfers > 1).length)));
     }
     if (tal?.linked) {
       const o = tal.orders.filter(x => !x.notLoaded && canon(x.store, apexNames, 'branch:talabat') === b), acc = o.filter(x => x.acceptSeconds != null), cc = o.filter(x => x.status === 'CANCELLED');

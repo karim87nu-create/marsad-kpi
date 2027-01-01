@@ -66,17 +66,16 @@ window.MarsadSite = function MarsadSite(ctx) {
   const note = (id, d) => { $(id).textContent = !d.linked ? 'الموقع مش متربط لسه: من «الإدارة» حط مفتاح WooCommerce.' : (d.live ? 'يوم ' + dmy(d.day) + ' لحد دلوقتي — الأرقام مش نهائية' : 'يوم ' + dmy(d.day)) + (d.lastSync ? ' · آخر قراءة من الموقع ' + t12(d.lastSync) : '') + (d.error ? ' · آخر محاولة فشلت: ' + d.error : '') + (state.day !== state.to ? ' · التقرير ده ليوم واحد: أول يوم في الفترة' : ''); };
   let lastBranch = null, lastTransfer = null;
   const R = () => ctx.review();
-  // A late row answered «مش غلط» (or of a learned pattern) is no longer an exception.
-  const stillLate = (x, d) => x.late && R().counts(R().items.siteLate(x, d.day));
-  const stillLateT = (x, d) => x.late && R().counts(R().items.siteTransfer(x, d.day));
+  // Karim 01-01: the card says every late order, as the table does, and under it how many were confirmed as a mistake (it read 0 with a 28-minute order in the table).
+  const lateKpi = (label, rows, itemOf) => { const sure = rows.filter(x => R().counts(itemOf(x))).length; return kpi(label, rows.length, sure ? 'bad' : rows.length ? 'warn' : 'good', rows.length ? 'اتأكد إنه غلط: ' + sure : ''); };
   async function renderBranches(force) {
     const [d] = await Promise.all([load(force), R().reviews()]), rows = branchRows(d); lastBranch = d;
     note('siteBNote', d);
     const pick = fillPick('siteBPick', rows), only = $('siteBOnly').checked;
     const list = rows.filter(x => (!pick || branchOf(x) === pick) && (!only || x.late));
-    const n = k => rows.filter(x => (!pick || branchOf(x) === pick) && x[k] && (!['prepLate', 'delLate'].includes(k) || stillLate(x, d))).length;
-    $('siteBCards').replaceChildren(kpi('أوردرات دليفري', rows.filter(x => !pick || branchOf(x) === pick).length, 'info'), kpi('تجهيز أكتر من 30 دقيقة', n('prepLate'), n('prepLate') ? 'bad' : 'good'),
-      kpi('توصيل أكتر من 30 دقيقة', n('delLate'), n('delLate') ? 'bad' : 'good'), kpi('توصيل أقل من 5 دقايق', n('fast'), n('fast') ? 'warn' : '', 'تأكيد التسليم بعد الخروج على طول'),
+    const n = k => rows.filter(x => (!pick || branchOf(x) === pick) && x[k]).length, lateOf = k => rows.filter(x => (!pick || branchOf(x) === pick) && x[k]), item = x => R().items.siteLate(x, d.day);
+    $('siteBCards').replaceChildren(kpi('أوردرات دليفري', rows.filter(x => !pick || branchOf(x) === pick).length, 'info'), lateKpi('تجهيز أكتر من 30 دقيقة', lateOf('prepLate'), item),
+      lateKpi('توصيل أكتر من 30 دقيقة', lateOf('delLate'), item), kpi('توصيل أقل من 5 دقايق', n('fast'), n('fast') ? 'warn' : '', 'تأكيد التسليم بعد الخروج على طول'),
       kpi('لسه بيتجهز', n('prepOngoing'), '', 'بعد التحويل للفرع'), kpi('لسه مع الطيار', n('delOngoing')));
     table('siteBTable', [{ title: 'أوردر Apex', get: apexNo, show: x => apexNo(x) ? '#' + apexNo(x) : 'غير مؤكد', type: 'number' }, { title: 'الفرع', get: x => branchOf(x) },
       { title: 'وقت استلام الفرع', get: x => x.transferAt, show: x => t12(x.transferAt), type: 'datetime' },
@@ -89,8 +88,8 @@ window.MarsadSite = function MarsadSite(ctx) {
     note('siteTNote', d);
     const pick = fillPick('siteTPick', rows), only = $('siteTOnly').checked;
     const all = rows.filter(x => !pick || branchOf(x) === pick), list = all.filter(x => !only || x.late);
-    const late = all.filter(x => stillLateT(x, d)), waits = all.filter(x => !x.ongoing).map(x => x.wait);
-    $('siteTCards').replaceChildren(kpi('أوردرات الموقع', all.length, 'info', 'من غير المجدولة'), kpi('اتحوّلت بعد أكتر من 5 دقايق', late.filter(x => !x.ongoing).length, late.length ? 'bad' : 'good'),
+    const late = all.filter(x => x.late && !x.ongoing), waits = all.filter(x => !x.ongoing).map(x => x.wait);
+    $('siteTCards').replaceChildren(kpi('أوردرات الموقع', all.length, 'info', 'من غير المجدولة'), lateKpi('اتحوّلت بعد أكتر من 5 دقايق', late, x => R().items.siteTransfer(x, d.day)),
       kpi('لسه ماتحوّلتش', all.filter(x => x.ongoing).length, all.some(x => x.ongoing && x.late) ? 'bad' : ''), kpi('متوسط مدة التحويل', waits.length ? minSec(waits.reduce((a, b) => a + b, 0) / waits.length) : '—'),
       ...(d.apex?.linked ? [kpi('اتربطت بأوردر Apex', all.filter(x => x.apex).length + ' من ' + all.length, all.some(x => !x.apex && !x.ongoing) ? 'warn' : 'good', 'ومنها اسم اللي ضربها'),
         kpi('على Apex من غير أوردر موقع', (d.apex.unmatched || []).length, (d.apex.unmatched || []).length ? 'warn' : '', 'متسجلة «الموقع» على Apex ومالقيناش لها أوردر')] : []));
@@ -510,7 +509,7 @@ window.MarsadSite = function MarsadSite(ctx) {
     catch (e) { $('apexWriterNote').textContent = e.message; }
   };
 
-  return { renderBranches, renderTransfer, renderTalabat, renderBranchTalabatCancels, renderTalabatKey, renderExtensionRollout, exportKind, renderKey, renderWhatsApp, renderApexWriter, branchRows, transferRows, perBranch };
+  return { renderBranches, renderTransfer, renderTalabat, renderBranchTalabatCancels, renderTalabatKey, renderExtensionRollout, exportKind, renderKey, renderWhatsApp, renderApexWriter, branchRows, transferRows, lateKpi, perBranch };
 };
 
 
