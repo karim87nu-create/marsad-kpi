@@ -28,6 +28,15 @@ SELECT CONVERT(nvarchar(40),CONNECTIONPROPERTY('net_transport')) AS netTransport
        CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')) AS instanceName,
        DB_NAME() AS databaseName
 '@
+ # SQL Server 2005 has no CONNECTIONPROPERTY, and its connection view needs a server-wide right this reader must not have.
+ # There the transport is proved by the client alone: 'lpc:' below cannot fall back to the network.
+ transport2005 = @'
+SELECT CONVERT(nvarchar(40),'Shared memory') AS netTransport,
+       CONVERT(nvarchar(40),CASE WHEN CHARINDEX(CHAR(92),SYSTEM_USER)>0 THEN 'NTLM' ELSE 'SQL' END) AS authScheme,
+       CONVERT(nvarchar(128),SERVERPROPERTY('MachineName')) AS machineName,
+       CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')) AS instanceName,
+       DB_NAME() AS databaseName
+'@
  identity = @'
 SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ServerName')) AS serverName,
         CONVERT(nvarchar(128),SERVERPROPERTY('MachineName')) AS machineName,
@@ -45,11 +54,11 @@ SELECT IS_SRVROLEMEMBER('sysadmin') AS sysadmin,
        IS_SRVROLEMEMBER('dbcreator') AS dbcreator,
        IS_SRVROLEMEMBER('bulkadmin') AS bulkadmin,
        HAS_PERMS_BY_NAME(NULL,NULL,'CONTROL SERVER') AS servercontrol,
-       IS_ROLEMEMBER('db_securityadmin') AS dbsecurity,
-       IS_ROLEMEMBER('db_accessadmin') AS dbaccess,
-       IS_ROLEMEMBER('db_owner') AS dbowner,
-       IS_ROLEMEMBER('db_datawriter') AS dbwriter,
-       IS_ROLEMEMBER('db_ddladmin') AS dbddl,
+       IS_MEMBER('db_securityadmin') AS dbsecurity,
+       IS_MEMBER('db_accessadmin') AS dbaccess,
+       IS_MEMBER('db_owner') AS dbowner,
+       IS_MEMBER('db_datawriter') AS dbwriter,
+       IS_MEMBER('db_ddladmin') AS dbddl,
        HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','CONTROL') AS dbcontrol,
        HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','ALTER') AS dbalter,
        HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','INSERT') AS dbinsert,
@@ -71,7 +80,7 @@ ORDER BY s.name,t.name,c.column_id
  orders = @'
 SELECT TOP (1) BranchNo,CONVERT(varchar(10),OrderDate,120) AS observedDataDay
 FROM dbo.Orders_M_Daily
-WHERE BranchNo=@branch AND OrderDate>=CONVERT(date,GETDATE()) AND OrderDate<DATEADD(day,1,CONVERT(date,GETDATE()))
+WHERE BranchNo=@branch AND OrderDate>=DATEADD(day,DATEDIFF(day,0,GETDATE()),0) AND OrderDate<DATEADD(day,DATEDIFF(day,0,GETDATE())+1,0)
 '@
 }
 function Query([System.Data.SqlClient.SqlConnection]$c,[string]$kind,[int]$branch=0) {
@@ -105,7 +114,8 @@ $sw=[Diagnostics.Stopwatch]::StartNew(); $phase='connection'
 try {
   $c.Open(); $elapsed.connectMs=$sw.ElapsedMilliseconds
   # No application data or metadata is read until the actual transport, auth and host are proved.
-  $transport=Query $c 'transport'
+  $major=[int]($c.ServerVersion.Split('.')[0]); if($major -lt 9){throw 'unsupported_sql_version'}
+  $transport=Query $c $(if($major -lt 10){'transport2005'}else{'transport'})
   if ($transport.Rows.Count -ne 1) { throw 'local_transport_unverified' }
   $tr=$transport.Rows[0]
   $instanceMatches=$(if($ExpectedInstance -ieq 'MSSQLSERVER'){$tr.instanceName -eq [DBNull]::Value}else{[string]$tr.instanceName -ieq $ExpectedInstance})
@@ -155,7 +165,7 @@ try {
   $c.Dispose()
 }
 $result=[ordered]@{
- spec='marsad.apex.branch-read-v1'; agentVersion='1.0.0-branch-server-ro'; deviceId=$DeviceId;deviceRole=$DeviceRole;branchNo=$BranchNo;posId=$null;
+ spec='marsad.apex.branch-read-v1'; agentVersion='1.1.0-branch-server-ro'; deviceId=$DeviceId;deviceRole=$DeviceRole;branchNo=$BranchNo;posId=$null;
  dbIdentityHash=$identity;schemaFingerprint=$schema;sqlProductVersion=$productVersion;monitorVersion=$MonitorVersion;writerVersion=$WriterVersion;
  businessDate=$null;shiftState='unknown';readStatus=$status;observedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();
  observedCounterBranchNo=$null;

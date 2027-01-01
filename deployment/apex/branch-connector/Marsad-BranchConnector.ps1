@@ -75,7 +75,7 @@ function Schedule(){
  $who=[Security.Principal.WindowsIdentity]::GetCurrent().Name
  $exe=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
  $script=Join-Path $root 'Marsad-BranchConnector.ps1'
- $arguments='-NoProfile -NonInteractive -WindowStyle Hidden -File "'+$script+'" -Mode Pulse'
+ $arguments='-NoProfile -NonInteractive -ExecutionPolicy AllSigned -WindowStyle Hidden -File "'+$script+'" -Mode Pulse'
  $existingTasks=@(Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue)
  if($existingTasks.Count -gt 1){throw 'task_name_conflict'}
  if($existingTasks.Count -eq 1){

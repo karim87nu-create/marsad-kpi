@@ -29,3 +29,12 @@ test('the 2005 survey only reads, and uses nothing newer than SQL 2005', () => {
   assert.doesNotMatch(sql, /CONNECTIONPROPERTY|SHA2_|\bCONCAT\(|TRY_|datetime2|\b(AS|CONVERT\()\s*date\b|DECLARE @\w+ \w+(\(\d+\))? *=|STRING_AGG/i);
   assert.match(fs.readFileSync(path.join(dir, 'Read-LocalApex.ps1'), 'utf8'), /\$t,\$x\.ordinal,\$col,\$x\.typ,\$x\.maxlen,\$x\.prec,\$x\.scale,\$x\.nullable/);
 });
+
+test('the local reader uses nothing SQL 2005 lacks outside its 2012 transport check, and only signed files are run', () => {
+  const ps = fs.readFileSync(path.join(dir, 'Read-LocalApex.ps1'), 'utf8');
+  const slots = Object.fromEntries([...ps.matchAll(/^ (\w+) = @'\r?\n([\s\S]*?)\r?\n'@/gm)].map(m => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(slots), ['transport', 'transport2005', 'identity', 'rights', 'schema', 'orders']);
+  for (const [name, sql] of Object.entries(slots)) { assert.match(sql, /^SELECT\b/); if (name !== 'transport') assert.doesNotMatch(sql, /CONNECTIONPROPERTY|IS_ROLEMEMBER|CONVERT\(date,/, name); }
+  assert.match(ps, /'lpc:\.'/);
+  for (const f of ['Install-MarsadBranch.cmd', 'Marsad-BranchConnector.ps1']) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.match(t, /-ExecutionPolicy AllSigned/); assert.doesNotMatch(t, /Bypass|Unrestricted/); }
+});
