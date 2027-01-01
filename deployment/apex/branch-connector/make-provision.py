@@ -8,6 +8,14 @@ def build(text, branch, thumb, identity_only=False):
     ids=[x.split('|') for x in lines if x.startswith('I|')]
     db=[x.split('|',1)[1] for x in lines if x.startswith('DBHASH|')]
     r=[x.split()[1:] for x in lines if re.match(r'^R\s+',x)]
+    # SQL Server 2005 has no SHA-256: its survey prints the database GUID, hashed here exactly as Read-LocalApex.ps1 does.
+    guid=[x.split('|',1)[1] for x in lines if x.startswith('G|')]
+    if guid and not db:
+        if len(guid)!=1 or not re.fullmatch('[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',guid[0]) or not guid[0].strip('0-'): raise ValueError('database GUID not reported')
+        # A copied grid may be cut: the last line says how many came before it.
+        whole=[x for x in lines if x]; start=[i for i,x in enumerate(whole) if x.startswith('MARSAD-SURVEY-2005|')]; end=[x for x in whole if x.startswith('END|')]
+        if len(start)!=1 or len(end)!=1 or whole.index(end[0])-start[0]!=int(end[0][4:]): raise ValueError('survey copied incompletely')
+        if len(ids)==1 and len(ids[0])==5: db=[hashlib.sha256('|'.join(v.strip().lower() for v in [*ids[0][1:4],guid[0]]).encode('utf-8')).hexdigest()]
     if len(ids)!=1 or len(ids[0])!=5 or len(db)!=1 or not re.fullmatch('[a-fA-F0-9]{64}',db[0]):
         raise ValueError('incomplete or ambiguous identity')
     _, server,machine,catalog,version=ids[0]
