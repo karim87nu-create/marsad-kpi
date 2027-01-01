@@ -73,7 +73,7 @@ export async function reportDay(app, day, now, keptCalls = null, withCalls = tru
       orderQueueMissed: (d.queues || []).filter(q => String(q.queue) === ORDER_QUEUE).reduce((n, q) => n + (q.abandoned || 0), 0) };
   } catch {}
   const branches = new Map(), B = name => branches.get(name) || branches.set(name, { name, kinds: {}, sales: [], offers: { talabat: 0, site: 0 }, site: { app: 0, web: 0, other: 0 }, cancels: {} }).get(name);
-  for (const b of full?.branches || []) { Object.assign(B(b.name).kinds, b.kinds || {}); if (b.sources) B(b.name).sources = { whatsapp: Number(b.sources.whatsapp) || 0, page: Number(b.sources.page) || 0 }; }
+  for (const b of full?.branches || []) { Object.assign(B(b.name).kinds, b.kinds || {}); if (b.sources) B(b.name).sources = { whatsapp: Number(b.sources.whatsapp) || 0, page: Number(b.sources.page) || 0, ...(b.sources.whatsappSales == null ? {} : { whatsappSales: r2(b.sources.whatsappSales), pageSales: r2(b.sources.pageSales), waNotes: Number(b.sources.waNotes) || 0 }) }; }
   for (const s of full?.sales || []) B(s.branch).sales.push({ kind: s.kind, pay: s.pay, trans: s.trans, orders: s.orders, sales: r2(s.sales), discounts: r2(s.discounts) });
   // Offers: Talabat's offer lines («عرض … طلبات», each one), the website's orders with an offer (Karim's sheets).
   const online = full?.online || [];

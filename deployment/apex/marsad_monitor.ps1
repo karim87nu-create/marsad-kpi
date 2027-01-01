@@ -244,6 +244,25 @@ function FirstText($r, [string[]]$columns){
   foreach($cn in $columns){ if ($r.Table.Columns.Contains($cn)) { $v = S $r[$cn]; if ($v) { return $v } } }
   return ''
 }
+# Where a Hotline order was taken (Karim 11-16; 01-01): «واتساب» / «بيدج» written with the customer. Every name field is
+# looked at, not only the first one with text: the tag can sit in the person's name while o_CustName has the customer's.
+$script:WaWords = '(?i)وا?تس|واتز|whats'
+$script:PageWords = '(?i)(?<!\p{L})(?:ال)?(?:بيدج|بيج|فيس)|page|facebook'
+function SourceOf($r){
+  $txt = @(); foreach($cn in @('o_CustName','o_PersonName','PersonName','NameTxt','NameTxt2','NameTxt3','o_Sign')){ $v = FirstText $r @($cn); if ($v) { $txt += $v } }
+  $txt = $txt -join ' | '
+  if ($txt -match $script:WaWords) { return 'whatsapp' }
+  if ($txt -match $script:PageWords) { return 'page' }
+  return ''
+}
+# One branch's orders by source: how many and their money (as the customer pays). waNotes: the word is only in the
+# order's comment («ابعت اللوكيشن واتساب») — told apart, never counted.
+function SourcesOf($orders){
+  $hot = @($orders | Where-Object { $_.Kind -eq 'Hotline' })
+  $wa = @($hot | Where-Object { $_.Src -eq 'whatsapp' }); $pg = @($hot | Where-Object { $_.Src -eq 'page' })
+  return [ordered]@{ whatsapp = $wa.Count; page = $pg.Count; whatsappSales = SumOf $wa 'Amt'; pageSales = SumOf $pg 'Amt'
+    waNotes = @($hot | Where-Object { -not $_.Src -and "$($_.Note)" -match $script:WaWords }).Count }
+}
 function CustomerOf($r){
   $address = @(); foreach($cn in @('o_Address','o_BuildingNo','o_FloorNo','o_FlatNo')){
     $v = FirstText $r @($cn); if ($v) { $address += $v }
@@ -973,7 +992,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
       Sn = $(if ($selSn) { SnOf $r.SnX } else { $null })
       WaitMin = $null; Open = $false; Sched = $null; Over = $null
       Loc = $(if ($script:Locations) { $script:Locations[[int](N $r.o_LocationNo)] } else { $null })
-      Customer = CustomerOf $r
+      Customer = CustomerOf $r; Src = SourceOf $r
       Note = (CleanNote (S $r.Remarks))
     }
     if ($o.Kind -eq 'Hotline' -and $entry) {
@@ -1219,7 +1238,7 @@ FROM DOrders_M WITH (NOLOCK) WHERE OrderDate = @d
     $boutN = @($bout | Where-Object { -not $_.Sched })
     $bk = NewCounts; foreach($o in $bo){ Bump $bk $o.Kind }
     # Karim 11-16: a Hotline order taken on WhatsApp / the Facebook page has «واتساب» / «بيدج» written next to the customer's name.
-    $bsrc = [ordered]@{ whatsapp = @($bo | Where-Object { $_.Kind -eq 'Hotline' -and "$($_.Customer.name)" -match '(?i)وات?س|whats' }).Count; page = @($bo | Where-Object { $_.Kind -eq 'Hotline' -and "$($_.Customer.name)" -match '(?i)بيدج|بيج|فيس|page|facebook' }).Count }
+    $bsrc = SourcesOf $bo
     $bc = @($cancels | Where-Object { $_.Branch -eq $bn })
     $bcRate = @($bc | Where-Object { $_.RateEligible })
     $bcLate = @($bcRate | Where-Object { $_.LateForRate }).Count
@@ -1428,6 +1447,30 @@ function BackfillTags {
   } catch { L "tags backfill (retry in 30 min): $($_.Exception.Message)"; $script:tagsRetryAt = (Get-Date).AddMinutes(30) }
 }
 
+# 01-01 (Karim: WhatsApp's money on its own): the same split for the past 7 days from Apex's archive, sent once per start.
+$script:sourcesBackfilled = $false; $script:sourcesRetryAt = $null
+function BackfillSources {
+  if (-not $OrdersKey) { return }
+  try {
+    $today = [datetime](Q 'SELECT MAX(OrderDate) AS d FROM Orders_M_Daily').Rows[0].d
+    for($i = 1; $i -le 7; $i++){
+      $dd = $today.AddDays(-$i); $list = @()
+      $rows = Q "SELECT * FROM Orders_M WITH (NOLOCK) WHERE OrderDate = @d AND ISNULL(OnlineType,'') = ''" @{ '@d' = $dd }
+      if (-not $rows.Rows.Count) { continue }
+      foreach($r in $rows.Rows){
+        $pay = S $r.PayWay; $tr = S $r.TransType
+        if ((" $pay $tr ") -match '(?i)officer|اوفيسر|أوفيسر|افيسر|ضباط' -or $script:OfficerValues -contains $pay -or $script:OfficerValues -contains $tr) { continue }
+        $list += [pscustomobject]@{ Branch = [int](N $r.BranchNo); Kind = KindOf '' (S $r.o_CustName); Src = SourceOf $r; Amt = AmtOf $r; Note = S $r.Remarks }
+      }
+      $by = @($list | Group-Object Branch | ForEach-Object { [ordered]@{ branch = BName $_.Name; sources = SourcesOf $_.Group } })
+      $json = [ordered]@{ day = $dd.ToString('yyyy-MM-dd'); sources = @($by) } | ConvertTo-Json -Depth 5 -Compress
+      $resp = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/orders/tags" -Headers @{ 'x-orders-token' = $OrdersKey } -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 30
+      L "sources $($dd.ToString('yyyy-MM-dd')): $($resp.updated) branches"
+    }
+    $script:sourcesBackfilled = $true
+  } catch { L "sources backfill (retry in 30 min): $($_.Exception.Message)"; $script:sourcesRetryAt = (Get-Date).AddMinutes(30) }
+}
+
 # ===== main loop =====
 L 'monitor started (read-only)'
 Test-Schedule
@@ -1518,6 +1561,7 @@ while ($true) {
       $script:ptStarted = $true
     } catch { L "print trace: $($_.Exception.Message)" }
     if (-not $script:tagsBackfilled -and $script:pushFails -eq 0 -and $script:ServerFollow -and (-not $script:tagsRetryAt -or (Get-Date) -gt $script:tagsRetryAt)) { BackfillTags }
+    elseif (-not $script:sourcesBackfilled -and $script:pushFails -eq 0 -and $script:ServerFollow -and (-not $script:sourcesRetryAt -or (Get-Date) -gt $script:sourcesRetryAt)) { BackfillSources }
   } catch {
     L "cycle error: $($_.Exception.Message)"
     try { if ($script:conn) { $script:conn.Close() } } catch {}

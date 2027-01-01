@@ -348,7 +348,17 @@ function setup(app) {
       }
       if (changed) updated++;
     }
+    // 01-01: the Hotline orders taken on WhatsApp / the page and their money, by branch, for a day already closed.
+    let split = 0;
+    for (const s of Array.isArray(b.sources) ? b.sources.slice(0, 50) : []) {
+      const row = (Array.isArray(d.branches) ? d.branches : []).find(x => x.name === s?.branch), clean = {};
+      if (!row || !s.sources) continue;
+      for (const k of ['whatsapp', 'page', 'whatsappSales', 'pageSales', 'waNotes']) { const n = Number(s.sources[k]); if (Number.isFinite(n) && n >= 0) clean[k] = n; }
+      if (Object.keys(clean).length === 5 && JSON.stringify(row.sources) !== JSON.stringify(clean)) { row.sources = clean; split++; }
+    }
+    updated += split;
     if (updated) { await db.prepare('UPDATE orders_days SET data = ? WHERE day = ?').run(JSON.stringify(d), b.day); app.talabat?.invalidate?.(b.day); }
+    if (split) await db.prepare('DELETE FROM report_days WHERE day = ?').run(b.day);   // the kept report is built again with them
     return { ok: true, updated };
   });
 

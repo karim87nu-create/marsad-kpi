@@ -471,6 +471,22 @@ window.MarsadExports = function MarsadExports(ctx) {
     return list.length ? '' : 'مفيش تقييمات جودة في الفترة دي';
   }
 
+  // ---------- أرقام صفحة «إدخال التقرير اليومي» على الموقع (Karim 01-01): on the screen, asked for by a button ----------
+  const siteEntry = list => BRANCHES.map(b => {
+    const x = list.flatMap(d => d.branches.filter(y => branchOf(y.name) === b)), k = nm => sum(x, y => y.kinds?.[nm]);
+    const wa = sum(x, y => y.sources?.whatsapp), pg = sum(x, y => y.sources?.page), split = !(wa + pg) || x.every(y => !y.sources || !(y.sources.whatsapp + y.sources.page) || y.sources.whatsappSales != null);
+    const money = sum(x, y => sum((y.sales || []).filter(s => s.kind === 'Hotline' || s.kind === 'وفرها'), s => s.sales)), waM = sum(x, y => y.sources?.whatsappSales), pgM = sum(x, y => y.sources?.pageSales);
+    return { region: b.region, phone: k('Hotline') + k('وفرها') - wa - pg, phoneSales: split ? round(money - waM - pgM) : null, wa, waSales: split ? round(waM) : null, page: pg, notes: sum(x, y => y.sources?.waNotes) };
+  });
+  async function showSiteEntry() {
+    const list = await days(), rows = siteEntry(list), c = k => sum(list, d => d.calls?.[k]), n = v => v == null ? 'لسه ماوصلتش' : Number(v).toLocaleString('en-US');
+    const tr = (cells, tag) => h('tr', {}, ...cells.map(v => h(tag || 'td', { textContent: v })));
+    $('siteEntry').replaceChildren(
+      h('table', {}, h('thead', {}, tr(['الفرع', 'تليفون: العدد', 'تليفون: القيمة', 'واتساب: العدد', 'واتساب: القيمة', 'بيدج', 'واتساب في الملاحظة بس'], 'th')), h('tbody', {}, ...rows.map(r => tr([r.region, n(r.phone), n(r.phoneSales), n(r.wa), n(r.waSales), n(r.page), n(r.notes)])))),
+      ...(list.some(d => d.calls) ? [h('table', {}, h('thead', {}, tr(['إجمالي الوارد', 'المستلمة', 'الفائتة بعد 10 ثواني', 'بعد أوقات العمل'], 'th')), h('tbody', {}, tr([n(c('calls')), n(c('answered')), n(c('abandoned')), n(c('afterHours'))])))] : []));
+    return list.some(d => !d.linked) ? 'فيه أيام Apex بتاعها مش عند المرصد' : '';
+  }
+
   const RUN = { callCenter, sales, qaDaily, bySource, cancels, cancelMatch, customerService, quality };
   let opened = false;
   function render(setRange, today) {
@@ -478,11 +494,13 @@ window.MarsadExports = function MarsadExports(ctx) {
     if (!opened && setRange && state.day === today && state.to === today) { opened = true; const y = new Date(Date.parse(today + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10); setRange(y, y); return; }
     opened = true;
     $('expPeriod').textContent = label();
+    $('siteEntry').replaceChildren();
+    $('siteEntryShow').onclick = async () => { const b = $('siteEntryShow'); b.disabled = true; say('جاري التحميل…'); try { say(await showSiteEntry()); } catch (e) { say(''); showError(e); } finally { b.disabled = false; } };
     for (const b of document.querySelectorAll('[data-exp]')) b.onclick = async () => {
       const all = [...document.querySelectorAll('[data-exp]')]; all.forEach(x => { x.disabled = true; });
       say('جاري تجهيز «' + b.textContent + '»…');
       try { const note = await RUN[b.dataset.exp](); say('اتنزل «' + b.textContent + '» — ' + label() + (note ? ' · ' + note : '')); } catch (e) { say(''); showError(e); } finally { all.forEach(x => { x.disabled = false; }); }
     };
   }
-  return { render, RUN, BRANCHES, branchOf };
+  return { render, RUN, BRANCHES, branchOf, siteEntry, showSiteEntry };
 };
