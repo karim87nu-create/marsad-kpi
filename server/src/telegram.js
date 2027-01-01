@@ -93,11 +93,30 @@ function setup(app) {
       db.prepare('UPDATE telegram_config SET ' + keys.map(k => k + ' = ?').join(', ') + ', updated_at = ? WHERE id = 1').bind(...keys.map(k => fields[k]), app.now()),
     ]);
   };
-  async function call(method, body, token) {
+  // Karim 2027-01-01: a group Telegram turned into a «supergroup» gets a new id; every message to the old one was refused since 31-12. Telegram
+  // sends the new id with the refusal: it replaces the old one wherever it is saved, and the refused message goes once to the new id.
+  async function movedChat(from, to) {
+    const old = String(from), id = String(to), groups = await branchGroups();
+    let changed = false;
+    for (const g of Object.values(groups)) if (String(g?.id) === old) { g.id = id; changed = true; }
+    await db.batch([
+      db.prepare('UPDATE telegram_config SET chat_id = ? WHERE id = 1 AND chat_id = ?').bind(id, old),
+      db.prepare('UPDATE telegram_config SET branch_chat_id = ? WHERE id = 1 AND branch_chat_id = ?').bind(id, old),
+      db.prepare("UPDATE settings SET value = ? WHERE key IN ('telegram_online_chat_id','telegram_manager_chat_id') AND value = ?").bind(id, old),
+      ...(changed ? [db.prepare("UPDATE settings SET value = ? WHERE key = 'telegram_branch_groups'").bind(JSON.stringify(groups))] : []),
+    ]);
+  }
+  async function call(method, body, token, moved = false) {
     token ??= (await config()).token;
     if (!token) fail(400, 'اربط البوت الأول');
     const r = await fetch(API + '/bot' + token + '/' + method, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(15000) });
     const d = await r.json().catch(() => ({}));
+    const newChat = d.ok ? null : d.parameters?.migrate_to_chat_id;
+    if (newChat && !moved && body?.chat_id != null && /^-\d+$/.test(String(newChat))) {
+      await movedChat(body.chat_id, newChat);
+      const { reply_parameters, ...rest } = body;   // message numbers start again in the new group
+      return call(method, { ...rest, chat_id: String(newChat) }, token, true);
+    }
     if (!d.ok) { const e = Error(d.description || 'تليجرام رفض الطلب'); e.status = r.status; e.definitiveRejection = d.ok === false; throw e; }
     if (method === 'sendMessage' && !d.result?.message_id) throw Error('delivery_unconfirmed');
     return d.result;
