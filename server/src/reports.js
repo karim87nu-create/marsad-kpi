@@ -273,6 +273,8 @@ function setup(app) {
       let summaryOnly = false;
       for (const b of full?.branches || []) {
         const group = branch(b.name);
+        // 01-01: the Hotline orders by where they were taken (WhatsApp / the page), for the sales page.
+        if (b.sources) group.sources = { whatsapp: Number(b.sources.whatsapp) || 0, page: Number(b.sources.page) || 0, ...(b.sources.whatsappSales == null ? {} : { whatsappSales: r2(b.sources.whatsappSales), pageSales: r2(b.sources.pageSales) }) };
         if (group.sales.length || (!b.orders && !b.sales)) continue;
         summaryOnly = true;
         group.sales.push({ kind: 'منصة غير محددة', pay: 'دفع غير مؤكد', apexPay: '', trans: '', orders: Number(b.orders) || 0,

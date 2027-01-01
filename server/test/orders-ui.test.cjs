@@ -18,7 +18,7 @@ test('admin page: مرصد الدهان sections, live branches board, reports, 
     const push = (await t.call('POST', '/api/orders/token', { headers: { 'x-admin-password': token } })).body.token;
     const payload = { v: 1, day, generatedAt: ago(0), settings: { late: 30, veryLate: 45 },
       totals: { orders: 5, sales: 1500, kinds: k(3, 2), open: 3, late: 2, avgOut: 22, outCount: 2, cancels: 1, cancelSales: 300, discounts: 50, issues: 1 },
-      branches: [{ no: 1, name: 'التجمع', orders: 3, sales: 900, kinds: k(2, 1), open: 2, late: 1, veryLate: 1, avgOut: 25, outLate: 1, outCount: 2, cancels: 1, cancelSales: 300 },
+      branches: [{ no: 1, name: 'التجمع', orders: 3, sales: 900, kinds: k(2, 1), open: 2, late: 1, veryLate: 1, avgOut: 25, outLate: 1, outCount: 2, cancels: 1, cancelSales: 300, sources: { whatsapp: 1, page: 0, whatsappSales: 120.5, pageSales: 0, waNotes: 0 } },
         { no: 2, name: 'مدينتي', orders: 2, sales: 600, kinds: k(1, 1), open: 1, late: 1, veryLate: 0, avgOut: null, outLate: 0, outCount: 0, cancels: 0, cancelSales: 0 }],
       open: [{ no: 101, branch: 'التجمع', kind: 'Hotline', at: ago(50), wait: 50, user: 'سارة', amount: 200 }, { no: 102, branch: 'التجمع', kind: 'طلبات', at: ago(5), wait: 5, user: 'سارة', amount: 150 },
         { no: 201, branch: 'مدينتي', kind: '', at: ago(33), wait: 33, user: 'أحمد', amount: 120 }],
@@ -72,6 +72,8 @@ test('admin page: مرصد الدهان sections, live branches board, reports, 
     await until(() => doc.getElementById('salesByKind').textContent.includes('مدينتي'), 'sales pivot');
     assert.match(doc.getElementById('salesCards').textContent, /1,500/);
     assert.match(doc.getElementById('salesByPay').textContent, /Visa/);
+    const srcRow = [...doc.querySelectorAll('#salesBySource tbody tr')].find(r => r.textContent.includes('التجمع')).textContent;
+    assert.match(srcRow, /479\.50 ج · 1.*120\.50 ج · 1.*600\.00 ج · 2/, 'the phone, WhatsApp and both');
     doc.querySelector('[data-view="branches"]').click();
     await until(() => /المبيعات حسب المنصة/.test(doc.getElementById('branchFileBody').textContent), 'branch file');
     // Call center: order entry.

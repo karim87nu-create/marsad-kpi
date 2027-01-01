@@ -125,6 +125,16 @@ window.MarsadInsights = function MarsadInsights(ctx) {
       return data;
     };
     pivot('salesByKind', 'branch', 'kind', 'الفرع');
+    // Where the Hotline orders came from (Karim 01-01): the phone (with Wafarha), WhatsApp, the page. By branch only: the split has no payment type.
+    const src = [...new Set(rows.map(r => r.branch))].sort().filter(b => !f.branch || b === f.branch).map(name => {
+      const at = days.flatMap(d => d.branches.filter(b => b.name === name)), got = at.map(b => b.sources || {}), all = rows.filter(r => r.branch === name && (r.kind === 'Hotline' || r.kind === 'وفرها'));
+      const wa = sum(got, 'whatsapp'), pg = sum(got, 'page'), known = got.every(g => !(g.whatsapp || g.page) || g.whatsappSales != null);
+      const waM = known ? cents(sum(got, 'whatsappSales')) : null, pgM = known ? cents(sum(got, 'pageSales')) : null;
+      return { name, all: [sum(all, 'orders'), cents(sum(all, 'sales'))], wa: [wa, waM], pg: [pg, pgM], phone: [sum(all, 'orders') - wa - pg, known ? cents(sum(all, 'sales') - waM - pgM) : null] };
+    });
+    if (src.length > 1) { const add = k => [src.reduce((n, x) => n + x[k][0], 0), src.some(x => x[k][1] == null) ? null : cents(src.reduce((n, x) => n + x[k][1], 0))]; src.push({ name: 'الإجمالي', total: true, all: add('all'), wa: add('wa'), pg: add('pg'), phone: add('phone') }); }
+    const srcCol = (title, k) => ({ title, get: x => x[k][1], show: x => x[k][0] ? salesMoney(x[k][1]) + ' · ' + x[k][0] : '—', type: 'number', cls: x => x.total ? 'total' : '' });
+    table('salesBySource', [{ title: 'الفرع', get: x => x.name, cls: x => x.total ? 'total' : '' }, srcCol('تليفون (بوفرها)', 'phone'), srcCol('واتساب', 'wa'), srcCol('بيدج', 'pg'), srcCol('الإجمالي', 'all')], src, { empty: 'مفيش مبيعات' });
     pivot('salesByPay', 'branch', 'pay', 'الفرع');
     pivot('salesByTrans', 'branch', 'trans', 'الفرع');
     table('salesDetail', salesColumns, list, { empty: 'مفيش مبيعات' });
