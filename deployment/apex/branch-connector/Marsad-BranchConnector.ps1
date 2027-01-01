@@ -69,24 +69,11 @@ function Pulse($c,$rsa,$report){
  }
  $out
 }
-function Schedule(){
- # Runs under the same existing Windows user, never as SYSTEM and never elevated. No credential saved.
- # A logged-in account is required: this does not modify Windows auto-logon or service credentials.
- $who=[Security.Principal.WindowsIdentity]::GetCurrent().Name
- $exe=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
- $script=Join-Path $root 'Marsad-BranchConnector.ps1'
- $arguments='-NoProfile -NonInteractive -ExecutionPolicy AllSigned -WindowStyle Hidden -File "'+$script+'" -Mode Pulse'
- $existingTasks=@(Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue)
- if($existingTasks.Count -gt 1){throw 'task_name_conflict'}
- if($existingTasks.Count -eq 1){
-   $existingTask=$existingTasks[0]
-   if(@($existingTask.Actions).Count -ne 1 -or $existingTask.Actions[0].Execute -ine $exe -or $existingTask.Actions[0].Arguments -ne $arguments -or $existingTask.Principal.RunLevel -ne 'Limited'){throw 'task_name_conflict'}
- }
- $act=New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $root
- $trigger=New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(5)) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
- $principal=New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Limited
- $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries
- Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $act -Trigger $trigger -Principal $principal -Settings $settings -Description 'Marsad read-only branch identity heartbeat; no POS writes' -Force|Out-Null
+# The five-minute task is made by Setup-MarsadBranch.ps1 (an administrator, once); this script only runs in it.
+function Say([string]$text){
+ Write-Host $text
+ $dir=Join-Path $PSScriptRoot 'status'
+ if(Test-Path -LiteralPath $dir -PathType Container){try{[IO.File]::WriteAllText((Join-Path $dir 'last.txt'),((Get-Date -Format s)+' '+$text))}catch{}}
 }
 if($env:OS -ne 'Windows_NT'){throw 'Windows_required'}
 if(Test-Path -LiteralPath $cfgPath){
@@ -132,7 +119,7 @@ try{
  if($Mode -eq 'Pulse'){
    if(-not $c.activated){throw 'activation_not_confirmed'}
    $r=Pulse $c $rsa $report
-   Write-Host ('Marsad read-only heartbeat: '+$r.state)
+   Say ('Marsad read-only heartbeat: '+$r.state)
  }else{
    if(-not $c.activated){
      if($report.readStatus -ne 'ok' -or $report.dbIdentityHash -ne $c.dbIdentityHash -or $report.schemaFingerprint -ne $c.schemaFingerprint){throw 'local_reader_or_survey_identity_not_verified'}
@@ -140,9 +127,10 @@ try{
      if($existing){try{$r=Pulse $c $rsa $report;if($r.state -in @('pending','approved')){$c.activated=$true;SaveConfig $c}}catch{}}
      if(-not $c.activated){
        if($c.PSObject.Properties['revoked'] -and $c.revoked){throw 'revoked_identity_requires_new_review'}
-       $secure=Read-Host 'One-time branch enrollment code from Marsad' -AsSecureString
-       $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-       try{$code=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$secure.Dispose()}
+       # Typed by the administrator in the setup window; the setup deletes this file as soon as this run ends.
+       $codeFile=Join-Path $PSScriptRoot 'enroll-code.txt'
+       if(-not (Test-Path -LiteralPath $codeFile)){throw 'enrollment_code_missing'}
+       $code=[IO.File]::ReadAllText($codeFile).Trim()
        if($code -notmatch '^[a-f0-9]{64}$'){throw 'invalid_enrollment_code'}
        $obj=[ordered]@{type='enroll';deviceId=$c.deviceId;branchNo=[int]$c.branchNo;host=$c.host;code=$code;publicN=(B64Url ($rsa.ExportParameters($false).Modulus));at=(NowMs);probe=$report}
        $envl=Envelope $obj $rsa
@@ -154,12 +142,10 @@ try{
        $code=$null;$obj=$null;$envl=$null
      }
    }
-   Schedule
-   Write-Host 'Marsad branch read-only connector installed. Central review may approve without another visit.'
-   Write-Host 'Runs every five minutes while this existing Windows account is logged in. No POS writes.'
+   Say 'Marsad branch read-only connector installed. No POS writes.'
  }
 }catch{
  # Fixed output only, no exception body, enrollment code, database credentials, or signed payload.
- Write-Host ('Marsad connector blocked: '+$(if($_.Exception.Message -match '^[a-z_]{3,100}$'){$_.Exception.Message}else{'local_or_network_check_required'}))
+ Say ('Marsad connector blocked: '+$(if($_.Exception.Message -match '^[a-z_]{3,100}$'){$_.Exception.Message}else{'local_or_network_check_required'}))
  exit 1
 }finally{if($null -ne $rsa){$rsa.Dispose()};if($null -ne $lock){$lock.Dispose()};$code=$null}

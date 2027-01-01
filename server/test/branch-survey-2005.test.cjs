@@ -36,5 +36,12 @@ test('the local reader uses nothing SQL 2005 lacks outside its 2012 transport ch
   assert.deepEqual(Object.keys(slots), ['transport', 'transport2005', 'identity', 'rights', 'schema', 'orders']);
   for (const [name, sql] of Object.entries(slots)) { assert.match(sql, /^SELECT\b/); if (name !== 'transport') assert.doesNotMatch(sql, /CONNECTIONPROPERTY|IS_ROLEMEMBER|CONVERT\(date,/, name); }
   assert.match(ps, /'lpc:\.'/);
-  for (const f of ['Install-MarsadBranch.cmd', 'Marsad-BranchConnector.ps1']) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.match(t, /-ExecutionPolicy AllSigned/); assert.doesNotMatch(t, /Bypass|Unrestricted/); }
+  for (const f of ['Setup-MarsadBranch.cmd', 'Setup-MarsadBranch.ps1']) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.match(t, /-ExecutionPolicy AllSigned/); assert.doesNotMatch(t, /Bypass|Unrestricted/); }
+});
+
+test('the branch setup gives its account two columns to read and no way to write', () => {
+  const ps = fs.readFileSync(path.join(dir, 'Setup-MarsadBranch.ps1'), 'utf8');
+  assert.deepEqual([...ps.matchAll(/GRANT ([A-Z ]+) ON dbo\.\[([^\]]+)\]( \([^)]*\))?/g)].map(m => m.slice(1).map(x => x || '')), [['VIEW DEFINITION', '$t', ''], ['SELECT', 'Orders_M_Daily', ' (BranchNo, OrderDate)']]);
+  assert.doesNotMatch(ps, /sp_addsrvrolemember|sp_addrolemember|ALTER ROLE|db_\w+|GRANT (CONTROL|ALTER|INSERT|UPDATE|DELETE)/);
+  assert.match(ps, /RunLevel Limited/); assert.doesNotMatch(ps, /Write-Host[^\n]*\$secret|RunLevel Highest/);
 });
