@@ -39,9 +39,16 @@ test('the local reader uses nothing SQL 2005 lacks outside its 2012 transport ch
   for (const f of ['Setup-MarsadBranch.cmd', 'Setup-MarsadBranch.ps1']) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.match(t, /-ExecutionPolicy AllSigned/); assert.doesNotMatch(t, /Bypass|Unrestricted/); }
 });
 
-test('the branch setup gives its account two columns to read and no way to write', () => {
-  const ps = fs.readFileSync(path.join(dir, 'Setup-MarsadBranch.ps1'), 'utf8');
-  assert.deepEqual([...ps.matchAll(/GRANT ([A-Z ]+) ON dbo\.\[([^\]]+)\]( \([^)]*\))?/g)].map(m => m.slice(1).map(x => x || '')), [['VIEW DEFINITION', '$t', ''], ['SELECT', 'Orders_M_Daily', ' (BranchNo, OrderDate)']]);
-  assert.doesNotMatch(ps, /sp_addsrvrolemember|sp_addrolemember|ALTER ROLE|db_\w+|GRANT (CONTROL|ALTER|INSERT|UPDATE|DELETE)/);
+test('the branch setup: reads the operating tables without customer data, no way to write; the updater is small and fixed', () => {
+  const ps = fs.readFileSync(path.join(dir, 'Setup-MarsadBranch.ps1'), 'utf8'), up = fs.readFileSync(path.join(dir, 'Update-MarsadBranch.ps1'), 'utf8');
+  assert.deepEqual([...new Set([...ps.matchAll(/GRANT ([A-Z ]+) ON/g)].map(m => m[1]))].sort(), ['SELECT', 'VIEW DEFINITION']);
+  assert.doesNotMatch(ps, /sp_addsrvrolemember|sp_addrolemember|ALTER ROLE|db_\w+|GRANT (CONTROL|ALTER|INSERT|UPDATE|DELETE|EXEC)/);
+  const sql = ps.slice(ps.indexOf("$grantColumns=@'"), ps.indexOf("'@", ps.indexOf("$grantColumns=@'")));
+  for (const w of ['name', 'phone', 'mobile', 'address', 'building', 'flat', 'floor', 'sign', 'mail', 'pass', 'token', 'secret']) assert.ok(sql.includes("NOT LIKE '%" + w + "%'"), w);
+  assert.doesNotMatch(sql, /'Customers'|'Branches'|STRING_AGG|CONCAT\(|DECLARE @\w+ \w+(\(\w+\))? *=/);
   assert.match(ps, /RunLevel Limited/); assert.doesNotMatch(ps, /Write-Host[^\n]*\$secret|RunLevel Highest/);
+  // It checks the signer, the number inside the signed text, and writes only its two files; it never runs a download or replaces itself.
+  assert.match(up, /Status -ne 'Valid'[^\n]*Thumbprint -ine \$thumb/); assert.match(up, /\$names=@\('Marsad-BranchConnector\.ps1','Read-LocalApex\.ps1'\)/);
+  assert.doesNotMatch(up, /Invoke-Expression|\biex\b|Start-Process|Register-ScheduledTask|SqlConnection|&\s*\$|Bypass/);
+  const rel = f => fs.readFileSync(path.join(dir, f), 'utf8').match(/^# MarsadRelease: (\d+)\r?$/m)[1]; assert.equal(rel('Read-LocalApex.ps1'), rel('Marsad-BranchConnector.ps1'));
 });
