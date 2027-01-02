@@ -8,7 +8,8 @@ function Cert($name){New-SelfSignedCertificate -Type CodeSigningCert -Subject "C
 function Sign($f,$c){Set-AuthenticodeSignature -LiteralPath $f -Certificate $c -HashAlgorithm SHA256|Out-Null}
 $good=Cert 'Marsad Test';$other=Cert 'Somebody Else'
 $sql='.\SQLEXPRESS'
-function Sql($q,$db='Resturant'){$o=& sqlcmd -S $sql -d $db -E -C -b -h -1 -W -Q "SET NOCOUNT ON; $q" 2>&1;if($LASTEXITCODE -ne 0){throw "sql: $o"};$o}
+function Sql($q,$db='Resturant'){$o=& sqlcmd -S $sql -d $db -E -C -l 60 -b -h -1 -W -Q "SET NOCOUNT ON; $q" 2>&1;if($LASTEXITCODE -ne 0){throw "sql: $o"};$o}
+for($i=0;;$i++){try{Sql "SELECT 1" master|Out-Null;break}catch{if($i -ge 12){throw};Write-Host "waiting for SQL: $_";Start-Sleep 10}}
 Sql "CREATE DATABASE Resturant" master|Out-Null
 Sql @"
 CREATE TABLE Counter(num int, BranchNo int, OrderDate datetime, ShiftNo int);
