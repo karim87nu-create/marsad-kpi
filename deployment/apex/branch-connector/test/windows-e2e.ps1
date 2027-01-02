@@ -22,7 +22,7 @@ INSERT Orders_M_Daily VALUES(1,2,DATEADD(day,DATEDIFF(day,0,GETDATE()),0),100,'C
 "@|Out-Null
 # the kit, as it is made for a branch: origin changed to this computer, then signed
 foreach($f in 'Marsad-BranchConnector.ps1','Read-LocalApex.ps1','Update-MarsadBranch.ps1','Setup-MarsadBranch.ps1'){
- $t=[IO.File]::ReadAllText("$src\$f").Replace('https://marsad-v2.karim87nu.chatgpt.site',$site);[IO.File]::WriteAllText("$kit\$f",$t,(New-Object Text.UTF8Encoding($true)));Sign "$kit\$f" $good}
+ $t=[IO.File]::ReadAllText("$src\$f").Replace('https://marsad-v2.karim87nu.chatgpt.site',$site).Replace("'local_or_network_check_required'",'($_.Exception.Message+$_.InvocationInfo.PositionMessage)').Replace(' $failure=$phase',' $failure=$phase;[IO.File]::WriteAllText((Join-Path $PSScriptRoot "status\probe.txt"),[string]$_.Exception)');[IO.File]::WriteAllText("$kit\$f",$t,(New-Object Text.UTF8Encoding($true)));if($f -like 'Setup-*'){$t=[IO.File]::ReadAllText("$kit\$f").Replace(" try{Undo}catch"," foreach(`$q in 'probe.txt','last.txt'){`$z=Join-Path `$dir ('status\'+`$q);if(Test-Path `$z){Write-Host ('   ['+`$q+'] '+(Get-Content `$z -Raw))}}`n try{Undo}catch");[IO.File]::WriteAllText("$kit\$f",$t,(New-Object Text.UTF8Encoding($true)))};Sign "$kit\$f" $good}
 Copy-Item "$src\Setup-MarsadBranch.cmd" $kit
 [IO.File]::WriteAllBytes("$kit\Marsad-Publisher.cer",$good.Export('Cert'))
 $s=Sql ([IO.File]::ReadAllText("$src\Marsad-Branch-Survey-2005.sql")) master
@@ -74,4 +74,4 @@ $out=cmd /c "echo REMOVE| powershell -NoProfile -ExecutionPolicy AllSigned -File
 Check (-not (Test-Path $dir) -and -not (Get-LocalUser MarsadReader -EA SilentlyContinue) -and -not (Get-ScheduledTask 'Marsad-Branch-*' -EA SilentlyContinue)) 'removal leaves nothing behind'
 Check (-not (Sql "SELECT name FROM sys.server_principals WHERE name LIKE '%MarsadReader'" master)) '  nor in SQL'
 Write-Host 'ALL PASSED'
-}catch{Write-Host $_;foreach($f in "$dir\status\last.txt","$dir\update\last.txt","$w\srv.err","$w\survey.txt"){if(Test-Path $f){Write-Host "--- $f";Get-Content $f|Select-Object -First 40|Out-Host}};exit 1}finally{Stop-Process $srv -Force -EA SilentlyContinue}
+}catch{Write-Host $_;foreach($f in "$dir\status\probe.txt","$dir\status\last.txt","$dir\update\last.txt","$w\srv.err","$w\survey.txt"){if(Test-Path $f){Write-Host "--- $f";Get-Content $f|Select-Object -First 40|Out-Host}};exit 1}finally{Stop-Process $srv -Force -EA SilentlyContinue}
