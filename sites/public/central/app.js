@@ -114,7 +114,7 @@ async function load() {
 }
 function logout() {
   ++turn; if (token) fetch('/api/admin-access', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': token }, body: '{"action":"logout"}', keepalive: true }).catch(() => {});
-  keep(''); review?.destroy(); review = null; $('review').open = false; $('branches').replaceChildren(); $('audit').replaceChildren(); ++checkTurn; $('check').replaceChildren(); $('checkTotal').value = ''; $('summary').textContent = $('error').textContent = ''; $('app').hidden = true; $('login').hidden = false;
+  keep(''); review?.destroy(); review = null; $('review').open = false; $('opsBox').open = false; $('ops').replaceChildren(); $('branches').replaceChildren(); $('audit').replaceChildren(); ++checkTurn; $('check').replaceChildren(); $('checkTotal').value = ''; $('summary').textContent = $('error').textContent = ''; $('app').hidden = true; $('login').hidden = false;
 }
 async function enter() {
   const { identity } = await api('/api/admin-access');
@@ -127,6 +127,16 @@ $('loginForm').onsubmit = async e => {
   catch (x) { $('loginError').textContent = x.message; } finally { $('loginButton').disabled = false; }
 };
 $('logout').onclick = logout;
+// The list of what the centre is to run, and how far each one is. «شغال» only for what really works today.
+const STAGE = { on: 'شغال', part: 'شغال جزئيًا', next: 'لسه' }, AT = { centre: 'المركز', branch: 'سيرفر الفرع' };
+$('opsBox').ontoggle = async () => {
+  if (!$('opsBox').open || $('ops').childElementCount) return;
+  try {
+    const d = await api('/api/system/central/ops'), n = k => d.ops.filter(x => x.stage === k).length, out = [el('p', num(d.ops.length) + ' وظيفة: ' + num(n('on')) + ' شغالة، ' + num(n('part')) + ' جزئيًا، ' + num(n('next')) + ' لسه.')];
+    for (const g of new Set(d.ops.map(x => x.group))) out.push(el('h3', g), grid([['الوظيفة'], ['الحالة'], ['بتتنفذ على'], ['ملاحظة']], d.ops.filter(x => x.group === g).map(x => [x.label, STAGE[x.stage], AT[x.at], x.note || null])));
+    if (token) $('ops').replaceChildren(...out);
+  } catch (e) { show(e); }
+};
 $('refresh').onclick = async () => { $('refresh').disabled = true; $('error').textContent = ''; try { await load(); } catch (e) { show(e); } finally { $('refresh').disabled = false; } };
 $('review').ontoggle = async () => {
   if (!$('review').open || review) return;
