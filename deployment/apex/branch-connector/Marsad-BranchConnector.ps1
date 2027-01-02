@@ -15,7 +15,7 @@ function ReadConfig($p){Get-Content -LiteralPath $p -Raw -Encoding UTF8|ConvertF
 function SaveConfig($c){
  $tmp=Join-Path $root ('state-'+[Guid]::NewGuid().ToString('N')+'.tmp')
  [IO.File]::WriteAllText($tmp,($c|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
- if(Test-Path -LiteralPath $cfgPath){[IO.File]::Replace($tmp,$cfgPath,$null)}else{[IO.File]::Move($tmp,$cfgPath)}
+ if(Test-Path -LiteralPath $cfgPath){[IO.File]::Replace($tmp,$cfgPath,[NullString]::Value)}else{[IO.File]::Move($tmp,$cfgPath)}
 }
 function SafeDir($p){
  $di=Get-Item -LiteralPath $p
