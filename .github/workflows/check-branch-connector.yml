@@ -16,7 +16,7 @@ jobs:
       - run: npm ci
         working-directory: server
       - name: SQL Server
-        run: choco install sql-server-express sqlcmd -y --no-progress
+        run: choco install sql-server-express -y --no-progress
       - name: Setup, reading, updates and removal
         shell: powershell
         run: |

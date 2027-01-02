@@ -17,7 +17,7 @@ test('hosted migration is exactly the authorized 3 additive statements, preservi
  ['TABLE','apex_branch_devices'],['TABLE','apex_branch_registry_audit'],['INDEX','apex_branch_registry_audit_branch_at']]);
  assert.equal(fs.readFileSync(legacy,'utf8'),'ALTER TABLE telegram_log ADD COLUMN branch TEXT;\n');
  const j=JSON.parse(fs.readFileSync(path.join(__dirname,'../../sites/drizzle/meta/_journal.json'),'utf8'));
- assert.equal(j.entries.length,2);assert.equal(j.entries[0].tag,'0000_telegram_log_branch');assert.equal(j.entries[1].tag,'0001_apex_branch_registry');
+ assert.deepEqual(j.entries.map(e=>e.tag),['0000_telegram_log_branch','0001_apex_branch_registry','0002_central_ops']);assert.equal(j.entries[0].tag,'0000_telegram_log_branch');assert.equal(j.entries[1].tag,'0001_apex_branch_registry');
 });
 test('isolated existing DB backup/restore, schema/data preservation, idempotence and zero initial enrollment',async()=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'marsad-registry-test-')), file=path.join(temp,'existing.db'), backup=path.join(temp,'pre-migration.db');

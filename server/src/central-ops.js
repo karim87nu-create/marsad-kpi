@@ -26,7 +26,7 @@ function setup(app) {
 
   app.route('GET', url + '/ops', async ctx => {
     await app.requireAdmin(ctx, 'admin');
-    return { active: await made(), ops: OPS.map(x => ({ ...x, runnable: !!app.centralAdapters[x.key] })) };
+    return { active: await made(), ops: OPS.map(x => ({ ...x, runnable: !!app.centralAdapters[x.key], fields: app.centralAdapters[x.key]?.fields || [] })) };
   }, opts);
 
   app.route('GET', url + '/grants', async ctx => {

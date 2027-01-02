@@ -7,8 +7,9 @@ function Check($ok,$what){if(-not $ok){throw "FAILED: $what"};Write-Host "ok - $
 function Cert($name){New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$name" -CertStoreLocation Cert:\CurrentUser\My -KeyLength 3072 -HashAlgorithm SHA256}
 function Sign($f,$c){Set-AuthenticodeSignature -LiteralPath $f -Certificate $c -HashAlgorithm SHA256|Out-Null}
 $good=Cert 'Marsad Test';$other=Cert 'Somebody Else'
-$sql='.\SQLEXPRESS'
-function Sql($q,$db='Resturant'){$o=& sqlcmd -S $sql -d $db -E -C -l 60 -b -h -1 -W -Q "SET NOCOUNT ON; $q" 2>&1;if($LASTEXITCODE -ne 0){throw "sql: $o"};$o}
+function Sql($q,$db='Resturant'){
+ $c=New-Object Data.SqlClient.SqlConnection "Data Source=lpc:.\SQLEXPRESS;Initial Catalog=$db;Integrated Security=True;Pooling=False;Connect Timeout=30"
+ try{$c.Open();$out=@();foreach($part in ($q -split '(?m)^\s*GO\s*$')){if(-not $part.Trim()){continue};$m=$c.CreateCommand();$m.CommandTimeout=60;$m.CommandText=$part;$r=$m.ExecuteReader();do{while($r.Read()){$out+=[string]$r[0]}}while($r.NextResult());$r.Close()};$out}finally{$c.Dispose()}}
 for($i=0;;$i++){try{Sql "SELECT 1" master|Out-Null;break}catch{if($i -ge 12){throw};Write-Host "waiting for SQL: $_";Start-Sleep 10}}
 Sql "CREATE DATABASE Resturant" master|Out-Null
 Sql @"
@@ -24,7 +25,7 @@ foreach($f in 'Marsad-BranchConnector.ps1','Read-LocalApex.ps1','Update-MarsadBr
  $t=[IO.File]::ReadAllText("$src\$f").Replace('https://marsad-v2.karim87nu.chatgpt.site',$site);[IO.File]::WriteAllText("$kit\$f",$t,(New-Object Text.UTF8Encoding($true)));Sign "$kit\$f" $good}
 Copy-Item "$src\Setup-MarsadBranch.cmd" $kit
 [IO.File]::WriteAllBytes("$kit\Marsad-Publisher.cer",$good.Export('Cert'))
-$s=& sqlcmd -S $sql -d Resturant -E -C -h -1 -W -w 1100 -i "$src\Marsad-Branch-Survey-2005.sql"
+$s=Sql ([IO.File]::ReadAllText("$src\Marsad-Branch-Survey-2005.sql")) master
 [IO.File]::WriteAllLines("$w\survey.txt",$s)
 & python "$src\make-provision.py" "$w\survey.txt" --branch 2 --identity-only --signer-thumbprint $good.Thumbprint --output "$kit\branch-provision.json";Check ($LASTEXITCODE -eq 0) 'the survey makes the branch file'
 $srv=Start-Process node -ArgumentList "`"$src\test\serve.cjs`" $port `"$pub`"" -PassThru -RedirectStandardOutput "$w\srv.txt" -RedirectStandardError "$w\srv.err"
