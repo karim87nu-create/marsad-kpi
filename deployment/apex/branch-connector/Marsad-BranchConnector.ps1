@@ -34,7 +34,8 @@ function GetKey($id,[bool]$create){
  $cp=New-Object Security.Cryptography.CspParameters(24)
  $cp.KeyContainerName='MarsadBranch-'+$id
  $cp.Flags=[Security.Cryptography.CspProviderFlags]::UseNonExportableKey
- if(-not $create){$cp.Flags=$cp.Flags -bor [Security.Cryptography.CspProviderFlags]::UseExistingKey}
+ # Opening the key made before: Windows refuses this flag together with the one that makes it non-exportable (the key itself stays so).
+ if(-not $create){$cp.Flags=[Security.Cryptography.CspProviderFlags]::UseExistingKey}
  $rsa=New-Object Security.Cryptography.RSACryptoServiceProvider(2048,$cp)
  $rsa.PersistKeyInCsp=$true
  if($rsa.KeySize -ne 2048){$rsa.Dispose();throw 'unexpected_device_key_size'}
