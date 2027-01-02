@@ -84,3 +84,20 @@ test('order file shows the discount and card story (Karim 12-29)', async () => {
     assert.ok(f.events.some(e => /فتح بطاقة العميل/.test(e.text) && e.tone === 'warn'), 'card change in the timeline');
   } finally { await t.close(); }
 });
+
+// Karim 2027-01-02 (#3594): «القيمة 0» with nothing else to say why.
+test('the order file is complete: money, payment, choices, other orders; phone and address for the manager only', async () => {
+  const day = '2027-01-02', at = cairoToUtc(2027, 1, 2, 12, 45, 0), t = await start({ at: at + 3600000 });
+  try {
+    const admin = await t.admin(), db = t.app.db.raw, o = (no, sn, tag, x = {}) => ({ no, sn, branch: 'مدينة نصر', kind: 'الموقع', at: new Date(at).toISOString(), user: 'منه', amount: 0, tag, customer: { name: 'كيجال/موقع/كاش/#' + tag, phone: '01500000001' }, items: [{ no: '0105006', name: 'فتة سادة', qty: 1 }], ...x });
+    db.prepare('INSERT INTO orders_days (day, data, received_at) VALUES (?,?,?)').run(day, JSON.stringify({ online: [o(2136510, 32, '3594'), o(2136506, 28, '3593', { amount: 250 }), o(2136500, 20, '3580', { customer: { name: 'غيره', phone: '01500000002' } })], cancels: [], issues: [{ no: 2136510, type: 'تقسيم', detail: 'نفس العميل 2 أوردرات' }] }), at);
+    db.prepare("INSERT INTO site_orders (id, day, status, fulfillment, total, created_at, received_at, branch) VALUES (3594, ?, 'completed', 'delivery', 0, ?, ?, 'مدينة نصر')").run(day, at - 300000, at - 300000);
+    db.prepare("INSERT INTO match_profiles (source, ref, data) VALUES ('site','3594',?)").run(JSON.stringify({ customer: { name: 'كيجال', phone: '1500000001', address: '1 شارع التجربة' }, payment: { method: 'cod', discountLines: [{ text: 'عجلة الحظ', amount: 98 }] }, items: [{ name: 'فتة سادة', qty: 1, price: 98, options: [{ name: 'من غير دقة', price: 0 }] }] }));
+    const url = '/api/orders/file?day=' + day + '&source=apex&ref=2136510', f = (await admin('GET', url)).body;
+    assert.equal(f.platformRef, '3594'); assert.deepEqual(f.money, { before: 98, platformTotal: 0, onlinePaid: null, pay: 'كاش' }); assert.deepEqual(f.discounts, [{ text: 'عجلة الحظ', amount: 98, who: 'restaurant' }]);
+    assert.deepEqual(f.asked, [{ qty: 1, name: 'فتة سادة', options: ['من غير دقة'] }]); assert.deepEqual(f.others.map(x => [x.sn, x.ref, x.amount]), [[28, '3593', 250]]); assert.deepEqual(f.issues, ['تقسيم: نفس العميل 2 أوردرات']);
+    assert.deepEqual(f.contact, { phone: '01500000001', address: '1 شارع التجربة' });
+    assert.equal((await admin('POST', '/api/admin-access', { name: 'V', role: 'viewer', password: 'viewer-pass', confirmation: 'viewer-pass' })).status, 200);
+    const g = (await t.call('GET', url, { headers: { 'x-admin-password': await t.login('viewer-pass') } })).body; assert.equal(g.apexNo, '2136510'); assert.equal(g.contact, null); assert.doesNotMatch(JSON.stringify(g), /01500000001|شارع التجربة/);
+  } finally { await t.close(); }
+});

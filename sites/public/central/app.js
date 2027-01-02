@@ -137,13 +137,28 @@ async function orders(mine) {
   const show = wanted; wanted = null; let rows = d.orders.filter(o => inBranch(o.branch)); if (show === 'late') rows = rows.filter(o => o.late && o.state === 'open'); if (show === 'issue') rows = rows.filter(o => o.issue);
   const runnable = (await ops()).ops.filter(x => x.runnable), head = show ? [pill(show === 'late' ? 'المتأخر بس' : 'اللي عليه ملاحظة بس', 'warn'), button('اعرض الكل', 'q', () => go())] : [];
   if (mine !== turn) return;
-  $('view').replaceChildren(panel('أوردرات المنصات والملغي والمتأخر', head, dataTable({ name: 'أوردرات ' + spanText().replace(/\//g, '-'), rows, id: o => o.day + '|' + o.no, sort: { key: 'at', down: true }, empty: 'مفيش أوردرات في الفترة دي.', open: orderSheet, actions: runnable.map(x => ({ label: x.label, run: list => actionSheet(x, list) })),
+  $('view').replaceChildren(panel('أوردرات المنصات والملغي والمتأخر', head, dataTable({ name: 'أوردرات ' + spanText().replace(/\//g, '-'), rows, id: o => o.day + '|' + o.no, search: o => [o.sn, o.no, o.branch, o.kind, o.ref, STATE[o.state][0], o.name, o.phone, o.user, o.pilot, o.issue, o.note].join(' '), sort: { key: 'at', down: true }, empty: 'مفيش أوردرات في الفترة دي.', open: orderSheet, actions: runnable.map(x => ({ label: x.label, run: list => actionSheet(x, list) })),
     columns: [{ key: 'sn', title: 'رقم أبيكس', type: 'num', get: o => o.sn ?? o.no, show: o => el('span', o.sn ?? o.no) }, { key: 'branch', title: 'الفرع', pick: !scope.branch, get: o => o.branch }, { key: 'kind', title: 'المنصة', pick: true, get: o => o.kind }, { key: 'ref', title: 'رقم المنصة', get: o => o.ref ? '#' + o.ref : null, show: o => o.ref ? el('span', '#' + o.ref, 'num') : null },
       { key: 'state', title: 'الحالة', pick: true, get: o => STATE[o.state][0], show: o => pill(...STATE[o.state]) }, { key: 'late', title: 'التأخير', pick: true, get: o => o.late ? 'متأخر' : null, show: o => o.late ? pill(o.wait != null ? 'متأخر ' + num(o.wait) + ' د' : 'متأخر', 'warn') : null }, { key: 'at', title: 'اتسجل', type: 'datetime', get: o => o.at }, { key: 'amount', title: 'القيمة', type: 'num', get: o => o.amount },
       { key: 'name', title: 'العميل', get: o => o.name }, { key: 'phone', title: 'التليفون', get: o => o.phone, show: o => o.phone ? el('span', o.phone, 'num') : null }, { key: 'user', title: 'مين ضربه', pick: true, get: o => o.user }, { key: 'pilot', title: 'الطيار', get: o => o.pilot }, { key: 'note', title: 'ملاحظة', wrap: true, get: o => o.issue || o.note }] })),
     el('p', 'أوردرات الهوتلاين بتظهر هنا لما تكون مفتوحة أو متأخرة أو ملغية.' + (d.truncated ? ' العدد كبير، فقلّل الفترة عشان تشوف الباقي.' : ''), 'muted small'));
 }
-const orderSheet = o => sheet('أوردر ' + (o.sn ?? o.no), facts([['الفرع', o.branch], ['المنصة', o.kind + (o.ref ? ' #' + o.ref : '')], ['الحالة', pill(...STATE[o.state])], ['رقم أبيكس الكامل', o.no], ['اتسجل', fmt(o.at)], ['خرج', fmt(o.out)], ['القيمة', o.amount == null ? null : num(o.amount) + ' ج'], ['العميل', o.name], ['التليفون', o.phone], ['مين ضربه', o.user], ['الطيار', o.pilot], ['ملاحظة', o.issue || o.note]]));
+// The row at once, then everything the Marsad knows about the order (the same «ملف الأوردر»), read only when it is opened.
+async function orderSheet(o) {
+  const title = 'أوردر ' + (o.sn ?? o.no), cash = v => v == null ? null : num(v) + ' ج', err = el('p', null, 'error'), rest = el('div', null, 'order'), wait = el('p', 'بيجيب باقي التفاصيل…', 'muted');
+  const head = d => facts([['الفرع', o.branch], ['المنصة', o.kind + (o.ref ? ' #' + o.ref : '')], ['الحالة', pill(...STATE[o.state])], ['رقم أبيكس الكامل', o.no], ['المطلوب من العميل', cash(o.amount ?? d?.amount)], ['قبل الخصم', cash(d?.money?.before)], ['الدفع', d?.money?.pay], ['المدفوع أونلاين', cash(d?.money?.onlinePaid)],
+    ['العميل', d?.customer || o.name], ['التليفون', d?.contact?.phone || o.phone], ['العنوان', d?.contact?.address], ['المنطقة', d?.area], ['اتسجل', o.at ? fmt(o.at) : null], ['خرج', o.out ? fmt(o.out) : null], ['ميعاده', d?.sched ? fmt(d.sched) : null], ['سجله', d?.enteredBy || o.user], ['الطيار', d?.pilot || o.pilot], ['ملاحظة', d?.note || o.note]].filter(([, v]) => v != null && v !== ''));
+  let top = head(null); rest.append(wait); sheet(title, err, top, rest);
+  const block = (t, list) => list.length ? box('section', '', el('h3', t), box('ul', '', ...list.map(v => v.nodeType ? v : el('li', v)))) : null, dish = i => (i.qty || 1) + '× ' + i.name + (i.options ? ' (' + i.options.join('، ') + ')' : '') + (i.missing ? ' — مش على أبيكس' : '');
+  try {
+    const d = await api('/api/orders/file?day=' + o.day + '&source=apex&ref=' + encodeURIComponent(o.no)); if (!rest.isConnected) return;
+    const fresh = head(d); top.replaceWith(fresh); top = fresh; const site = d.platform === 'talabat' ? 'طلبات' : 'الموقع';
+    rest.replaceChildren(...[block('محتاج مراجعة', d.issues), block('الأصناف على أبيكس', d.asked.length ? d.items.map(dish) : []), block(d.asked.length ? 'اللي العميل طلبه على ' + site : 'الأصناف', (d.asked.length ? d.asked : d.items).map(dish)), d.items.length ? null : el('p', 'أصناف الأوردر ده مش بتوصل للمرصد.', 'muted'),
+      block('الخصومات', d.discounts.map(l => l.text + ': ' + cash(l.amount) + (l.who ? ' (' + (l.who === 'platform' ? 'على طلبات' : 'على المطعم') + ')' : ''))),
+      block('أوردرات تانية لنفس العميل اليوم ده', d.others.map(x => ['#' + (x.sn ?? x.no), x.kind + (x.ref ? ' #' + x.ref : ''), x.at && hm(x.at), cash(x.amount), x.cancelled && 'ملغي'].filter(Boolean).join(' · '))),
+      block('خط سير الأوردر', d.events.map(e => box('li', e.tone || '', el('span', hm(e.at), 'num'), ' ', e.text, e.by ? el('small', ' · ' + e.by, 'muted') : null)))].filter(Boolean));
+  } catch (e) { if (e.status === 401) return show(e); if (rest.isConnected) rest.replaceChildren(el('p', 'باقي التفاصيل ماتجابتش: ' + words(e), 'warn')); }
+}
 
 // ---- مطابقة المنصات ----
 const KIND = {

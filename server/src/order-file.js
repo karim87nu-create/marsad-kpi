@@ -8,7 +8,7 @@ import { REASONS } from './reviews.js';
 import { OWNERS } from './cancels.js';
 import { TUNE } from './tune.js';
 import { otherDish } from './items.js';
-import { talabatDiscounts, websiteDiscounts } from './transfer.js';
+import { siteLines, sitePayment, talabatDiscounts, talabatPayment, websiteDiscounts } from './transfer.js';
 
 const MIN = 60000, NEAR = 30 * MIN, TRIP = 10 * MIN;
 const PLATFORM_OWNER = { Customer: 'العميل', Vendor: 'المطعم', Platform: 'طلبات', Transport: 'التوصيل', Rider: 'الطيار' };
@@ -19,7 +19,7 @@ function setup(app) {
   const { db, fail } = app;
 
   app.route('GET', '/api/orders/file', async ctx => {
-    await app.requireAdmin(ctx);
+    const viewer = await app.requireAdmin(ctx);
     const source = String(ctx.query.source || ''), ref = String(ctx.query.ref || '').trim(), day = validDate(String(ctx.query.day || '')) ? ctx.query.day : businessDay(ctx.now);
     if (!['apex', 'talabat', 'site'].includes(source) || !/^\d{1,24}$/.test(ref)) fail(400, 'رقم الأوردر مش مظبوط');
     const snap = parseJson((await db.prepare('SELECT data FROM orders_days WHERE day = ?').get(day))?.data, {}) || {};
@@ -67,6 +67,23 @@ function setup(app) {
     const discountLines = (rawLines || []).filter(d => Number(d.amount)).map(d => ({
       text: String(d.text || '').split('|')[0].replace(/[:：]\s*$/, '').trim().slice(0, 60) || 'خصم',
       amount: Math.round((Number(d.amount) || 0) * 100) / 100, who: d.who || null }));
+
+    // Karim 2027-01-02 «دايما التفاصيل ناقصه ولازم تكمل بالتدوير»: what had to be looked up elsewhere — how it is paid, what it cost before the
+    // discount, the dishes with their choices, the customer's other orders of the day, and (the manager's account only) his phone and address.
+    const r2 = v => Math.round(Number(v) * 100) / 100, opts = i => [...new Set([...(i.options || []).map(o => o?.name), ...(i.modifiers || [])].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 12);
+    const wanted = (T ? parseJson(T.items, []) || [] : S ? siteLines(Array.isArray(prof.items) ? prof.items : []) : []).filter(i => i?.name).slice(0, 40)
+      .map(i => ({ qty: i.qty, name: i.nameShown || i.name, raw: i.name, options: [...(i.wheelPrize ? ['جايزة عجلة الحظ'] : []), ...opts(i)] }));
+    const off = platform === 'site' ? websiteDiscounts(prof.payment || null, false).reduce((n, x) => n + (Number(x.amount) || 0), 0) : 0;
+    const total = T?.total ?? S?.total ?? null, pay = ['cash', 'paid'].includes(job?.payment) ? job.payment : S ? sitePayment(prof.payment, S.total) : T ? talabatPayment(prof.bill || [], prof.livePay) : null;
+    const sale = apex ? list('salesReview').find(x => String(x.no) === apex.no) : null;
+    const money = { before: T ? T.subtotal ?? null : S?.total != null && off ? r2(S.total + off) : null, platformTotal: total, onlinePaid: Number(prof.payment?.onlinePaid) > 0.01 ? r2(prof.payment.onlinePaid) : null,
+      pay: { cash: 'كاش', paid: 'مدفوع أونلاين', mixed: 'جزء كاش وجزء أونلاين', unpaid: 'أونلاين ولسه ماتدفعش' }[pay] || sale?.pay || null };
+    const ten = v => String(v || '').replace(/\D/g, '').slice(-10), c = jp.customer || {}, p = platform === 'site' ? prof.customer || {} : prof, real = v => v && String(v).trim() !== '0' ? String(v).trim() : null;
+    const phone = ten(c.phone || apex?.customer?.phone || p.phoneDisplay || p.phone || p.mobileDisplay || p.mobile), full = viewer.role === 'admin';
+    const contact = full ? { phone: phone ? (/^1\d{9}$/.test(phone) ? '0' + phone : phone) : null, address: real(p.address) || [real(c.address), real(c.floor) && 'دور ' + c.floor, real(c.flat) && 'شقة ' + c.flat].filter(Boolean).join('، ') || null } : null;
+    const others = phone.length === 10 ? [...new Map([...list('online'), ...list('cancels').map(x => ({ ...x, at: x.entry, cancelled: true }))].filter(x => String(x.no) !== apex?.no && ten(x.customer?.phone) === phone).map(x => [String(x.no), x])).values()]
+      .slice(0, 10).map(x => ({ no: String(x.no), sn: x.sn ?? null, kind: x.kind || null, ref: x.tag ? String(x.tag) : null, branch: x.branch || null, at: iso(at(x.at)), amount: x.amount ?? null, cancelled: !!x.cancelled })) : [];
+    const issues = apex ? list('issues').filter(x => String(x.no) === apex.no).slice(0, 5).map(x => x.type + (x.detail ? ': ' + String(x.detail).slice(0, 200) : '')) : [];
 
     const events = [], add = (t, text, by, tone) => { if (t) events.push({ at: iso(t), text, by: by || null, tone: tone || null }); };
     if (T) {
@@ -137,8 +154,9 @@ function setup(app) {
       day, source, ref, apexNo: apex?.no || null, sn: apex?.sn ?? null, platform, platformRef, code: T?.code || null, kind: apex?.kind || (platform === 'talabat' ? 'طلبات' : 'الموقع'), branch: apex?.branch || S?.branch || T?.store || null,
       customer: apex?.customer?.name || null, area: detail?.loc || apex?.customer?.area || null, amount: apex?.amount ?? T?.subtotal ?? S?.total ?? null, note: detail?.note || null, sched: iso(at(apex?.sched) || at(S?.scheduled_at)), enteredBy, pilot: await pilotName(apex?.pilot) || S?.driver || null,
       // Karim 12-24 (#3848): what the customer asked for on Talabat, next to what is on Apex; a dish Apex has nothing of is named.
-      asked: apex?.items?.length ? (parseJson(T?.items, []) || []).filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.nameShown || i.name, ...(apex.items.every(a => otherDish(i.name + ' ' + (i.nameShown || ''), a?.no)) ? { missing: true } : {}) })) : [],
-      items: (apex?.items?.length ? apex.items : parseJson(T?.items, []) || []).filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.name })),
+      asked: apex?.items?.length ? wanted.map(i => ({ qty: i.qty, name: i.name, ...(i.options.length ? { options: i.options } : {}), ...(T && apex.items.every(a => otherDish(i.raw + ' ' + i.name, a?.no)) ? { missing: true } : {}) })) : [],
+      items: apex?.items?.length ? apex.items.filter(i => i?.name).slice(0, 40).map(i => ({ qty: i.qty, name: i.name })) : wanted.map(i => ({ qty: i.qty, name: i.name, ...(i.options.length ? { options: i.options } : {}) })),
+      money, contact, others, issues, discounts: discountLines,
       // How long each step took.
       steps: { toApex: accepted && apex?.enteredAt ? mins(accepted, apex.enteredAt) : null, toApexSec: accepted && apex?.enteredAt ? Math.max(0, Math.round((apex.enteredAt - (at(T?.received_at || T?.placed_at) || accepted)) / 1000)) : null, inBranch: apex?.wait ?? mins(apex?.enteredAt, apex?.outAt) ?? (apex?.open ? mins(apex.enteredAt, ctx.now) : null), stillIn: !!apex?.open, withPilot: apex?.outAt && end && end > apex.outAt ? mins(apex.outAt, end) : null, cancelled: !!(apex?.cancel || T?.cancelled_at) },
       limits: { late: snap.settings?.late || 30, toApex: TUNE.siteTransferMin }, around, events,

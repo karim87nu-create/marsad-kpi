@@ -355,7 +355,8 @@
       st.inBranch != null ? fact(st.stillIn ? 'لسه في الفرع من' : 'في الفرع لحد ما خرج', m(st.inBranch), d.sched ? 'ميعاده ' + hm(d.sched) : 'المسموح ' + d.limits.late + ' د', !d.sched && st.inBranch > d.limits.late ? 'bad' : '') : null,
       d.pilot ? fact('الطيار', d.pilot, a?.trip?.length ? 'خرج معاه في نفس الوقت: ' + a.trip.map(x => '#' + x).join('، ') : '') : null,
       st.withPilot != null ? fact(st.cancelled ? 'مع الطيار لحد الإلغاء' : 'مع الطيار لحد التسليم', m(st.withPilot)) : null,
-      fact('المبلغ', money(d.amount)),
+      fact('المبلغ', money(d.amount), d.money?.before != null && d.money.before !== d.amount ? 'قبل الخصم ' + money(d.money.before) : ''), d.money?.pay ? fact('الدفع', d.money.pay, d.money.onlinePaid ? 'المدفوع أونلاين ' + money(d.money.onlinePaid) : '') : null,
+      d.contact?.phone ? fact('تليفون العميل', d.contact.phone) : null,
       a?.inside ? fact('كان في الفرع وقتها', 'على الأقل ' + a.inside, 'أوردر لسه ماخرجش') : null,
       a ? fact('خرج متأخر من الفرع حواليه', a.lateNear, a.lateNear ? 'اتسجلوا في نفس الساعة · متوسط ' + a.lateNearAvg + ' د' : 'في نفس الساعة', a.lateNear > 2 ? 'warn' : '') : null,
       a?.branchAvg != null ? fact('متوسط خروج الفرع اليوم ده', a.branchAvg + ' د', (a.branchLate ?? 0) + ' متأخر من ' + (a.branchOut ?? 0)) : null,
@@ -376,8 +377,11 @@
       dc?.sign ? h('p', { className: 'fact-list' }, h('b', { textContent: 'العلامة المميزة اللي اتكتبت: ' }), dc.sign) : '',
       dc?.card?.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'كان مكتوب على كارت العميل: ' }), dc.card.note) : '',
       dc?.card?.next ? h('p', { className: 'fact-list' }, h('b', { textContent: 'الكارت بقى يقول للأوردر الجاي: ' }), dc.card.next) : '',
-      dc?.lines?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'تفاصيل الخصومات: ' }), dc.lines.map(l => l.text + ' — ' + money(l.amount) + ' (' + (l.who === 'platform' ? 'طلبات' : l.who === 'restaurant' ? 'المطعم' : 'غير محدد') + ')').join(' · ')) : '',
-      d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.asked?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي العميل طلبه على طلبات: ' }), d.asked.map(i => (i.qty || 1) + '× ' + i.name + (i.missing ? ' ⚠️ مش على Apex' : '')).join('، ')) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: d.asked?.length ? 'اللي اتسجل على Apex: ' : 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name).join('، ')) : '',
+      d.contact?.address ? h('p', { className: 'fact-list' }, h('b', { textContent: 'العنوان: ' }), d.contact.address) : '',
+      ...(d.issues || []).map(x => h('p', { className: 'fact-list' }, h('b', { textContent: 'محتاج مراجعة: ' }), x)),
+      d.others?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'أوردرات تانية لنفس العميل اليوم ده: ' }), d.others.map(x => '#' + (x.sn ?? x.no) + ' ' + [x.kind + (x.ref ? ' #' + x.ref : ''), x.at && hm(x.at), money(x.amount), x.cancelled && 'ملغي'].filter(Boolean).join(' · ')).join('، ')) : '',
+      d.discounts?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'تفاصيل الخصومات: ' }), d.discounts.map(l => l.text + ' — ' + money(l.amount) + ' (' + (l.who === 'platform' ? 'طلبات' : l.who === 'restaurant' ? 'المطعم' : 'غير محدد') + ')').join(' · ')) : '',
+      d.note ? h('p', { className: 'fact-list' }, h('b', { textContent: 'ملاحظة: ' }), d.note) : '', d.asked?.length ? h('p', { className: 'fact-list' }, h('b', { textContent: 'اللي العميل طلبه على ' + (d.platform === 'talabat' ? 'طلبات' : 'الموقع') + ': ' }), d.asked.map(i => (i.qty || 1) + '× ' + i.name + (i.options ? ' (' + i.options.join('، ') + ')' : '') + (i.missing ? ' ⚠️ مش على Apex' : '')).join('، ')) : '', d.items.length ? h('p', { className: 'fact-list' }, h('b', { textContent: d.asked?.length ? 'اللي اتسجل على Apex: ' : 'الأصناف: ' }), d.items.map(i => (i.qty || 1) + '× ' + i.name + (i.options ? ' (' + i.options.join('، ') + ')' : '')).join('، ')) : '',
       h('ol', { className: 'order-line' }, ...d.events.map(e => h('li', { className: e.tone || '' }, h('time', { textContent: (e.at.slice(0, 10) === d.events[0].at.slice(0, 10) ? '' : new Date(e.at).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'numeric' }) + ' ') + hms(e.at) }), h('span', { textContent: e.text }), e.by ? h('small', { textContent: e.by }) : null))));
   }
   const requestColumns = [{ title: 'الموظف', get: r => r.employee }, { title: 'وقت الطلب', get: r => r.createdAt, show: r => stamp(r.createdAt), type: 'datetime' }, { title: 'المطلوب (د)', get: r => r.requestedMinutes, type: 'number' },
