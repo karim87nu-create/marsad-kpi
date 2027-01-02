@@ -3,14 +3,18 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { start } = require('./helpers.cjs');
 const SQL = fs.readFileSync(path.join(__dirname, '../../deployment/apex/central-ops/001_central_ops.sql'), 'utf8'), U = '/api/system/central';
 
-test('closed until approved: the list only, and the published migrations do not carry the tables', async () => {
+test('closed until its tables are made; the published migration makes the same tables and touches no other', async () => {
   const t = await start(); try {
     const a = await t.admin(), r = (await a('GET', U + '/ops')).body;
     assert.equal(r.active, false); assert.ok(r.ops.length > 30); assert.ok(r.ops.every(x => x.runnable === false));
     assert.equal(new Set(r.ops.map(x => x.key)).size, r.ops.length); const ids = r.ops.flatMap(x => x.apex); assert.equal(new Set(ids).size, ids.length, 'an Apex function is listed once');
     assert.equal((await t.call('GET', U + '/ops')).status, 401);
     for (const [m, p] of [['GET', '/grants'], ['PUT', '/grants'], ['POST', '/preview'], ['POST', '/run'], ['GET', '/log']]) assert.equal((await a(m, U + p, m === 'GET' ? undefined : {})).status, 503, p);
-    for (const f of fs.readdirSync(path.join(__dirname, '../../sites/drizzle')).filter(f => f.endsWith('.sql'))) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../../sites/drizzle', f), 'utf8'), /central_/);
+    const mig = fs.readFileSync(path.join(__dirname, '../../sites/drizzle/0002_central_ops.sql'), 'utf8'), flat = s => s.replace(/-->[^\n]*|--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+    assert.equal(flat(mig), flat(SQL)); assert.ok(mig.split('--> statement-breakpoint').every(s => /^\s*CREATE (?:TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS central_/.test(s)));
+    const names = () => t.app.db.raw.prepare("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'central_%' AND name NOT LIKE 'sqlite_%' ORDER BY name").all(), before = names();
+    for (const s of mig.split('--> statement-breakpoint')) t.app.db.raw.exec(s); assert.deepEqual(names(), before);
+    assert.equal((await a('GET', U + '/ops')).body.active, true); assert.ok(!(await a('POST', '/api/backup', {})).body.tables.includes('central_grants'));
   } finally { await t.close(); }
 });
 

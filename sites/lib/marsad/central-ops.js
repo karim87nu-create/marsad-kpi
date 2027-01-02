@@ -1,7 +1,7 @@
 // الإجراءات المركزية (Karim 01-02): one way for every central action — who may do it and where, a preview, one run for many orders and
 // branches, each target answered for itself, and a log of before and after. An action runs only through its own adapter
 // (app.centralAdapters[key]); an action without one is shown but cannot be previewed or run. No adapter is registered yet.
-// The tables are in deployment/apex/central-ops/001_central_ops.sql: until they are approved and made, every route but the list answers 503.
+// Until its three tables are made (sites/drizzle/0002_central_ops.sql), every route but the list answers 503.
 import { randomToken } from './security.js';
 import { iso } from './time.js';
 import { OPS, opOf } from './central-ops-catalog.js';
@@ -26,7 +26,7 @@ function setup(app) {
 
   app.route('GET', url + '/ops', async ctx => {
     await app.requireAdmin(ctx, 'admin');
-    return { active: await made(), ops: OPS.map(x => ({ ...x, runnable: !!app.centralAdapters[x.key] })) };
+    return { active: await made(), ops: OPS.map(x => ({ ...x, runnable: !!app.centralAdapters[x.key], fields: app.centralAdapters[x.key]?.fields || [] })) };
   }, opts);
 
   app.route('GET', url + '/grants', async ctx => {
