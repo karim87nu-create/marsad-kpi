@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');
 const root=path.join(__dirname,'../..');
-const MOD=()=>import('../../sites/public/admin/apex-device-review.js');
+const MOD=()=>import('../../sites/public/central/apex-device-review.js');
 const now=Date.UTC(2026,11,31,1),day='2026-12-30',h='a'.repeat(64),f='b'.repeat(64);
 const base={spec:'marsad.apex.phase0.probe-v2',deviceId:'city-2',deviceRole:'branch',branchNo:2,posId:22,
  dbIdentityHash:h,schemaFingerprint:f,sqlProductVersion:'11.0.6020.0',agentVersion:'0.2.0',monitorVersion:'1',writerVersion:'1',

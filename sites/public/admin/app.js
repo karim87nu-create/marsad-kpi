@@ -885,34 +885,7 @@
   }
   $('auditGroup').onchange = () => renderAudit().catch(showError);
   let auditTimer = 0; $('auditSearch').oninput = () => { clearTimeout(auditTimer); auditTimer = setTimeout(() => renderAudit().catch(showError), 500); };
-  // Phase 0 — on-demand local review only. Reuses the system watcher already read by this page.
-  let apexDeviceInventory = null, apexDeviceWatch = [], apexInventoryTurn = 0;
-  function clearApexDeviceInventory() {
-    ++apexInventoryTurn;
-    apexDeviceInventory?.destroy(); apexDeviceInventory = null; apexDeviceWatch = [];
-    const host = $('apexDeviceInventoryHost'), open = $('apexDeviceInventoryOpen');
-    if (host) { host.replaceChildren(); host.hidden = true; }
-    if (open) open.disabled = false;
-  }
-  if ($('apexDeviceInventoryOpen')) $('apexDeviceInventoryOpen').onclick = async () => {
-    if (!isAdmin() || state.view !== 'system') return;
-    if (apexDeviceInventory) { $('apexDeviceInventoryHost')?.scrollIntoView({ block: 'nearest' }); return; }
-    const turn = ++apexInventoryTurn, open = $('apexDeviceInventoryOpen'), host = $('apexDeviceInventoryHost');
-    open.disabled = true;
-    try {
-      const m = await import(new URL('apex-device-inventory.js?v=2', BASE).href);
-      if (turn !== apexInventoryTurn || !isAdmin() || state.view !== 'system') return;
-      host.hidden = false;
-      apexDeviceInventory?.destroy();
-      apexDeviceInventory = m.mountApexDeviceInventory(host, { isAdmin, api, watchParts: apexDeviceWatch });
-      host.scrollIntoView({ block: 'nearest' });
-    } catch { if (turn === apexInventoryTurn && isAdmin() && state.view === 'system') { host.hidden = false; host.textContent = 'تعذر فتح شاشة المراجعة المحلية، صفحة حالة النظام لم تتغير.'; } }
-    finally { if (turn === apexInventoryTurn) open.disabled = false; }
-  };
   async function renderSystem() {
-    const inventoryPanel = $('apexDeviceInventoryPanel');
-    if (inventoryPanel) inventoryPanel.hidden = !isAdmin();
-    if (!isAdmin()) clearApexDeviceInventory();
     const d = await api('/api/system'), now = Date.parse(d.serverNow), ago = v => v ? Math.round((now - Date.parse(v)) / 1000) : null;
     const c = d.collector, hAge = ago(c.lastHistory?.at), lAge = ago(c.lastLive);
     const since = s => s == null ? 'أبدًا' : s < 90 ? 'من ' + s + ' ث' : s < 5400 ? 'من ' + Math.round(s / 60) + ' دقيقة' : 'من ' + Math.round(s / 3600) + ' ساعة';
@@ -1190,11 +1163,6 @@
   async function renderWatch(box) {
     if (!isAdmin()) return $(box).replaceChildren(h('p', { className: 'muted', textContent: 'للمدير بس' }));
     const w = await api('/api/system/watch');
-    if (box === 'sysWatch' && isAdmin() && state.view === 'system') {
-      const ids = new Set(['monitor', 'writer', 'siteBoard-tagamoa-cloud', 'siteBoard-nasr-city', 'siteBoard-madinaty-craft-zone']);
-      apexDeviceWatch = (w.parts || []).filter(p => ids.has(p?.id)).map(p => ({ id: p.id, last: p.last, ok: p.ok === true }));
-      try { apexDeviceInventory?.setWatch(apexDeviceWatch); } catch { /* Phase 0 must never break existing status. */ }
-    }
     const ago = m => m == null ? '—' : m < 2 ? 'دلوقتي' : m < 90 ? 'من ' + m + ' دقيقة' : m < 2880 ? 'من ' + Math.round(m / 60) + ' ساعة' : 'من ' + Math.round(m / 1440) + ' يوم';
     table(box, [{ title: 'الجزء', get: p => p.name }, { title: 'الحالة', get: p => p.ok ? 1 : 0, show: p => pill(p.ok ? 'شغال' : p.last ? 'واقف' : 'ماشتغلش لسه', p.ok ? 'ok' : 'bad') },
       { title: 'آخر شغل', get: p => p.minutes, show: p => ago(p.minutes), type: 'number' }, { title: 'لو واقف', get: p => p.ok ? '' : (p.error ? p.error + ' — ' : '') + p.fix }], w.parts);
@@ -1468,7 +1436,6 @@
     if (!VIEWS[view]) view = 'home';
     if (!canView(view)) view = firstView();
     if (csOnly()) view = 'cs';
-    if (state.view === 'system' && view !== 'system') clearApexDeviceInventory();
     state.view = view;
     const sec = SECTION_OF[view] || 'calls'; lastIn[sec] = view; if (sec !== state.section) setSection(sec);
     for (const b of document.querySelectorAll('#nav [data-view]')) { const on = b.dataset.view === view; b.classList.toggle('active', on); b.setAttribute('aria-current', on ? 'page' : 'false'); }
@@ -1575,7 +1542,6 @@
   }
   function logout(message = '') {
     if (token) fetch(API + '/api/admin-access', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': token }, body: JSON.stringify({ action: 'logout' }), keepalive: true }).catch(() => {});
-    clearApexDeviceInventory();
     token = ''; who = null; sessionStorage.removeItem(TOKEN); cache.clear();
     $('app').hidden = true; $('login').hidden = false; $('loginError').textContent = message;
   }
