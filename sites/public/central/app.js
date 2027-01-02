@@ -222,6 +222,20 @@ async function log(mine) {
     panel('ربط الفروع', null, dataTable({ name: 'سجل الربط', rows: d.events.filter(e => inBranch(BRANCH[e.branch_no])), empty: 'لسه مفيش أي ربط اتعمل.', columns: [{ key: 'at', title: 'الوقت', type: 'datetime', get: e => e.at }, { key: 'branch', title: 'الفرع', get: e => BRANCH[e.branch_no] }, { key: 'event', title: 'اللي حصل', pick: true, get: e => EVENT[e.event] || e.event }] })));
 }
 
+// ---- حصر أبيكس: every function Apex has, and whether it is done here. Nothing counts as done without its test. ----
+const DONE = { on: ['متنفذة وشغالة', 'ok'], part: ['جزء منها', 'warn'], next: ['لسه', ''], none: ['—', ''] }, TESTED = { on: 'شغالة على الحقيقي', part: 'الجزء الشغال بس؛ المطابقة مع أبيكس لسه', next: 'لا', none: null }, TYPE = { D: 'دليفري', T: 'تيك أواي', S: 'صالة', C: 'كار سيرفيس' }, types = s => [...(s || '')].map(x => TYPE[x]).join('، ') || null;
+async function coverage(mine) {
+  const d = await api(C + '/coverage'); if (mine !== turn) return; const by = new Map(d.ops.map(x => [x.key, x])), asides = ['نص سبب', 'تنقل', 'خارج النطاق'];
+  const make = (id, no, name, screen, type, op, stage, users) => { const o = by.get(op), side = asides.includes(type); return { id, no, name, screen, type, stage, users, op: o?.label || null, group: o?.group || null, at: o && !side ? AT[o.at] : null, types: side ? null : types(o?.types), seen: side ? null : types(o?.seen), state: side || !o ? 'none' : no === 41 || o.stage !== 'on' ? (o.stage === 'on' ? 'part' : o.stage) : 'on' }; };
+  const rows = [...d.programs.map(([no, name, form, type, op, st, n]) => make('P' + no, no, name || '(من غير اسم)', form, type, op, st, n)), ...d.screens.map(([no, text, ar, op, st]) => make('L' + no, null, ar, text, 'وظيفة فرعية من الشاشات', op, st, null))], real = rows.filter(r => r.state !== 'none'), n = k => real.filter(r => r.state === k).length;
+  const strip = el('dl', null, 'strip'), cell = (k, v, small, tone) => strip.append(box('div', '', el('dt', k), box('dd', tone || '', el('span', v, 'num'), small ? el('small', ' ' + small, 'muted') : null))), share = k => (n(k) / real.length * 100).toFixed(1) + '%';
+  cell('المطلوب تغطيته', num(real.length)); cell('متنفذة', num(n('on')), share('on'), n('on') ? 'ok' : ''); cell('جزء منها', num(n('part')), share('part'), 'warn'); cell('لسه', num(n('next')), share('next')); cell('سطور Programs', num(d.programs.length));
+  $('view').replaceChildren(strip, panel('كل وظائف أبيكس', null, dataTable({ name: 'حصر وظائف أبيكس', rows, sort: null, open: r => sheet(r.name, facts([['رقمها في أبيكس', r.no], ['الشاشة', r.screen || null], ['النوع', r.type], ['متغطية بـ', r.op], ['الحالة', pill(...DONE[r.state])], ['اتختبرت', TESTED[r.state]], ['أنواع الأوردرات', r.types], ['ظهرت فعلًا في بيانات المركز', r.seen], ['المرحلة', r.stage || null], ['يوزرات معاهم الصلاحية', r.users]])),
+    columns: [{ key: 'no', title: 'رقم', type: 'num', get: r => r.no, show: r => r.no == null ? null : el('span', r.no) }, { key: 'name', title: 'الوظيفة', get: r => r.name, show: r => { const s = el('span', r.name); s.dir = 'auto'; return s; } }, { key: 'type', title: 'النوع', pick: true, get: r => r.type }, { key: 'state', title: 'الحالة', pick: true, get: r => DONE[r.state][0], show: r => r.state === 'none' ? null : pill(...DONE[r.state]) }, { key: 'op', title: 'متغطية بـ', wrap: true, get: r => r.op }, { key: 'group', title: 'القسم', pick: true, get: r => r.group },
+      { key: 'types', title: 'أنواع الأوردرات', get: r => r.types }, { key: 'stage', title: 'المرحلة', pick: true, get: r => r.stage || null }, { key: 'at', title: 'بتتنفذ على', pick: true, get: r => r.at }, { key: 'users', title: 'يوزرات', type: 'num', get: r => r.users }, { key: 'screen', title: 'الشاشة', get: r => r.screen || null }, { key: 'tested', title: 'اتختبرت', wrap: true, get: r => TESTED[r.state] }] })),
+    el('p', 'مقروء من جدول Programs وشاشات أبيكس على السيرفر المركزي يوم 2/1/2027. النوع والمرحلة وأنواع الأوردرات متحددة من اسم الوظيفة وشاشتها، وبتتأكد مع تجربة كل وظيفة.', 'muted small'));
+}
+
 // ---- الصلاحيات: what each user may run, by action and branch ----
 async function access(mine) {
   const [who, d, g] = await Promise.all([api('/api/admin-access'), ops(), api(C + '/grants').catch(e => { if (e.status === 503) return { grants: [], off: e.message }; throw e; })]); if (mine !== turn) return;
@@ -230,7 +244,7 @@ async function access(mine) {
     mark.clear(); const u = users.find(x => String(x.id) === s.value); if (!u) return at.replaceChildren(el('p', 'مفيش مستخدمين غير حساب المدير. ضيفهم من إدارة المرصد.', 'empty'));
     if (u.role === 'admin') return at.replaceChildren(el('p', u.name + ' مدير، فله كل الوظائف في كل الفروع.', 'empty'));
     const has = new Set(g.grants.filter(x => x.accountId === u.id).map(x => x.op + '|' + x.branch)), cell = (op, b, title) => { const c = Object.assign(el('input'), { type: 'checkbox', checked: has.has(op + '|' + b) }); c.setAttribute('aria-label', title); mark.set(op + '|' + b, c); return c; };
-    at.replaceChildren(grid([['الوظيفة'], ['القسم'], ['كل الفروع'], ...NAMES.map(n => [n])], d.ops.map(x => [x.label, x.group, cell(x.key, 0, x.label + '، كل الفروع'), ...[1, 2, 3].map(b => cell(x.key, b, x.label + '، ' + BRANCH[b]))])));
+    at.replaceChildren(grid([['الوظيفة'], ['القسم'], ['كل الفروع'], ...NAMES.map(n => [n])], d.ops.filter(x => x.kind !== 'report').map(x => [x.label, x.group, cell(x.key, 0, x.label + '، كل الفروع'), ...[1, 2, 3].map(b => cell(x.key, b, x.label + '، ' + BRANCH[b]))])));
   };
   s.onchange = draw; draw();
   const save = button('حفظ الصلاحيات', '', async () => { const id = Number(s.value), grants = [...mark].filter(([, c]) => c.checked).map(([k]) => { const [op, b] = k.split('|'); return { op, branch: Number(b) }; }); if (!mark.size) throw Error('المستخدم ده مدير، صلاحياته كاملة'); await api(C + '/grants', { method: 'PUT', body: { accountId: id, grants } }); g.grants = [...g.grants.filter(x => x.accountId !== id), ...grants.map(x => ({ accountId: id, ...x }))]; save.textContent = 'اتحفظت'; setTimeout(() => { save.textContent = 'حفظ الصلاحيات'; }, 1500); }); save.disabled = !!g.off || !users.length;
@@ -286,7 +300,7 @@ async function branches(mine) {
 const load = () => go();
 
 // ---- the shell ----
-const PAGES = [['المتابعة', [['home', 'لوحة التحكم', 'home', home, 'all'], ['orders', 'الأوردرات', 'orders', orders, 'all']]], ['الحسابات', [['match', 'مطابقة المنصات', 'match', match, 'branch']]], ['التشغيل', [['actions', 'الإجراءات', 'ops', actions, ''], ['log', 'سجل الإجراءات', 'log', log, 'branch']]], ['الإعداد', [['access', 'الصلاحيات', 'user', access, ''], ['branches', 'ربط الفروع', 'server', branches, 'branch']]]];
+const PAGES = [['المتابعة', [['home', 'لوحة التحكم', 'home', home, 'all'], ['orders', 'الأوردرات', 'orders', orders, 'all']]], ['الحسابات', [['match', 'مطابقة المنصات', 'match', match, 'branch']]], ['التشغيل', [['actions', 'الإجراءات', 'ops', actions, ''], ['coverage', 'حصر أبيكس', 'match', coverage, ''], ['log', 'سجل الإجراءات', 'log', log, 'branch']]], ['الإعداد', [['access', 'الصلاحيات', 'user', access, ''], ['branches', 'ربط الفروع', 'server', branches, 'branch']]]];
 const page = () => PAGES.flatMap(g => g[1]).find(p => '#' + p[0] === location.hash) || PAGES[0][1][0];
 function closeMenu() { $('app').classList.remove('open'); $('shade').hidden = true; $('menu').setAttribute('aria-expanded', 'false'); }
 async function go({ quiet = false } = {}) {

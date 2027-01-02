@@ -49,3 +49,15 @@ test('permissions by action and branch, one run for many, each for itself, once,
     const log = (await a('GET', U + '/log')).body.batches; assert.equal(log.length, 3); assert.deepEqual([log.at(-1).total, log.at(-1).done, log.at(-1).label], [7, 2, 'تغيير طريقة الدفع']);
   } finally { await t.close(); }
 });
+
+test('the measure of completeness: all of Apex\'s functions, each tied to an operation or set aside by name', async () => {
+  const t = await start(); try {
+    const a = await t.admin(), c = (await a('GET', U + '/coverage')).body, ops = new Map(c.ops.map(o => [o.key, o])), aside = new Set(['تنقل', 'خارج النطاق']);
+    assert.equal(c.programs.length, 460); assert.equal(new Set(c.programs.map(p => p[0])).size, 460); assert.ok(c.screens.length > 100); assert.equal((await t.call('GET', U + '/coverage')).status, 401);
+    for (const p of c.programs) aside.has(p[3]) ? assert.equal(p[4], '') : assert.ok(ops.has(p[4]), p.join());
+    for (const s of c.screens) assert.ok(ops.has(s[3]), s.join());
+    const used = new Set([...c.programs.map(p => p[4]), ...c.screens.map(s => s[3])]); assert.deepEqual(c.ops.filter(o => !used.has(o.key)).map(o => o.key), ['order.enter'], 'no operation without an Apex function behind it, but the Marsad\'s own');
+    for (const o of c.ops) { for (const n of o.apex) assert.equal(c.programs.find(p => p[0] === n)[4], o.key); assert.ok([...o.seen].every(x => o.types.includes(x))); }
+    for (const [n, st] of [[124, 'قبل الطباعة'], [201, 'قبل التشيك'], [202, 'بعد التشيك'], [197, 'بعد قفل الوردية']]) assert.equal(c.programs.find(p => p[0] === n)[5], st);
+  } finally { await t.close(); }
+});

@@ -4,7 +4,7 @@
 // Until its three tables are made (sites/drizzle/0002_central_ops.sql), every route but the list answers 503.
 import { randomToken } from './security.js';
 import { iso } from './time.js';
-import { OPS, opOf } from './central-ops-catalog.js';
+import { OPS, PROGRAMS, SCREENS, opOf } from './central-ops-catalog.js';
 
 const TABLES = ['central_grants', 'central_batches', 'central_targets'], BRANCH = [1, 2, 3], MAX = 200, PREVIEW_MS = 10 * 60000, LEASE_MS = 2 * 60000;
 const text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -29,6 +29,9 @@ function setup(app) {
     return { active: await made(), ops: OPS.map(x => ({ ...x, runnable: !!app.centralAdapters[x.key], fields: app.centralAdapters[x.key]?.fields || [] })) };
   }, opts);
 
+  // Apex's own functions against what is done: the measure of whether the work is complete.
+  app.route('GET', url + '/coverage', async ctx => { await app.requireAdmin(ctx, 'admin'); return { readOn: '2027-01-02', ops: OPS, programs: PROGRAMS, screens: SCREENS }; }, opts);
+
   app.route('GET', url + '/grants', async ctx => {
     await app.requireAdmin(ctx, 'admin'); await ready();
     return { grants: (await db.prepare('SELECT account_id, op, branch_no FROM central_grants ORDER BY account_id, op, branch_no').all()).map(r => ({ accountId: r.account_id, op: r.op, branch: r.branch_no })) };
@@ -37,7 +40,7 @@ function setup(app) {
     const who = await app.requireAdmin(ctx, 'admin'); await ready();
     const id = Number(ctx.body.accountId), list = Array.isArray(ctx.body.grants) ? ctx.body.grants : null;
     if (!Number.isSafeInteger(id) || id < 1 || !await db.prepare('SELECT 1 x FROM admin_accounts WHERE id = ? AND deleted_at IS NULL').get(id)) fail(404, 'المستخدم مش موجود');
-    if (!list || list.length > 400 || !list.every(g => opOf(g?.op) && [0, ...BRANCH].includes(g.branch))) fail(400, 'صلاحية غير صحيحة');
+    if (!list || list.length > 400 || !list.every(g => opOf(g?.op) && opOf(g.op).kind !== 'report' && [0, ...BRANCH].includes(g.branch))) fail(400, 'صلاحية غير صحيحة');
     const before = await db.prepare('SELECT op, branch_no FROM central_grants WHERE account_id = ?').all(id);
     await db.batch([db.prepare('DELETE FROM central_grants WHERE account_id = ?').bind(id), ...[...new Set(list.map(g => g.op + '|' + g.branch))].map(k => k.split('|'))
       .map(([op, b]) => db.prepare('INSERT INTO central_grants (account_id, op, branch_no, by_id, at) VALUES (?,?,?,?,?)').bind(id, op, Number(b), who.id, ctx.now))]);
