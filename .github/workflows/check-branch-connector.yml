@@ -1,0 +1,26 @@
+name: Branch connector on Windows
+on:
+  push:
+    branches: [connector-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: server
+      - name: SQL Server
+        run: choco install sql-server-express sqlcmd -y --no-progress
+      - name: Setup, reading, updates and removal
+        shell: powershell
+        run: |
+          $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+$env:Path
+          Get-Service *SQL*|Out-Host
+          & deployment\apex\branch-connector\test\windows-e2e.ps1
+          exit $LASTEXITCODE

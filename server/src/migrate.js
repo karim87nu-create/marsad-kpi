@@ -7,7 +7,7 @@ import { parseJson } from './order-match.js';
 
 const PAGE = 1000;
 // Device authorization is never silently copied/restored by legacy migration.
-const SKIP = /^(sqlite_|_cf_|d1_|apex_branch_)/;
+const SKIP = /^(sqlite_|_cf_|d1_|apex_branch_|central_grants)/;
 
 function setup(app) {
   const { db, fail } = app;

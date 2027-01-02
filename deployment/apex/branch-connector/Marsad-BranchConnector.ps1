@@ -1,10 +1,12 @@
 #requires -Version 5.1
+# MarsadRelease: 2
 [CmdletBinding()]
 param([ValidateSet('Install','Pulse')][string]$Mode='Install')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MarsadBranchConnector'
-# Production origin fixed; no remote SQL, command retrieval, self-update, or arbitrary upload.
+# Production origin fixed; no remote SQL, no commands from the site, no arbitrary upload. New releases are put in place by
+# Update-MarsadBranch.ps1, and only when signed with the publisher's certificate.
 $origin='https://marsad-v2.karim87nu.chatgpt.site'
 $cfgPath=Join-Path $root 'state.json'
 $taskName='Marsad-Branch-ReadOnly'
@@ -53,7 +55,7 @@ function CheckHost($c){
 }
 function Probe($c){
  CheckHost $c
- & (Join-Path $root 'Read-LocalApex.ps1') -ExpectedServerHost $c.host -ExpectedInstance $c.instance -ExpectedDatabase $c.database -BranchNo ([int]$c.branchNo) -DeviceId $c.deviceId -MonitorVersion 'unknown' -WriterVersion 'unknown'
+ & (Join-Path $PSScriptRoot 'Read-LocalApex.ps1') -ExpectedServerHost $c.host -ExpectedInstance $c.instance -ExpectedDatabase $c.database -BranchNo ([int]$c.branchNo) -DeviceId $c.deviceId -MonitorVersion 'unknown' -WriterVersion 'unknown'
 }
 function Pulse($c,$rsa,$report){
  if($c.seq -ge 9007199254740000){throw 'sequence_exhausted'}
@@ -79,8 +81,7 @@ if($env:OS -ne 'Windows_NT'){throw 'Windows_required'}
 if(Test-Path -LiteralPath $cfgPath){
  SafeDir $root
  if((Get-Item -LiteralPath $cfgPath).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'unsafe_local_state_file'}
- $prior=ReadConfig $cfgPath;VerifyPublisher $root $prior.publisherThumbprint
- if($Mode -eq 'Install'){VerifyPublisher $PSScriptRoot $prior.publisherThumbprint}
+ $prior=ReadConfig $cfgPath;VerifyPublisher $PSScriptRoot $prior.publisherThumbprint
 }elseif($Mode -eq 'Install'){
  $provisionPath=Join-Path $PSScriptRoot 'branch-provision.json'
  $provision=ReadConfig $provisionPath
@@ -97,16 +98,6 @@ try{
  $lock=[IO.File]::Open((Join-Path $root 'run.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
  $existing=Test-Path -LiteralPath $cfgPath
  if($existing -and ((Get-Item -LiteralPath $cfgPath).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'unsafe_local_state_file'}
- if($Mode -eq 'Install'){
-   # Install only reviewed files; an existing configured device is not silently updated.
-   foreach($name in @('Marsad-BranchConnector.ps1','Read-LocalApex.ps1')){
-     $src=Join-Path $PSScriptRoot $name;$dst=Join-Path $root $name
-     if([IO.Path]::GetFullPath($src) -ine [IO.Path]::GetFullPath($dst)){
-       if($existing){if(-not (Test-Path -LiteralPath $dst) -or (Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $dst).Hash){throw 'existing_connector_requires_reviewed_update'}}
-       else{Copy-Item -LiteralPath $src -Destination $dst -Force}
-     }
-   }
- }
  if($existing){$c=ReadConfig $cfgPath;if($c.PSObject.Properties['revoked'] -and $c.revoked){throw 'revoked_identity_requires_new_review'};CheckHost $c;$rsa=GetKey $c.deviceId $false}
  else{
    if($Mode -ne 'Install'){throw 'not_configured'}

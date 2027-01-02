@@ -1,4 +1,5 @@
 #requires -Version 5.1
+# MarsadRelease: 2
 # Fixed local-only Windows-integrated read-only SQL probe. Never accepts arbitrary SQL.
 [CmdletBinding()]
 param(
@@ -165,7 +166,7 @@ try {
   $c.Dispose()
 }
 $result=[ordered]@{
- spec='marsad.apex.branch-read-v1'; agentVersion='1.1.0-branch-server-ro'; deviceId=$DeviceId;deviceRole=$DeviceRole;branchNo=$BranchNo;posId=$null;
+ spec='marsad.apex.branch-read-v1'; agentVersion='2.0.0-r2'; deviceId=$DeviceId;deviceRole=$DeviceRole;branchNo=$BranchNo;posId=$null;
  dbIdentityHash=$identity;schemaFingerprint=$schema;sqlProductVersion=$productVersion;monitorVersion=$MonitorVersion;writerVersion=$WriterVersion;
  businessDate=$null;shiftState='unknown';readStatus=$status;observedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();
  observedCounterBranchNo=$null;
