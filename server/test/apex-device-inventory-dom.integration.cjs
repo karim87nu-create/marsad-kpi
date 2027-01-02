@@ -27,7 +27,8 @@ test('central page: sign-in, code, approval, revoke, log, file review (JSDOM, re
  await until(()=>!$('loginButton').disabled);
  await signIn('master-pass');await until(()=>!$('app').hidden&&w.document.querySelector('.strip'));
  assert.ok(!requests.some(r=>r.includes('branch-devices')),'the dashboard does not open the registry');await goTo('branches',there);
- assert.match($('view').textContent,/ولا فرع متصل/);assert.equal(w.document.querySelectorAll('[data-branch]').length,3);
+ assert.match($('view').textContent,/ولا فرع متصل/);assert.equal(w.document.querySelectorAll('[data-branch]').length,3);assert.match(w.document.querySelector('[data-centre]').textContent,/الكول سنتر/);
+ assert.deepEqual([...$('nav').querySelectorAll('a')].filter(a=>!a.hidden).map(a=>a.getAttribute('href')),['#home','#orders','#match','#log','#branches'],'no page that does nothing yet');
  card().querySelector('input').value='fixture-host';btn('اعمل رمز ربط').click();await until(()=>card().querySelector('.code'));
  const code=card().querySelector('.code').textContent;assert.match(code,/^[a-f0-9]{64}$/);
  const {privateKey,publicKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048,publicExponent:65537}),day='2026-12-30';

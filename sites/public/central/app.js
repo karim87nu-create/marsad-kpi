@@ -291,16 +291,26 @@ function card(n, d) {
   if (d && d.state !== 'revoked') root.append(button('إلغاء الربط', 'danger', async () => { if (confirm('إلغاء ربط ' + BRANCH[n] + '؟ عشان يرجع هيحتاج تثبيت من الأول.')) { await post({ action: 'revoke', branchNo: n, deviceId: d.deviceId }); await load(); } }));
   return root;
 }
+// The call centre's own server (the central Apex, all delivery orders) is linked through the program on its PC, not through a branch code.
+function centreCard(w) {
+  const at = id => (w?.parts || []).find(p => p.id === id), read = at('monitor'), put = at('writer'), known = read || put, bad = [read, put].filter(p => p && !p.ok);
+  const root = el('article', null, 'panel'), head = box('div', 'head', el('h2', 'الكول سنتر'), !w ? pill('الحالة ماتقرتش', 'warn') : !known ? pill('مفيش قراءة') : bad.length ? pill('فيه حاجة واقفة', 'bad') : pill('متصل', 'ok'));
+  const part = p => p ? pill(p.ok ? 'شغال' : 'واقف', p.ok ? 'ok' : 'bad') : null; root.dataset.centre = '1';
+  root.append(head, el('p', 'السيرفر المركزي: أوردرات الدليفري للفروع التلاتة.', 'muted'), facts([['قراءة الأوردرات', part(read)], ['آخر قراءة', read?.last ? fmt(read.last) : null], ['التسجيل على أبيكس', part(put)], ['آخر اتصال', put?.last ? fmt(put.last) : null]]));
+  for (const p of bad) if (p.fix) root.append(el('p', p.fix, 'warn small'));
+  return root;
+}
 async function branches(mine) {
-  const a = await api(DEV); if (mine !== turn) return;
+  const [a, w] = await Promise.all([api(DEV), api('/api/system/watch').catch(e => { if (e.status === 401) throw e; return null; })]); if (mine !== turn) return;
   const by = new Map(a.devices.map(d => [d.branchNo, d])), ok = a.devices.filter(d => d.connectedReadOnly).length, old = el('details', null, 'panel'), host = el('div', null, 'body'), sum = el('summary', 'مراجعة ملفات فحص الأجهزة'); sum.style.padding = '8px 16px'; old.id = 'review'; host.id = 'reviewHost'; old.append(sum, host); review?.destroy(); review = null;
   old.ontoggle = async () => { if (!old.open || review) return; const m = await import('./apex-device-inventory.js?v=3'); if (review || !token || mine !== turn) return; review = m.mountApexDeviceInventory(host, { isAdmin: () => !!token }); api('/api/system/watch').then(w => review?.setWatch(w.parts || [])).catch(() => {}); };
-  $('view').replaceChildren(el('p', ok ? ok + ' من 3 فروع متصلة' : 'ولا فرع متصل لسه'), box('div', 'links', ...[1, 2, 3].filter(n => inBranch(BRANCH[n])).map(n => card(n, by.get(n)))), old);
+  $('view').replaceChildren(el('p', ok ? ok + ' من 3 فروع متصلة' : 'ولا فرع متصل لسه'), box('div', 'links', centreCard(w), ...[1, 2, 3].filter(n => inBranch(BRANCH[n])).map(n => card(n, by.get(n)))), old);
 }
 const load = () => go();
 
 // ---- the shell ----
-const PAGES = [['المتابعة', [['home', 'لوحة التحكم', 'home', home, 'all'], ['orders', 'الأوردرات', 'orders', orders, 'all']]], ['الحسابات', [['match', 'مطابقة المنصات', 'match', match, 'branch']]], ['التشغيل', [['actions', 'الإجراءات', 'ops', actions, ''], ['coverage', 'حصر أبيكس', 'match', coverage, ''], ['log', 'سجل الإجراءات', 'log', log, 'branch']]], ['الإعداد', [['access', 'الصلاحيات', 'user', access, ''], ['branches', 'ربط الفروع', 'server', branches, 'branch']]]];
+// 'soon': lists of what is not built yet. They stay off the menu until the first action really runs from here (Karim 01-02).
+const PAGES = [['المتابعة', [['home', 'لوحة التحكم', 'home', home, 'all'], ['orders', 'الأوردرات', 'orders', orders, 'all']]], ['الحسابات', [['match', 'مطابقة المنصات', 'match', match, 'branch']]], ['التشغيل', [['actions', 'الإجراءات', 'ops', actions, '', 'soon'], ['coverage', 'حصر أبيكس', 'match', coverage, '', 'soon'], ['log', 'سجل الإجراءات', 'log', log, 'branch']]], ['الإعداد', [['access', 'الصلاحيات', 'user', access, '', 'soon'], ['branches', 'ربط السيرفرات', 'server', branches, 'branch']]]];
 const page = () => PAGES.flatMap(g => g[1]).find(p => '#' + p[0] === location.hash) || PAGES[0][1][0];
 function closeMenu() { $('app').classList.remove('open'); $('shade').hidden = true; $('menu').setAttribute('aria-expanded', 'false'); }
 async function go({ quiet = false } = {}) {
@@ -321,8 +331,9 @@ async function enter() {
   const { identity } = await api('/api/admin-access');
   if (identity.role !== 'admin') { logout(); throw Error('الصفحة دي لحساب المدير بس'); }
   $('login').hidden = true; $('app').hidden = false; drawScope(); await go();
+  const some = (await ops().catch(() => null))?.ops.some(x => x.runnable); for (const a of $('nav').querySelectorAll('[data-soon]')) a.hidden = !some;
 }
-for (const [g, list] of PAGES) { const d = el('div'); d.append(el('h3', g)); for (const [id, title, ic] of list) { const a = el('a'); a.href = '#' + id; a.append(icon(ic), title); if (id === 'home') { const b = el('b'); b.hidden = true; a.append(b); } a.addEventListener('click', closeMenu); d.append(a); } $('nav').append(d); }
+for (const [g, list] of PAGES) { const d = el('div'); d.append(el('h3', g)); for (const [id, title, ic, , , soon] of list) { const a = el('a'); if (soon) { a.dataset.soon = ''; a.hidden = true; } a.href = '#' + id; a.append(icon(ic), title); if (id === 'home') { const b = el('b'); b.hidden = true; a.append(b); } a.addEventListener('click', closeMenu); d.append(a); } $('nav').append(d); }
 $('branch').append(new Option('كل الفروع', ''), ...NAMES.map(n => new Option(n, n))); $('branch').onchange = () => setScope({ branch: $('branch').value });
 for (const p of PRESET) { const b = el('button', p[0]); b.type = 'button'; b.onclick = () => { const [from, to] = range(p); setScope({ from, to }); }; $('presets').append(b); }
 for (const k of ['from', 'to']) $(k).onchange = () => { if ($(k).value) setScope({ [k]: $(k).value > today() ? today() : $(k).value }); };
