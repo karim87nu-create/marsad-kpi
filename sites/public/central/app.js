@@ -59,6 +59,47 @@ function card(n, d) {
   if (d && d.state !== 'revoked') box.append(button('إلغاء الربط', 'danger', async () => { if (confirm('إلغاء ربط ' + BRANCH[n] + '؟ عشان يرجع هيحتاج تثبيت من الأول.')) { await post({ action: 'revoke', branchNo: n, deviceId: d.deviceId }); await load(); } }));
   return box;
 }
+// ---- مقارنة المنصات بأبيكس: reads only when asked. What it lists are real orders; a difference without one is shown as it is. ----
+const KIND = {
+  missing: ['ناقص على أبيكس', 'على المنصة وملوش أوردر على أبيكس'], platform: ['متسجل هوتلاين بدل المنصة', 'موجود على أبيكس برقم المنصة بس من غير نوعها'],
+  apexCancelled: ['ملغي على أبيكس وشغال على المنصة', 'المنصة مش ملغياه'], cancelled: ['ملغي على المنصة ولسه على أبيكس', 'اتلغى قبل ما يخرج'],
+  cancelledOut: ['اتلغى على المنصة بعد ما خرج', 'لسه محسوب على أبيكس'], twice: ['متكرر على أبيكس', 'نفس رقم المنصة متسجل مرتين'],
+  unlinked: ['على أبيكس من غير أوردر مطابق', 'مفيش أوردر على المنصة اتأكد إنه هو'], unsure: ['محتاج مراجعة', 'فيه أوردر قريب منه على أبيكس بس مش مؤكد'],
+  value: ['قيمته مختلفة', 'المبلغ على أبيكس غير المطلوب من المنصة'], branch: ['في فرع غير فرع المنصة', 'الإجمالي واحد بس الفرع مختلف'], waiting: ['لسه داخل', 'أقل من 15 دقيقة'],
+};
+const num = n => Number(n).toLocaleString('en-US'), signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n)), hm = x => x ? new Date(x).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }) : '—';
+function grid(heads, rows, last) {
+  const wrap = el('div', null, 'scroll'), t = el('table'), h = el('thead'), b = el('tbody'), r = el('tr');
+  for (const [x, n] of heads) { const c = el('th', x, n ? 'num' : ''); c.scope = 'col'; r.append(c); } h.append(r);
+  rows.forEach((row, i) => { const q = el('tr', null, last && i === rows.length - 1 ? 'sum' : ''); row.forEach((x, k) => q.append(el('td', x ?? '—', heads[k][1] ? 'num' : ''))); b.append(q); });
+  t.append(h, b); wrap.append(t); return wrap;
+}
+function drawCheck(d, typed) {
+  const box = $('check'), name = d.source === 'site' ? 'الموقع' : 'طلبات';
+  if (!d.hasApex) return box.replaceChildren(el('p', 'مفيش بيانات أبيكس لليوم ده.', 'muted'));
+  const out = [], t = d.total;
+  out.push(el('h3', !d.items.filter(x => x.type !== 'waiting').length && !t.diff ? 'الاتنين مطابقين' : t.diff ? 'أبيكس ' + (t.diff > 0 ? 'زايد' : 'ناقص') + ' ' + num(Math.abs(t.diff)) + ' عن ' + name : 'العدد واحد، بس فيه أوردرات محتاجة مراجعة'));
+  if (typed != null) out.push(el('p', typed === t.platform ? 'إجماليك مطابق للي المرصد قراه من ' + name + '.' : 'إجماليك ' + num(typed) + '، والمرصد قرا ' + num(t.platform) + ' من ' + name + '. الفرق ' + signed(typed - t.platform) + ' ملوش أوردرات عندنا، فراجعه على ' + name + ' نفسها.'));
+  out.push(grid([['الفرع'], [name, 1], ['أبيكس', 1], ['الفرق', 1], ['مبيعات أبيكس', 1]], [...d.branches.map(b => [b.branch, num(b.platform), num(b.apex), signed(b.diff), num(b.apexValue)]), ['الكل', num(t.platform), num(t.apex), signed(t.diff), num(t.apexValue)]], true));
+  out.push(el('p', 'الملغي على المنصة مش محسوب. آخر قراءة من أبيكس ' + fmt(d.apexAt) + '.', 'muted'));
+  for (const [k, [title, why]] of Object.entries(KIND)) {
+    const list = d.items.filter(x => x.type === k); if (!list.length) continue;
+    const g = el('details', null, 'group'), s = el('summary', title + ' (' + num(list.length) + ')'); g.append(s, el('p', why, 'muted'));
+    const heads = [['الفرع'], ['رقم المنصة', 1], ['وقته'], ['رقم أبيكس', 1], ['القيمة على أبيكس', 1], ...(k === 'value' ? [['المطلوب', 1]] : k === 'branch' ? [['فرع المنصة']] : k === 'twice' ? [['المسجل الأول', 1]] : []), ['مين ضربه']];
+    g.append(grid(heads, list.map(x => [x.branch, x.code ? '#' + x.code : x.ref, hm(x.placedAt || x.apexAt), x.apexSn ?? x.apexNo, x.apexAmount == null ? null : num(x.apexAmount), ...(k === 'value' ? [num(x.expected)] : k === 'branch' ? [x.platformBranch] : k === 'twice' ? [x.firstSn ?? x.firstNo] : []), x.by])));
+    out.push(g);
+  }
+  box.replaceChildren(...out);
+}
+let checkTurn = 0;
+$('checkForm').onsubmit = async e => {
+  e.preventDefault(); const mine = ++checkTurn, raw = $('checkTotal').value.trim(), typed = raw === '' ? null : Number(raw);
+  $('checkButton').disabled = true; $('error').textContent = ''; $('check').replaceChildren(el('p', 'بيقارن…', 'muted'));
+  try { const d = await api('/api/system/platform-check?day=' + encodeURIComponent($('checkDay').value) + '&source=' + encodeURIComponent($('checkSource').value)); if (mine === checkTurn && token) drawCheck(d, typed); }
+  catch (x) { if (mine === checkTurn) { $('check').replaceChildren(el('p', /[\u0600-\u06ff]/.test(x.message) ? x.message : 'المقارنة ماتمتش. جرّب تاني', 'error')); if (x.status === 401) show(x); } } finally { $('checkButton').disabled = false; }
+};
+$('checkDay').value = $('checkDay').max = new Date(Date.now() - 9 * 3600000).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });   // the work day starts at 9
+
 async function load() {
   const mine = ++turn, [a, b] = await Promise.all([api(PATH), api(PATH + '/audit')]);
   if (mine !== turn || !token) return;
@@ -73,7 +114,7 @@ async function load() {
 }
 function logout() {
   ++turn; if (token) fetch('/api/admin-access', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': token }, body: '{"action":"logout"}', keepalive: true }).catch(() => {});
-  keep(''); review?.destroy(); review = null; $('review').open = false; $('branches').replaceChildren(); $('audit').replaceChildren(); $('summary').textContent = $('error').textContent = ''; $('app').hidden = true; $('login').hidden = false;
+  keep(''); review?.destroy(); review = null; $('review').open = false; $('branches').replaceChildren(); $('audit').replaceChildren(); ++checkTurn; $('check').replaceChildren(); $('checkTotal').value = ''; $('summary').textContent = $('error').textContent = ''; $('app').hidden = true; $('login').hidden = false;
 }
 async function enter() {
   const { identity } = await api('/api/admin-access');

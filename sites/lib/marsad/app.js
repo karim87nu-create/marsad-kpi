@@ -3,7 +3,7 @@ import { createSigner, createLimiter, hashPassword, randomToken, sha256 } from '
 import { createLegacy } from './legacy.js';
 import { migrate, schemaReady } from './db.js';
 // Raised with each change worth checking after a publish (shown by /api/health).
-const BUILD = '2027-01-02.1';
+const BUILD = '2027-01-02.2';
 
 class HttpError extends Error {
   constructor(status, code, extra) {

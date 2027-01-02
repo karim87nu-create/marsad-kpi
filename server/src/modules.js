@@ -1,6 +1,7 @@
 // Every feature module, in setup order. Imported statically so a bundler (Cloudflare) sees them all.
 import * as admin from './admin.js';
 import * as apexDeviceRegistry from './apex-device-registry.js';
+import * as platformCheck from './platform-check.js';
 import * as employees from './employees.js';
 import * as sessions from './sessions.js';
 import * as dashboard from './dashboard.js';
@@ -54,6 +55,6 @@ import * as opsSettings from './ops-settings.js';
 import * as extensionUpdates from './extension-updates.js';
 import * as migrate from './migrate.js';
 
-const MODULES = [punches, translate, opsSettings, admin, apexDeviceRegistry, employees, sessions, dashboard, breakFacts, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, daySums, orders, orderFile, names, couriers, learn, reviews, site, talabat, talabatWatch, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, extensionUpdates, migrate];
+const MODULES = [punches, translate, opsSettings, admin, apexDeviceRegistry, platformCheck, employees, sessions, dashboard, breakFacts, breaks, messages, shifts, history, engine, telegram, importRows, ops, range, daySums, orders, orderFile, names, couriers, learn, reviews, site, talabat, talabatWatch, cancels, whatsapp, transfer, talabatActions, systemWatch, dataQuality, backup, archive, kpi, branchClosures, branchBot, perf, qa, forecast, autotransfer, apexCancel, apexAreas, home, daily, cs, callReasons, reports, talabatRatings, stock, extensionUpdates, migrate];
 export { MODULES };
 

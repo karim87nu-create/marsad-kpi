@@ -31,7 +31,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 16px}dt{color:va
 .code{direction:ltr;text-align:left;overflow-wrap:anywhere;font:15px/1.6 Consolas,monospace;background:var(--soft);padding:12px;border-radius:8px;user-select:all}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 table{border-collapse:collapse;width:100%}th,td{text-align:right;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:400}
-.scroll{overflow-x:auto}details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}td.num,th.num{text-align:left;direction:ltr;font-variant-numeric:tabular-nums}tr.sum td{font-weight:700}#check{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}#check:empty{display:none}.group{border-top:1px solid var(--line);padding-top:8px}details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 </style>
 </head>
 <body>
@@ -44,8 +44,12 @@ table{border-collapse:collapse;width:100%}th,td{text-align:right;padding:8px 12p
 <div class="head"><p id="summary" role="status"></p><button id="refresh" class="secondary" type="button">تحديث</button></div>
 <p id="error" class="error" role="alert"></p>
 <section id="branches" class="branches" aria-label="الفروع"></section>
+<section class="card" aria-labelledby="checkTitle"><h2 id="checkTitle">مقارنة المنصات بأبيكس</h2>
+<form id="checkForm" class="filters"><label>اليوم <input id="checkDay" type="date" required></label><label>المنصة <select id="checkSource"><option value="talabat">طلبات</option><option value="site">الموقع</option></select></label>
+<label>إجمالي المنصة عندك (عدد) <input id="checkTotal" type="number" min="0" max="99999" step="1" inputmode="numeric" placeholder="اختياري"></label><button id="checkButton">قارن</button></form>
+<div id="check" aria-live="polite"></div></section>
 <section class="card"><h2>سجل الربط</h2><div id="audit"></div></section>
 <details class="card" id="review"><summary>مراجعة ملفات فحص الأجهزة</summary><div id="reviewHost"></div></details>
 </main></div>
-<script type="module" src="app.js?v=1"></script>
+<script type="module" src="app.js?v=2"></script>
 </body></html>
